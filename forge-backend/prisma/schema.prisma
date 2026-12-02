@@ -1,0 +1,366 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id              String   @id @default(cuid())
+  email           String?  @unique
+  phone           String?  @unique
+  passwordHash    String?
+  googleId        String?  @unique
+  name            String
+  role            String   @default("CLIENT") // CLIENT | TRAINER | OWNER
+  avatarUrl       String?
+  activeGymId     String?
+  tokenVersion    Int      @default(0)
+  hidePhoneNumber Boolean  @default(true)
+  preferredUnits  String   @default("METRIC") // METRIC | IMPERIAL
+  preferredTheme  String   @default("SYSTEM") // LIGHT | DARK | SYSTEM
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  ownedGyms        Gym[]              @relation("GymOwner")
+  memberships      GymMembership[]    @relation("ClientMemberships")
+  trainedClients   GymMembership[]    @relation("TrainerClients")
+  sentMessages     SpaceMessage[]     @relation("SentMessages")
+  receivedMessages SpaceMessage[]     @relation("ReceivedMessages")
+  foodLogs         FoodLog[]
+  formSessions     FormSession[]
+  exerciseFeedback ExerciseFeedback[]
+  workoutPlans     WorkoutPlan[]
+  workoutSessions  WorkoutSession[]
+}
+
+model OtpCode {
+  id        String   @id @default(cuid())
+  target    String   // phone number or email
+  channel   String   // EMAIL | SMS
+  codeHash  String
+  attempts  Int      @default(0)
+  expiresAt DateTime
+  consumed  Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([target, channel, createdAt])
+}
+
+model Gym {
+  id              String   @id @default(cuid())
+  externalId      Int?     @unique
+  name            String
+  locality        String?
+  address         String?
+  pinCode         String?
+  zone            String?
+  ward            String?
+  facilityType    String?
+  latitude        Float?
+  longitude       Float?
+  mapLink         String?
+  phone           String?
+  website         String?
+  monthlyFeeInr   Int?
+  activeOccupancy Int      @default(0)
+  inviteCode      String   @unique
+  ownerId         String?
+  createdAt       DateTime @default(now())
+
+  owner           User?            @relation("GymOwner", fields: [ownerId], references: [id])
+  memberships     GymMembership[]
+  messages        SpaceMessage[]
+  crmLeads        CrmLead[]
+  equipmentItems  EquipmentItem[]
+  erpTransactions ErpTransaction[]
+
+  @@index([zone])
+  @@index([pinCode])
+  @@index([name])
+}
+
+model GymMembership {
+  id            String    @id @default(cuid())
+  userId        String
+  gymId         String
+  trainerId     String?
+  status        String    @default("ACTIVE") // TRIAL | ACTIVE | EXPIRED
+  planName      String    @default("Standard Monthly")
+  monthlyFeeInr Int       @default(1500)
+  expiresAt     DateTime?
+  createdAt     DateTime  @default(now())
+
+  user    User  @relation("ClientMemberships", fields: [userId], references: [id], onDelete: Cascade)
+  gym     Gym   @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  trainer User? @relation("TrainerClients", fields: [trainerId], references: [id])
+
+  @@unique([userId, gymId])
+}
+
+model Exercise {
+  id              String   @id @default(cuid())
+  assetId         String   @unique
+  name            String
+  section         String
+  muscleSection   String
+  primaryMuscles  String
+  analysis        String?
+  mediaType       String   @default("Video")
+  durationSeconds Float?
+  videoPath       String?
+  targetZones     String?  // JSON array of target muscle keys
+  warningZones    String?  // JSON array of joint/pain warning keys
+  createdAt       DateTime @default(now())
+
+  @@index([section])
+  @@index([muscleSection])
+}
+
+model SpaceMessage {
+  id           String    @id @default(cuid())
+  gymId        String?
+  senderId     String
+  receiverId   String
+  type         String    @default("TEXT") // TEXT | WORKOUT_CARD | DIET_CARD | VIDEO_CARD | ARTICLE_CARD | MEAL_PHOTO | CHECKIN | FORM_CLIP
+  body         String
+  metadataJson String?
+  readAt       DateTime?
+  createdAt    DateTime  @default(now())
+
+  gym      Gym?  @relation(fields: [gymId], references: [id])
+  sender   User  @relation("SentMessages", fields: [senderId], references: [id], onDelete: Cascade)
+  receiver User  @relation("ReceivedMessages", fields: [receiverId], references: [id], onDelete: Cascade)
+
+  @@index([senderId, receiverId, createdAt])
+}
+
+model ExerciseFeedback {
+  id            String   @id @default(cuid())
+  userId        String
+  exerciseId    String
+  feltZone      String
+  isWarningZone Boolean  @default(false)
+  cueReturned   String
+  createdAt     DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, exerciseId])
+}
+
+model WorkoutProgram {
+  id            String   @id @default(cuid())
+  title         String   @unique
+  goal          String   // Muscle Building | Fat Loss | Strength | Home Workouts
+  level         String   // Beginner | Intermediate | Advanced
+  location      String   // Gym | Home | Both
+  daysPerWeek   Int
+  summary       String
+  exercisesJson String
+  createdAt     DateTime @default(now())
+}
+
+model Article {
+  id          String   @id @default(cuid())
+  title       String   @unique
+  category    String   // Training Science | Nutrition | Supplements | Recovery | Anatomy | Motivation | Common Mistakes
+  readMinutes Int      @default(4)
+  summary     String
+  body        String
+  createdAt   DateTime @default(now())
+}
+
+model DietPlan {
+  id            String   @id @default(cuid())
+  title         String   @unique
+  goal          String   // Bulking | Cutting | Maintenance
+  dietType      String   // Vegetarian | Non-Vegetarian | Vegan | Budget
+  dailyCalories Int
+  proteinGrams  Int
+  carbsGrams    Int
+  fatsGrams     Int
+  isBudget      Boolean  @default(false)
+  summary       String
+  createdAt     DateTime @default(now())
+}
+
+model Recipe {
+  id           String   @id @default(cuid())
+  title        String   @unique
+  mealType     String   // Breakfast | Lunch | Dinner | Snack | Pre-Workout | Post-Workout
+  calories     Int
+  proteinGrams Int
+  carbsGrams   Int
+  fatsGrams    Int
+  prepMinutes  Int
+  ingredients  String
+  instructions String
+  createdAt    DateTime @default(now())
+}
+
+model FoodLog {
+  id           String   @id @default(cuid())
+  userId       String
+  clientId     String?  @unique
+  mealType     String   // Breakfast | Lunch | Dinner | Snack
+  itemName     String
+  calories     Int
+  proteinGrams Int      @default(0)
+  carbsGrams   Int      @default(0)
+  fatsGrams    Int      @default(0)
+  loggedDate   String   // YYYY-MM-DD
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, loggedDate])
+}
+
+model FormSession {
+  id           String   @id @default(cuid())
+  userId       String
+  exerciseName String
+  totalReps    Int
+  avgFormScore Int
+  faultsJson   String?
+  createdAt    DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
+model CrmLead {
+  id        String   @id @default(cuid())
+  gymId     String
+  name      String
+  phone     String
+  stage     String   @default("INQUIRY") // INQUIRY | TRIAL | CONVERTED | RENEWAL_DUE
+  notes     String?
+  createdAt DateTime @default(now())
+
+  gym Gym @relation(fields: [gymId], references: [id], onDelete: Cascade)
+
+  @@index([gymId])
+}
+
+model EquipmentItem {
+  id             String   @id @default(cuid())
+  gymId          String
+  name           String
+  status         String   @default("OPERATIONAL") // OPERATIONAL | MAINTENANCE_DUE
+  lastServicedAt String?
+  createdAt      DateTime @default(now())
+
+  gym Gym @relation(fields: [gymId], references: [id], onDelete: Cascade)
+
+  @@index([gymId])
+}
+
+model ErpTransaction {
+  id          String   @id @default(cuid())
+  gymId       String
+  type        String   // MEMBERSHIP_REVENUE | PT_REVENUE | TRAINER_PAYOUT | EXPENSE
+  amountInr   Int
+  description String
+  createdAt   DateTime @default(now())
+
+  gym Gym @relation(fields: [gymId], references: [id], onDelete: Cascade)
+
+  @@index([gymId])
+}
+
+model WorkoutPlan {
+  id                String   @id @default(cuid())
+  userId            String
+  clientId          String?  @unique
+  name              String
+  splitType         String   // PUSH | PULL | LEGS | FULL_BODY | CARDIO | CUSTOM
+  scheduledWeekdays String   @default("[]") // JSON array of ISO weekday ints 1(Mon)..7(Sun)
+  notes             String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  user      User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  exercises WorkoutPlanExercise[]
+  sessions  WorkoutSession[]
+
+  @@index([userId])
+}
+
+model WorkoutPlanExercise {
+  id           String  @id @default(cuid())
+  planId       String
+  orderIndex   Int
+  exerciseId   String?
+  exerciseName String
+  targetSets   Int     @default(3)
+  targetReps   Int     @default(10)
+  restSeconds  Int     @default(90)
+  notes        String?
+
+  plan WorkoutPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+
+  @@index([planId, orderIndex])
+}
+
+model WorkoutSession {
+  id                      String    @id @default(cuid())
+  userId                  String
+  clientId                String?   @unique
+  planId                  String?
+  title                   String
+  category                String    // PUSH | PULL | LEGS | FULL_BODY | CARDIO | REST
+  status                  String    @default("COMPLETED") // PLANNED | IN_PROGRESS | COMPLETED | REST
+  workoutDate             String    // YYYY-MM-DD
+  startedAt               DateTime  @default(now())
+  completedAt             DateTime?
+  durationSeconds         Int       @default(0)
+  estimatedCaloriesBurned Int       @default(0)
+  totalWorkingSets        Int       @default(0)
+  totalVolumeKg           Float     @default(0)
+  notes                   String?
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+
+  user      User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan      WorkoutPlan?             @relation(fields: [planId], references: [id], onDelete: SetNull)
+  exercises WorkoutSessionExercise[]
+
+  @@index([userId, workoutDate])
+}
+
+model WorkoutSessionExercise {
+  id           String  @id @default(cuid())
+  sessionId    String
+  orderIndex   Int
+  exerciseId   String?
+  exerciseName String
+  restSeconds  Int     @default(90)
+  notes        String?
+
+  session WorkoutSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  sets    WorkoutSet[]
+
+  @@index([sessionId, orderIndex])
+}
+
+model WorkoutSet {
+  id                String    @id @default(cuid())
+  sessionExerciseId String
+  setNumber         Int
+  setType           String    @default("WORKING") // WARMUP | WORKING | DROP
+  weightKg          Float     @default(0)
+  reps              Int       @default(0)
+  rpe               Float?
+  completed         Boolean   @default(false)
+  completedAt       DateTime?
+
+  sessionExercise WorkoutSessionExercise @relation(fields: [sessionExerciseId], references: [id], onDelete: Cascade)
+
+  @@index([sessionExerciseId, setNumber])
+}

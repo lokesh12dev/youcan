@@ -1,0 +1,497 @@
+import 'package:flutter/material.dart';
+import '../../core/storage/offline_vault.dart';
+import '../../core/storage/sync_service.dart';
+import '../../models/user_role.dart';
+import '../../models/workout_models.dart';
+import '../../services/api_client.dart';
+import '../../theme/forge_theme.dart';
+import 'workout_session_screen.dart';
+
+class WorkoutPlansScreen extends StatefulWidget {
+  const WorkoutPlansScreen({
+    super.key,
+    required this.session,
+    required this.api,
+    required this.vault,
+    required this.sync,
+    required this.historicalSessions,
+  });
+
+  final ForgeSession session;
+  final ForgeApiClient api;
+  final OfflineVault vault;
+  final SyncService sync;
+  final List<WorkoutSessionRecord> historicalSessions;
+
+  @override
+  State<WorkoutPlansScreen> createState() => _WorkoutPlansScreenState();
+}
+
+class _WorkoutPlansScreenState extends State<WorkoutPlansScreen> {
+  List<WorkoutPlanRecord> _plans = [];
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadPlans();
+  }
+
+  Future<void> _loadPlans() async {
+    setState(() => _loading = true);
+    try {
+      final res = await widget.sync.refreshPlans(widget.session.userId);
+      if (!mounted) return;
+      setState(() {
+        _plans = res.plans;
+        _loading = false;
+      });
+    } on UnauthorizedException {
+      // Handled globally
+    }
+  }
+
+  Future<void> _openPlanEditor({WorkoutPlanRecord? existing}) async {
+    final nameCtrl = TextEditingController(text: existing?.name ?? '');
+    var split = existing?.splitType ?? 'PUSH';
+    final selectedDays = Set<int>.from(existing?.scheduledWeekdays ?? [1, 4]);
+    final exercises = existing != null
+        ? existing.exercises.map((e) => e.copy()).toList()
+        : <WorkoutPlanExerciseItem>[
+            WorkoutPlanExerciseItem(
+              exerciseName: 'Barbell Bench Press',
+              targetSets: 3,
+              targetReps: 8,
+              restSeconds: 90,
+            ),
+          ];
+
+    final exInputCtrl = TextEditingController();
+    final saved = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: ForgeColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => DraggableScrollableSheet(
+          expand: false,
+          initialChildSize: 0.85,
+          maxChildSize: 0.94,
+          builder: (_, scrollCtrl) => Padding(
+            padding: EdgeInsets.fromLTRB(
+              18,
+              16,
+              18,
+              MediaQuery.of(ctx).viewInsets.bottom + 16,
+            ),
+            child: ListView(
+              controller: scrollCtrl,
+              children: [
+                Text(
+                  existing == null ? 'Create Workout Plan' : 'Edit Workout Plan',
+                  style: const TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  key: const Key('plan-name-field'),
+                  controller: nameCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Plan Name (e.g. Upper Push)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: ['PUSH', 'PULL', 'LEGS', 'FULL_BODY', 'CARDIO', 'CUSTOM']
+                      .map(
+                        (s) => ChoiceChip(
+                          label: Text(s.replaceAll('_', ' ')),
+                          selected: split == s,
+                          selectedColor: ForgeColors.lime,
+                          onSelected: (_) => setSheetState(() => split = s),
+                        ),
+                      )
+                      .toList(),
+                ),
+                const SizedBox(height: 10),
+                const Text(
+                  'Scheduled Days',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  children: [
+                    for (final entry in const [
+                      (1, 'Mon'),
+                      (2, 'Tue'),
+                      (3, 'Wed'),
+                      (4, 'Thu'),
+                      (5, 'Fri'),
+                      (6, 'Sat'),
+                      (7, 'Sun'),
+                    ])
+                      FilterChip(
+                        label: Text(entry.$2),
+                        selected: selectedDays.contains(entry.$1),
+                        selectedColor: ForgeColors.limeSoft,
+                        onSelected: (v) {
+                          setSheetState(() {
+                            if (v) {
+                              selectedDays.add(entry.$1);
+                            } else {
+                              selectedDays.remove(entry.$1);
+                            }
+                          });
+                        },
+                      ),
+                  ],
+                ),
+                const Divider(height: 22),
+                const Text(
+                  'Plan Exercises',
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+                ),
+                const SizedBox(height: 8),
+                ...exercises.asMap().entries.map((entry) {
+                  final i = entry.key;
+                  final ex = entry.value;
+                  return ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      ex.exerciseName,
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    subtitle: Text(
+                      '${ex.targetSets} sets × ${ex.targetReps} reps · ${ex.restSeconds}s rest',
+                    ),
+                    trailing: IconButton(
+                      icon: const Icon(Icons.delete_outline, size: 18),
+                      onPressed: () =>
+                          setSheetState(() => exercises.removeAt(i)),
+                    ),
+                  );
+                }),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: exInputCtrl,
+                        decoration: const InputDecoration(
+                          hintText: 'Add exercise name...',
+                          isDense: true,
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: ForgeColors.surfaceMuted,
+                        foregroundColor: ForgeColors.charcoal,
+                      ),
+                      onPressed: () {
+                        final txt = exInputCtrl.text.trim();
+                        if (txt.isEmpty) return;
+                        setSheetState(() {
+                          exercises.add(
+                            WorkoutPlanExerciseItem(
+                              exerciseName: txt,
+                              targetSets: 3,
+                              targetReps: 10,
+                              restSeconds: 90,
+                            ),
+                          );
+                          exInputCtrl.clear();
+                        });
+                      },
+                      child: const Text('Add'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    key: const Key('plan-save-btn'),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: ForgeColors.charcoal,
+                      foregroundColor: Colors.white,
+                    ),
+                    onPressed: () {
+                      if (nameCtrl.text.trim().isEmpty || exercises.isEmpty) {
+                        return;
+                      }
+                      Navigator.pop(ctx, true);
+                    },
+                    child: const Text('Save Plan'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    if (saved == true) {
+      final clientId = existing?.clientId ?? widget.sync.generateClientId('plan');
+      final plan = WorkoutPlanRecord(
+        id: existing?.id ?? clientId,
+        clientId: clientId,
+        name: nameCtrl.text.trim(),
+        splitType: split,
+        scheduledWeekdays: selectedDays.toList()..sort(),
+        exercises: exercises,
+        syncStatus: 'pending',
+      );
+      await widget.sync.savePlanOfflineFirst(widget.session.userId, plan);
+      await _loadPlans();
+    }
+  }
+
+  Future<void> _startWorkoutFromPlan(WorkoutPlanRecord plan) async {
+    final prMap = {
+      for (final pr in WorkoutAnalytics.computePersonalRecords(
+        widget.historicalSessions,
+      ))
+        pr.exerciseKey: pr,
+    };
+
+    final cid = widget.sync.generateClientId('workout');
+    final draft = WorkoutSessionRecord(
+      id: cid,
+      clientId: cid,
+      planId: plan.id,
+      title: plan.name,
+      category: plan.category,
+      status: WorkoutStatus.inProgress,
+      workoutDate: WorkoutAnalytics.formatDateKey(DateTime.now()),
+      startedAt: DateTime.now(),
+      durationSeconds: 0,
+      estimatedCaloriesBurned: 0,
+      totalWorkingSets: 0,
+      totalVolumeKg: 0,
+      exercises: plan.exercises.map((pe) {
+        final pr = prMap[pe.exerciseName.trim().toLowerCase()];
+        final lastWeight =
+            pr != null && pr.lastSets.isNotEmpty ? pr.lastSets.last.weightKg : 0.0;
+        return WorkoutExerciseItem(
+          exerciseId: pe.exerciseId,
+          exerciseName: pe.exerciseName,
+          restSeconds: pe.restSeconds,
+          notes: pe.notes,
+          sets: List.generate(
+            pe.targetSets,
+            (i) => WorkoutSetItem(
+              setNumber: i + 1,
+              setType: SetType.working,
+              weightKg: lastWeight,
+              reps: pe.targetReps,
+              completed: false,
+            ),
+          ),
+        );
+      }).toList(),
+      syncStatus: 'pending',
+    );
+
+    final result = await Navigator.push<WorkoutSessionRecord?>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => WorkoutSessionScreen(
+          session: widget.session,
+          api: widget.api,
+          vault: widget.vault,
+          sync: widget.sync,
+          historicalSessions: widget.historicalSessions,
+          initialWorkout: draft,
+        ),
+      ),
+    );
+    if (result != null && mounted) {
+      Navigator.pop(context, result);
+    }
+  }
+
+  Future<void> _saveTemplate(WorkoutPlanRecord template) async {
+    final cid = widget.sync.generateClientId('plan');
+    final copy = WorkoutPlanRecord(
+      id: cid,
+      clientId: cid,
+      name: template.name,
+      splitType: template.splitType,
+      scheduledWeekdays: template.scheduledWeekdays,
+      notes: template.notes,
+      exercises: template.exercises.map((e) => e.copy()).toList(),
+      syncStatus: 'pending',
+    );
+    await widget.sync.savePlanOfflineFirst(widget.session.userId, copy);
+    await _loadPlans();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final templates = StarterWorkoutTemplates.buildOptInTemplates();
+    const weekdayLabels = ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Workout Plans'),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: FilledButton.icon(
+              key: const Key('plans-create-btn'),
+              style: FilledButton.styleFrom(
+                backgroundColor: ForgeColors.lime,
+                foregroundColor: ForgeColors.charcoal,
+              ),
+              onPressed: () => _openPlanEditor(),
+              icon: const Icon(Icons.add, size: 18),
+              label: const Text('New Plan'),
+            ),
+          ),
+        ],
+      ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : ListView(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
+              children: [
+                if (_plans.isEmpty)
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: const Text(
+                        'No custom workout plans yet. Create your own plan or adopt a starter template below.',
+                        style: TextStyle(color: ForgeColors.textSecondary),
+                      ),
+                    ),
+                  )
+                else
+                  ..._plans.map((p) {
+                    final daysLabel = p.scheduledWeekdays
+                        .map((d) => weekdayLabels[d])
+                        .join(' · ');
+                    return Card(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Wrap(
+                              alignment: WrapAlignment.spaceBetween,
+                              spacing: 8,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(
+                                  p.name,
+                                  style: const TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                Chip(
+                                  label: Text(
+                                    p.splitType.replaceAll('_', ' '),
+                                    style: const TextStyle(fontSize: 11),
+                                  ),
+                                  backgroundColor: ForgeColors.limeSoft,
+                                  visualDensity: VisualDensity.compact,
+                                ),
+                              ],
+                            ),
+                            if (daysLabel.isNotEmpty)
+                              Text(
+                                'Schedule: $daysLabel',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: ForgeColors.textSecondary,
+                                ),
+                              ),
+                            const SizedBox(height: 6),
+                            ...p.exercises.map(
+                              (e) => Text(
+                                '• ${e.exerciseName} — ${e.targetSets}×${e.targetReps}',
+                                style: const TextStyle(fontSize: 13),
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              children: [
+                                FilledButton.icon(
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: ForgeColors.charcoal,
+                                    foregroundColor: Colors.white,
+                                  ),
+                                  onPressed: () => _startWorkoutFromPlan(p),
+                                  icon: const Icon(Icons.play_arrow, size: 18),
+                                  label: const Text('Start Workout'),
+                                ),
+                                OutlinedButton(
+                                  onPressed: () => _openPlanEditor(existing: p),
+                                  child: const Text('Edit'),
+                                ),
+                                IconButton(
+                                  tooltip: 'Delete plan',
+                                  icon: const Icon(Icons.delete_outline),
+                                  onPressed: () async {
+                                    await widget.sync.deletePlanOfflineFirst(
+                                      widget.session.userId,
+                                      p,
+                                    );
+                                    await _loadPlans();
+                                  },
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }),
+
+                const SizedBox(height: 16),
+                const Text(
+                  'Starter Split Templates (Tap to Add)',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 8),
+                ...templates.map(
+                  (tpl) => Card(
+                    margin: const EdgeInsets.only(bottom: 10),
+                    child: ListTile(
+                      title: Text(
+                        tpl.name,
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      subtitle: Text(
+                        tpl.exercises.map((e) => e.exerciseName).join(', '),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                      trailing: OutlinedButton(
+                        onPressed: () => _saveTemplate(tpl),
+                        child: const Text('Add'),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+    );
+  }
+}

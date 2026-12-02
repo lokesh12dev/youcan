@@ -23,16 +23,21 @@ forge-app/lib/
 │   ├── form_analyzer.dart            # Rep phase state machine & scoring
 │   └── one_euro_filter.dart          # Velocity-adaptive landmark smoothing
 ├── models/
-│   └── user_role.dart                # UserRole enum, ForgeSession model (JSON-serializable)
+│   ├── user_role.dart                # UserRole enum, ForgeSession model (JSON-serializable)
+│   └── workout_models.dart           # Workout/Plan/Set models, MET burn, Epley 1RM, PRs, WeeklyAnalytics
 ├── services/
 │   ├── api_client.dart               # Authenticated HTTP client (Bearer token, typed errors, no fake fallback)
 │   └── space_service.dart            # Authenticated Socket.IO / messaging service (Phase 2 gated)
 ├── theme/
 │   └── forge_theme.dart              # Light theme tokens (#F7F7F5, #FFFFFF, #D4F95A, #161616)
 └── screens/
-    ├── auth/auth_screen.dart         # Real login/register/OTP UI with explicit error banner
+    ├── auth/auth_screen.dart         # Real login/register UI with explicit error banner
     ├── shell/main_shell.dart         # 5-tab navigation shell preserving tab state (IndexedStack)
-    ├── home/home_tab.dart            # Dashboard + offline-first user-scoped FoodLog + sync indicator
+    ├── home/home_tab.dart            # Approved weekly calendar, real workout/food KPIs, weekly insight & draft resume
+    ├── workouts/
+    │   ├── workout_session_screen.dart  # Live workout runner, rest timer, overload hints & editor
+    │   ├── workout_plans_screen.dart    # Workout splits builder + opt-in starter templates
+    │   └── workout_history_screen.dart  # Filterable session history, edit/repeat/delete & PR leaderboard
     ├── exercises/exercises_tab.dart  # Exercise catalog browser + video sheet + feedback
     ├── learn/learn_tab.dart          # Workouts, Articles, Diets, Recipes, Calculators
     ├── space/space_tab.dart          # Pilot-gated Inbox placeholder (coaching deferred to Stage 9)

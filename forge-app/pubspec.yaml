@@ -1,0 +1,32 @@
+name: forge_app
+description: "FORGE FITNESS — Offline-first fitness application."
+publish_to: 'none'
+
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.13.7
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  cupertino_icons: ^1.0.8
+  http: ^1.2.2
+  socket_io_client: ^3.0.2
+  video_player: ^2.14.1
+  flutter_secure_storage: ^10.3.1
+  hive_ce: ^2.21.0
+  hive_ce_flutter: ^2.4.0
+  path_provider: ^2.1.6
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/auth/

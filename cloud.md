@@ -73,6 +73,7 @@ Defined in `forge-backend/.env` (never commit secrets or print them in logs/repo
 - `POST /api/v1/auth/logout` (JWT) — increments `tokenVersion`, immediately revoking active JWTs.
 - `DELETE /api/v1/auth/me` (JWT) — deletes authenticated user and cascades owned records.
 - `GET /api/v1/learn/food-logs`, `POST /api/v1/learn/food-logs`, `PATCH /api/v1/learn/food-logs/:id`, `DELETE /api/v1/learn/food-logs/:id` (JWT, strictly scoped to `req.user.userId`, idempotent `clientId` upsert on `POST`).
+- `GET/POST/PATCH/DELETE /api/v1/workouts/plans`, `GET/POST/PATCH/DELETE /api/v1/workouts/sessions`, `GET /api/v1/workouts/prs` (JWT, strictly scoped to `req.user.userId`, idempotent `clientId` upserts, atomic child set replacement, MET & 1RM calculations).
 - `GET /api/v1/form/sessions`, `POST /api/v1/form/sessions` (JWT, strictly scoped to `req.user.userId`).
 - `GET /api/v1/exercises`, `GET /api/v1/exercises/sections`, `GET /api/v1/exercises/:id`, `POST /api/v1/exercises/:id/feedback` (JWT, feedback strictly scoped to `req.user.userId`).
 - `GET /api/v1/gyms`, `GET /api/v1/gyms/:id/competitors` (JWT).
