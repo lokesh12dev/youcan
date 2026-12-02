@@ -35,9 +35,9 @@ describe('Forge Fitness Backend Stage 1 Security & Ownership (e2e)', () => {
   }
 
   beforeAll(async () => {
-    if (!process.env.DATABASE_URL || !process.env.DATABASE_URL.includes('test.db')) {
+    if (!process.env.DATABASE_URL || !process.env.DATABASE_URL.includes('forge_test')) {
       throw new Error(
-        `Refusing to run E2E suite without isolated test.db (got DATABASE_URL=${process.env.DATABASE_URL})`,
+        `Refusing to run E2E suite without isolated forge_test database (got DATABASE_URL=${process.env.DATABASE_URL})`,
       );
     }
 
@@ -67,7 +67,14 @@ describe('Forge Fitness Backend Stage 1 Security & Ownership (e2e)', () => {
 
     prisma = app.get(PrismaService);
 
-    // Clean mutable test tables without ever touching dev.db
+    // Clean mutable test tables without ever touching dev.db or forge_dev
+    await prisma.ownerAuditLog.deleteMany();
+    await prisma.messagingChannelConfig.deleteMany();
+    await prisma.orgMembershipBranchScope.deleteMany();
+    await prisma.orgMembership.deleteMany();
+    await prisma.branch.deleteMany();
+    await prisma.legalEntity.deleteMany();
+    await prisma.organization.deleteMany();
     await prisma.exerciseFeedback.deleteMany();
     await prisma.formSession.deleteMany();
     await prisma.foodLog.deleteMany();

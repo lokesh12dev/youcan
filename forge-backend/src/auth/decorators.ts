@@ -3,6 +3,7 @@ import { createParamDecorator, ExecutionContext, SetMetadata } from '@nestjs/com
 export const IS_PUBLIC_KEY = 'isPublic';
 export const ROLES_KEY = 'roles';
 export const PHASE2_ONLY_KEY = 'phase2Only';
+export const OWNER_CONSOLE_ONLY_KEY = 'ownerConsoleOnly';
 export const RATE_LIMIT_KEY = 'rateLimit';
 
 export interface RateLimitOptions {
@@ -23,6 +24,8 @@ export const Roles = (...roles: Array<'CLIENT' | 'TRAINER' | 'OWNER'>) =>
   SetMetadata(ROLES_KEY, roles);
 
 export const Phase2Only = () => SetMetadata(PHASE2_ONLY_KEY, true);
+
+export const OwnerConsoleOnly = () => SetMetadata(OWNER_CONSOLE_ONLY_KEY, true);
 
 export const RateLimit = (maxRequests: number, windowSeconds: number) =>
   SetMetadata(RATE_LIMIT_KEY, { maxRequests, windowSeconds } satisfies RateLimitOptions);

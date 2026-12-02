@@ -18,9 +18,9 @@ export class GymsController {
         ...(q
           ? {
               OR: [
-                { name: { contains: q } },
-                { locality: { contains: q } },
-                { pinCode: { contains: q } },
+                { name: { contains: q, mode: 'insensitive' } },
+                { locality: { contains: q, mode: 'insensitive' } },
+                { pinCode: { contains: q, mode: 'insensitive' } },
               ],
             }
           : {}),

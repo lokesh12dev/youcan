@@ -1,0 +1,332 @@
+export const API_BASE_URL =
+  process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, '') || 'http://127.0.0.1:3030/api/v1';
+
+export class ApiClientError extends Error {
+  constructor(
+    public readonly statusCode: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'ApiClientError';
+  }
+}
+
+export interface LegalEntityDto {
+  id: string;
+  organizationId: string;
+  legalName: string;
+  billingAddress: string | null;
+  stateCode: string | null;
+  pan: string | null;
+  gstin: string | null;
+  taxRegistered: boolean;
+  defaultTaxMode: 'NONE' | 'EXCLUSIVE' | 'INCLUSIVE';
+  defaultTaxRateBps: number;
+  isDefault: boolean;
+}
+
+export interface BranchDto {
+  id: string;
+  organizationId: string;
+  legalEntityId: string;
+  directoryGymId?: string | null;
+  code: string;
+  name: string;
+  address: string | null;
+  locality: string | null;
+  city: string | null;
+  stateCode: string | null;
+  pinCode: string | null;
+  phone: string | null;
+  timezone: string;
+  status: 'ACTIVE' | 'SETUP' | 'INACTIVE';
+  maxCapacity: number | null;
+}
+
+export interface OrganizationDto {
+  id: string;
+  name: string;
+  slug: string;
+  legalBusinessName: string | null;
+  businessAddress: string | null;
+  brandTagline: string | null;
+  primaryAccentHex: string;
+  baseCurrency: string;
+  currencyExponent: number;
+  timezone: string;
+  fiscalYearStartMonth: number;
+  taxRegistrationNumber: string | null;
+}
+
+export interface OwnerWorkspaceDto {
+  organization: OrganizationDto;
+  roles: string[];
+  permissions: string[];
+  hasAllBranchAccess: boolean;
+  legalEntities: LegalEntityDto[];
+  branches: BranchDto[];
+}
+
+export interface OwnerContextResponse {
+  userId: string;
+  userName: string;
+  userRole: string;
+  hasOwnerAccess: boolean;
+  workspaces: OwnerWorkspaceDto[];
+}
+
+export interface OverviewMetricSlotDto {
+  key: string;
+  label: string;
+  category: 'FINANCE' | 'MEMBERS' | 'CRM' | 'OPERATIONS' | 'HRMS';
+  status: 'LIVE' | 'UNCONFIGURED';
+  scheduledPhase: number;
+  value: number | string | null;
+  currency?: string;
+  note: string;
+}
+
+export interface OwnerOverviewResponse {
+  phase: number;
+  organization: OrganizationDto;
+  branchScope: string;
+  actorRoles: string[];
+  liveFoundationMetrics: {
+    activeBranchesCount: number;
+    totalVisibleBranchesCount: number;
+    legalEntitiesCount: number;
+    staffRolesAssignedCount: number;
+    auditEventsCount: number;
+    directoryGymsBenchmarkCount: number;
+  };
+  branches: Array<{
+    id: string;
+    code: string;
+    name: string;
+    city: string | null;
+    locality: string | null;
+    status: string;
+    maxCapacity: number | null;
+  }>;
+  kpiSlots: OverviewMetricSlotDto[];
+  todaysActions: Array<{
+    id: string;
+    title: string;
+    detail: string;
+    severity: 'INFO' | 'ACTION';
+    targetRoute: string;
+  }>;
+}
+
+export interface OrgMembershipDto {
+  id: string;
+  organizationId: string;
+  userId: string;
+  role: string;
+  scopeMode: 'ALL_BRANCHES' | 'SELECTED_BRANCHES';
+  isActive: boolean;
+  createdAt: string;
+  user: {
+    id: string;
+    name: string;
+    email: string | null;
+    role: string;
+  };
+  branchScopes: Array<{
+    branchId: string;
+    branch: { id: string; code: string; name: string };
+  }>;
+}
+
+export interface MessagingChannelDto {
+  id: string;
+  organizationId: string;
+  branchId: string;
+  channelType: 'WHATSAPP_OPENWA' | 'INSTAGRAM_META';
+  providerMode: 'MOCK' | 'OPENWA' | 'META_GRAPH';
+  engine: 'WWJS' | 'BAILEYS' | 'MOCK';
+  liveEnabled: boolean;
+  messagingPaused: boolean;
+  consentRequired: boolean;
+  enforceOptOut: boolean;
+  quietHoursStart: string;
+  quietHoursEnd: string;
+  sessionAlias: string | null;
+  status: string;
+  notes: string | null;
+  branch?: { id: string; code: string; name: string };
+}
+
+export interface AuditLogDto {
+  id: string;
+  organizationId: string | null;
+  branchId: string | null;
+  actorUserId: string;
+  action: string;
+  resourceType: string;
+  resourceId: string | null;
+  outcome: 'ALLOWED' | 'DENIED';
+  reason: string | null;
+  metadataJson: string | null;
+  createdAt: string;
+  actor: { id: string; name: string; email: string | null; role: string };
+  branch: { id: string; code: string; name: string } | null;
+}
+
+async function apiRequest<T>(
+  path: string,
+  options: {
+    method?: string;
+    token?: string | null;
+    body?: unknown;
+  } = {},
+): Promise<T> {
+  const res = await fetch(`${API_BASE_URL}${path}`, {
+    method: options.method ?? 'GET',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(options.token ? { Authorization: `Bearer ${options.token}` } : {}),
+    },
+    body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+    cache: 'no-store',
+  });
+
+  const text = await res.text();
+  let parsed: Record<string, unknown> | null = null;
+  try {
+    parsed = text ? (JSON.parse(text) as Record<string, unknown>) : null;
+  } catch {
+    parsed = null;
+  }
+
+  if (!res.ok) {
+    const rawMsg = parsed?.message;
+    const msg = Array.isArray(rawMsg)
+      ? String(rawMsg[0])
+      : typeof rawMsg === 'string'
+        ? rawMsg
+        : `Request failed with HTTP ${res.status}`;
+    throw new ApiClientError(res.status, msg);
+  }
+
+  return parsed as T;
+}
+
+export const ownerApi = {
+  login(identifier: string, password: string) {
+    return apiRequest<{ accessToken: string; user: { id: string; name: string; role: string; email: string | null } }>(
+      '/auth/login',
+      { method: 'POST', body: { identifier, password } },
+    );
+  },
+  getContext(token: string) {
+    return apiRequest<OwnerContextResponse>('/owner/context', { token });
+  },
+  getOverview(token: string, orgId: string, branchId?: string) {
+    const qs = branchId ? `?branchId=${encodeURIComponent(branchId)}` : '';
+    return apiRequest<OwnerOverviewResponse>(`/owner/organizations/${orgId}/overview${qs}`, {
+      token,
+    });
+  },
+  getRbacMatrix(token: string) {
+    return apiRequest<{ roles: Array<{ role: string; permissions: string[] }> }>(
+      '/owner/rbac/matrix',
+      { token },
+    );
+  },
+  createOrganization(token: string, body: Record<string, unknown>) {
+    return apiRequest('/owner/organizations', { method: 'POST', token, body });
+  },
+  updateOrganization(token: string, orgId: string, body: Record<string, unknown>) {
+    return apiRequest<OrganizationDto>(`/owner/organizations/${orgId}`, {
+      method: 'PATCH',
+      token,
+      body,
+    });
+  },
+  createLegalEntity(token: string, orgId: string, body: Record<string, unknown>) {
+    return apiRequest<LegalEntityDto>(`/owner/organizations/${orgId}/legal-entities`, {
+      method: 'POST',
+      token,
+      body,
+    });
+  },
+  createBranch(token: string, orgId: string, body: Record<string, unknown>) {
+    return apiRequest<BranchDto>(`/owner/organizations/${orgId}/branches`, {
+      method: 'POST',
+      token,
+      body,
+    });
+  },
+  updateBranch(token: string, orgId: string, branchId: string, body: Record<string, unknown>) {
+    return apiRequest<BranchDto>(`/owner/organizations/${orgId}/branches/${branchId}`, {
+      method: 'PATCH',
+      token,
+      body,
+    });
+  },
+  listMemberships(token: string, orgId: string) {
+    return apiRequest<OrgMembershipDto[]>(`/owner/organizations/${orgId}/memberships`, {
+      token,
+    });
+  },
+  assignMembership(token: string, orgId: string, body: Record<string, unknown>) {
+    return apiRequest<OrgMembershipDto>(`/owner/organizations/${orgId}/memberships`, {
+      method: 'POST',
+      token,
+      body,
+    });
+  },
+  revokeMembership(token: string, orgId: string, membershipId: string) {
+    return apiRequest(`/owner/organizations/${orgId}/memberships/${membershipId}`, {
+      method: 'DELETE',
+      token,
+    });
+  },
+  listChannels(token: string, orgId: string) {
+    return apiRequest<{
+      runtimeFlags: { openWaLiveEnabled: boolean; instagramLiveEnabled: boolean };
+      capabilityAbstractions: Record<string, Record<string, unknown>>;
+      channels: MessagingChannelDto[];
+    }>(`/owner/organizations/${orgId}/messaging/channels`, { token });
+  },
+  updateChannel(
+    token: string,
+    orgId: string,
+    branchId: string,
+    channelType: string,
+    body: Record<string, unknown>,
+  ) {
+    return apiRequest<MessagingChannelDto>(
+      `/owner/organizations/${orgId}/messaging/channels/${branchId}/${channelType}`,
+      { method: 'PATCH', token, body },
+    );
+  },
+  runMockProbe(
+    token: string,
+    orgId: string,
+    body: {
+      branchId: string;
+      channelType: string;
+      simulateOptOut?: boolean;
+      simulateMissingConsent?: boolean;
+    },
+  ) {
+    return apiRequest<{
+      provider: string;
+      liveDispatchActive: boolean;
+      result: { accepted: boolean; deliveryState: string; detail: string; externalMessageId?: string };
+    }>(`/owner/organizations/${orgId}/messaging/mock-probe`, {
+      method: 'POST',
+      token,
+      body,
+    });
+  },
+  listAuditLogs(token: string, orgId: string, branchId?: string) {
+    const qs = branchId ? `?branchId=${encodeURIComponent(branchId)}&limit=50` : '?limit=50';
+    return apiRequest<{ items: AuditLogDto[] }>(
+      `/owner/organizations/${orgId}/audit-logs${qs}`,
+      { token },
+    );
+  },
+};

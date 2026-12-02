@@ -14,6 +14,7 @@ import { IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min, MinLength } fro
 import {
   AuthenticatedUser,
   CurrentUser,
+  OwnerConsoleOnly,
   Phase2Only,
   Roles,
 } from '../auth/decorators';
@@ -67,9 +68,14 @@ export class ToggleEquipmentDto {
   status: string;
 }
 
+/**
+ * Legacy prototype OwnerController preserved under /owner/legacy during Phase 1
+ * migration until Phase 2-5 accounting/CRM/inventory controllers supersede it.
+ */
 @Phase2Only()
+@OwnerConsoleOnly()
 @Roles('OWNER')
-@Controller('owner')
+@Controller('owner/legacy')
 export class OwnerController {
   constructor(private readonly prisma: PrismaService) {}
 

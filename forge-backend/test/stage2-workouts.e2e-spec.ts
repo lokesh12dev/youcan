@@ -35,9 +35,9 @@ describe('Forge Fitness Backend Stage 2 Workout Engine (e2e)', () => {
   }
 
   beforeAll(async () => {
-    if (!process.env.DATABASE_URL || !process.env.DATABASE_URL.includes('test.db')) {
+    if (!process.env.DATABASE_URL || !process.env.DATABASE_URL.includes('forge_test')) {
       throw new Error(
-        `Refusing to run E2E suite without isolated test.db (got DATABASE_URL=${process.env.DATABASE_URL})`,
+        `Refusing to run E2E suite without isolated forge_test database (got DATABASE_URL=${process.env.DATABASE_URL})`,
       );
     }
 

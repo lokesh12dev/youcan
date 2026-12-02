@@ -1,9 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
+import 'core/config/app_config.dart';
 import 'core/storage/offline_vault.dart';
 import 'core/storage/secure_token_store.dart';
 import 'core/storage/sync_service.dart';
+import 'features/owner/pocket_owner_shell.dart';
 import 'models/user_role.dart';
 import 'screens/auth/auth_screen.dart';
 import 'screens/shell/main_shell.dart';
@@ -22,12 +26,14 @@ class ForgeFitnessApp extends StatefulWidget {
     this.httpClient,
     this.storagePath,
     this.apiBaseUrl,
+    this.enableOwnerOverride,
   });
 
   final SecureTokenStore? tokenStore;
   final http.Client? httpClient;
   final String? storagePath;
   final String? apiBaseUrl;
+  final bool? enableOwnerOverride;
 
   @override
   State<ForgeFitnessApp> createState() => _ForgeFitnessAppState();
@@ -42,7 +48,23 @@ class _ForgeFitnessAppState extends State<ForgeFitnessApp> {
   ForgeSession? _session;
   String? _temporaryAccessToken;
   bool _initializing = true;
+  bool _preferMemberMode = false;
   String? _authNotice;
+
+  bool get _ownerFeatureEnabled =>
+      widget.enableOwnerOverride ??
+      (AppConfig.enablePhase2Workspaces && AppConfig.enableOwnerWorkspace);
+
+  ThemeMode get _themeMode {
+    switch (_session?.preferredTheme) {
+      case 'DARK':
+        return ThemeMode.dark;
+      case 'LIGHT':
+        return ThemeMode.light;
+      default:
+        return ThemeMode.light;
+    }
+  }
 
   @override
   void initState() {
@@ -121,6 +143,7 @@ class _ForgeFitnessAppState extends State<ForgeFitnessApp> {
     if (!mounted) return;
     setState(() {
       _session = session;
+      _preferMemberMode = false;
       _authNotice = null;
     });
   }
@@ -150,8 +173,19 @@ class _ForgeFitnessAppState extends State<ForgeFitnessApp> {
     if (!mounted) return;
     setState(() {
       _session = null;
+      _preferMemberMode = false;
       _authNotice = null;
     });
+  }
+
+  Future<void> _updateThemePref(String themePref) async {
+    final current = _session;
+    if (current == null) return;
+    current.preferredTheme = themePref;
+    if (_temporaryAccessToken == null) {
+      await _vault.saveSession(current);
+    }
+    if (mounted) setState(() {});
   }
 
   @override
@@ -162,10 +196,17 @@ class _ForgeFitnessAppState extends State<ForgeFitnessApp> {
 
   @override
   Widget build(BuildContext context) {
+    final showPocketOwner = _session != null &&
+        _ownerFeatureEnabled &&
+        _session!.role == UserRole.owner &&
+        !_preferMemberMode;
+
     return MaterialApp(
       title: 'Forge Fitness',
       debugShowCheckedModeBanner: false,
       theme: buildForgeTheme(),
+      darkTheme: buildForgeDarkTheme(),
+      themeMode: _themeMode,
       home: _initializing
           ? const Scaffold(
               backgroundColor: ForgeColors.background,
@@ -176,6 +217,16 @@ class _ForgeFitnessAppState extends State<ForgeFitnessApp> {
               api: _api,
               initialNotice: _authNotice,
               onAuthenticated: _handleAuthenticated,
+            )
+          : showPocketOwner
+          ? PocketOwnerShell(
+              session: _session!,
+              api: _api,
+              onLogout: ({bool deleteAccount = false}) =>
+                  _handleLogout(deleteAccount: deleteAccount),
+              onSwitchToMemberMode: () =>
+                  setState(() => _preferMemberMode = true),
+              onThemeChanged: _updateThemePref,
             )
           : MainShell(
               session: _session!,

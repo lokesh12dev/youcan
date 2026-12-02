@@ -438,4 +438,103 @@ class ForgeApiClient {
       ),
     );
   }
+
+  // ---- Owner OS Phase 1 Endpoints ----
+
+  Future<Map<String, dynamic>> fetchOwnerContext() async {
+    final headers = await _headers(authenticated: true);
+    final data = await _send(
+      () => _http.get(Uri.parse('$baseUrl/owner/context'), headers: headers),
+    );
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> fetchOwnerOverview(
+    String orgId, {
+    String? branchId,
+  }) async {
+    final uri = Uri.parse('$baseUrl/owner/organizations/$orgId/overview')
+        .replace(
+      queryParameters:
+          branchId != null && branchId.isNotEmpty ? {'branchId': branchId} : null,
+    );
+    final headers = await _headers(authenticated: true);
+    final data = await _send(() => _http.get(uri, headers: headers));
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> createOwnerBranch(
+    String orgId,
+    Map<String, dynamic> payload,
+  ) async {
+    final headers = await _headers(authenticated: true);
+    final data = await _send(
+      () => _http.post(
+        Uri.parse('$baseUrl/owner/organizations/$orgId/branches'),
+        headers: headers,
+        body: jsonEncode(payload),
+      ),
+    );
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<List<Map<String, dynamic>>> fetchOwnerMemberships(
+    String orgId,
+  ) async {
+    final headers = await _headers(authenticated: true);
+    final data = await _send(
+      () => _http.get(
+        Uri.parse('$baseUrl/owner/organizations/$orgId/memberships'),
+        headers: headers,
+      ),
+    );
+    return List<Map<String, dynamic>>.from(data as List);
+  }
+
+  Future<Map<String, dynamic>> fetchOwnerChannels(String orgId) async {
+    final headers = await _headers(authenticated: true);
+    final data = await _send(
+      () => _http.get(
+        Uri.parse('$baseUrl/owner/organizations/$orgId/messaging/channels'),
+        headers: headers,
+      ),
+    );
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> runOwnerMessagingMockProbe(
+    String orgId, {
+    required String branchId,
+    required String channelType,
+  }) async {
+    final headers = await _headers(authenticated: true);
+    final data = await _send(
+      () => _http.post(
+        Uri.parse('$baseUrl/owner/organizations/$orgId/messaging/mock-probe'),
+        headers: headers,
+        body: jsonEncode({
+          'branchId': branchId,
+          'channelType': channelType,
+        }),
+      ),
+    );
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<List<Map<String, dynamic>>> fetchOwnerAuditLogs(
+    String orgId, {
+    String? branchId,
+  }) async {
+    final uri = Uri.parse('$baseUrl/owner/organizations/$orgId/audit-logs')
+        .replace(
+      queryParameters: {
+        if (branchId != null && branchId.isNotEmpty) 'branchId': branchId,
+        'limit': '30',
+      },
+    );
+    final headers = await _headers(authenticated: true);
+    final data = await _send(() => _http.get(uri, headers: headers));
+    final map = Map<String, dynamic>.from(data as Map);
+    return List<Map<String, dynamic>>.from(map['items'] as List? ?? const []);
+  }
 }

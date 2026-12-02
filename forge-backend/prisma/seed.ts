@@ -389,12 +389,210 @@ async function seedLearnContent() {
   }
 }
 
+async function seedOwnerPhase1() {
+  const owner = await prisma.user.findUnique({
+    where: { email: 'owner@forgefitness.app' },
+  });
+  const trainer = await prisma.user.findUnique({
+    where: { email: 'trainer@forgefitness.app' },
+  });
+  if (!owner) return;
+
+  const firstGym = await prisma.gym.findFirst({ orderBy: { externalId: 'asc' } });
+
+  const org = await prisma.organization.upsert({
+    where: { slug: 'iron-house-chennai' },
+    update: {},
+    create: {
+      name: 'Iron House Fitness Chennai',
+      slug: 'iron-house-chennai',
+      legalBusinessName: 'Iron House Fitness Private Limited',
+      businessAddress: 'No. 42, Sardar Patel Road, Adyar, Chennai 600020',
+      brandTagline: 'Strength, Conditioning & Personal Training',
+      primaryAccentHex: '#D4F95A',
+      baseCurrency: 'INR',
+      currencyExponent: 2,
+      timezone: 'Asia/Kolkata',
+      fiscalYearStartMonth: 4,
+      ownerUserId: owner.id,
+    },
+  });
+
+  let legalEntity = await prisma.legalEntity.findFirst({
+    where: { organizationId: org.id, isDefault: true },
+  });
+  if (!legalEntity) {
+    legalEntity = await prisma.legalEntity.create({
+      data: {
+        organizationId: org.id,
+        legalName: 'Iron House Fitness Private Limited',
+        billingAddress: 'No. 42, Sardar Patel Road, Adyar, Chennai 600020',
+        stateCode: 'TN',
+        taxRegistered: false,
+        defaultTaxMode: 'NONE',
+        defaultTaxRateBps: 0,
+        isDefault: true,
+      },
+    });
+  }
+
+  const branchAdyar = await prisma.branch.upsert({
+    where: { organizationId_code: { organizationId: org.id, code: 'ADY-01' } },
+    update: {},
+    create: {
+      organizationId: org.id,
+      legalEntityId: legalEntity.id,
+      directoryGymId: firstGym?.id ?? null,
+      code: 'ADY-01',
+      name: 'Adyar Flagship',
+      address: 'No. 42, Sardar Patel Road, Adyar',
+      locality: 'Adyar',
+      city: 'Chennai',
+      stateCode: 'TN',
+      pinCode: '600020',
+      phone: '+914424400100',
+      timezone: 'Asia/Kolkata',
+      status: 'ACTIVE',
+      maxCapacity: 120,
+    },
+  });
+
+  const branchOmr = await prisma.branch.upsert({
+    where: { organizationId_code: { organizationId: org.id, code: 'OMR-02' } },
+    update: {},
+    create: {
+      organizationId: org.id,
+      legalEntityId: legalEntity.id,
+      code: 'OMR-02',
+      name: 'OMR Perungudi Studio',
+      address: '200 Feet Radial Road, Perungudi',
+      locality: 'Perungudi',
+      city: 'Chennai',
+      stateCode: 'TN',
+      pinCode: '600096',
+      phone: '+914424400200',
+      timezone: 'Asia/Kolkata',
+      status: 'SETUP',
+      maxCapacity: 80,
+    },
+  });
+
+  await prisma.orgMembership.upsert({
+    where: {
+      organizationId_userId_role: {
+        organizationId: org.id,
+        userId: owner.id,
+        role: 'OWNER',
+      },
+    },
+    update: {},
+    create: {
+      organizationId: org.id,
+      userId: owner.id,
+      role: 'OWNER',
+      scopeMode: 'ALL_BRANCHES',
+      assignedByUserId: owner.id,
+    },
+  });
+
+  if (trainer) {
+    const trainerMembership = await prisma.orgMembership.upsert({
+      where: {
+        organizationId_userId_role: {
+          organizationId: org.id,
+          userId: trainer.id,
+          role: 'TRAINER',
+        },
+      },
+      update: {},
+      create: {
+        organizationId: org.id,
+        userId: trainer.id,
+        role: 'TRAINER',
+        scopeMode: 'SELECTED_BRANCHES',
+        assignedByUserId: owner.id,
+      },
+    });
+    await prisma.orgMembershipBranchScope.upsert({
+      where: {
+        membershipId_branchId: {
+          membershipId: trainerMembership.id,
+          branchId: branchAdyar.id,
+        },
+      },
+      update: {},
+      create: { membershipId: trainerMembership.id, branchId: branchAdyar.id },
+    });
+  }
+
+  for (const br of [branchAdyar, branchOmr]) {
+    await prisma.messagingChannelConfig.upsert({
+      where: {
+        branchId_channelType: {
+          branchId: br.id,
+          channelType: 'WHATSAPP_OPENWA',
+        },
+      },
+      update: {},
+      create: {
+        organizationId: org.id,
+        branchId: br.id,
+        channelType: 'WHATSAPP_OPENWA',
+        providerMode: 'MOCK',
+        engine: 'WWJS',
+        liveEnabled: false,
+        messagingPaused: true,
+        status: 'DISABLED_PHASE1',
+        sessionAlias: `ihc-${br.code.toLowerCase()}`,
+        notes: 'Phase 1 boundary configured safely disabled until Phase 6.',
+      },
+    });
+
+    await prisma.messagingChannelConfig.upsert({
+      where: {
+        branchId_channelType: {
+          branchId: br.id,
+          channelType: 'INSTAGRAM_META',
+        },
+      },
+      update: {},
+      create: {
+        organizationId: org.id,
+        branchId: br.id,
+        channelType: 'INSTAGRAM_META',
+        providerMode: 'MOCK',
+        engine: 'MOCK',
+        liveEnabled: false,
+        messagingPaused: true,
+        status: 'DISABLED_PHASE1',
+        notes: 'Instagram Graph API sandbox deferred to Phase 6.',
+      },
+    });
+  }
+
+  if ((await prisma.ownerAuditLog.count({ where: { organizationId: org.id } })) === 0) {
+    await prisma.ownerAuditLog.create({
+      data: {
+        organizationId: org.id,
+        branchId: branchAdyar.id,
+        actorUserId: owner.id,
+        action: 'PHASE1_FOUNDATION_SEED',
+        resourceType: 'Organization',
+        resourceId: org.id,
+        outcome: 'ALLOWED',
+        metadataJson: JSON.stringify({ branches: [branchAdyar.code, branchOmr.code] }),
+      },
+    });
+  }
+}
+
 async function main() {
   const exCount = await seedExercises();
   const gymCount = await seedGyms();
   await seedDemoUsers();
   await seedLearnContent();
-  console.log(`Seeded ${exCount} exercises, ${gymCount} gyms, 3 demo users, and Phase 2 Learn content.`);
+  await seedOwnerPhase1();
+  console.log(`Seeded ${exCount} exercises, ${gymCount} gyms, 3 demo users, Learn content, and Owner Phase 1 orgs.`);
 }
 
 main()

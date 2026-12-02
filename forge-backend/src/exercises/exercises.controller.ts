@@ -40,8 +40,8 @@ export class ExercisesController {
         ...(q
           ? {
               OR: [
-                { name: { contains: q } },
-                { primaryMuscles: { contains: q } },
+                { name: { contains: q, mode: 'insensitive' } },
+                { primaryMuscles: { contains: q, mode: 'insensitive' } },
               ],
             }
           : {}),

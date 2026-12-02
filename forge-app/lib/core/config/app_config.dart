@@ -13,6 +13,13 @@ class AppConfig {
     defaultValue: false,
   );
 
+  /// Dedicated Pocket Owner flag. Remains false unless explicitly enabled
+  /// alongside Phase 2 workspaces.
+  static const bool enableOwnerWorkspace = bool.fromEnvironment(
+    'FORGE_ENABLE_OWNER',
+    defaultValue: false,
+  );
+
   /// Base origin (scheme + host + port) without `/api/v1`.
   static String get apiOrigin {
     if (_envApiUrl.isNotEmpty) {

@@ -8,10 +8,11 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { AuthGuard } from '@nestjs/passport';
-import { isPhase2Enabled } from './auth.constants';
+import { isOwnerConsoleEnabled, isPhase2Enabled } from './auth.constants';
 import {
   AuthenticatedUser,
   IS_PUBLIC_KEY,
+  OWNER_CONSOLE_ONLY_KEY,
   PHASE2_ONLY_KEY,
   RATE_LIMIT_KEY,
   RateLimitOptions,
@@ -48,6 +49,15 @@ export class PilotFeatureGuard implements CanActivate {
     if (phase2Only && !isPhase2Enabled()) {
       throw new ForbiddenException(
         'Coaching and gym management workspaces are disabled during the individual-user pilot.',
+      );
+    }
+    const ownerOnly = this.reflector.getAllAndOverride<boolean>(
+      OWNER_CONSOLE_ONLY_KEY,
+      [context.getHandler(), context.getClass()],
+    );
+    if (ownerOnly && !isOwnerConsoleEnabled()) {
+      throw new ForbiddenException(
+        'Owner console workspaces are disabled under current feature flags.',
       );
     }
     return true;

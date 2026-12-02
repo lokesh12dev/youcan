@@ -3,8 +3,66 @@ generator client {
 }
 
 datasource db {
-  provider = "sqlite"
+  provider = "postgresql"
   url      = env("DATABASE_URL")
+}
+
+enum OrgRoleKey {
+  OWNER
+  BRANCH_MANAGER
+  ACCOUNTANT
+  SALES_RECEPTION
+  TRAINER
+  INVENTORY_MANAGER
+  HR_MANAGER
+  AUDITOR
+  MEMBER
+}
+
+enum BranchScopeMode {
+  ALL_BRANCHES
+  SELECTED_BRANCHES
+}
+
+enum BranchStatus {
+  ACTIVE
+  SETUP
+  INACTIVE
+}
+
+enum TaxMode {
+  NONE
+  EXCLUSIVE
+  INCLUSIVE
+}
+
+enum MessagingChannelType {
+  WHATSAPP_OPENWA
+  INSTAGRAM_META
+}
+
+enum MessagingProviderMode {
+  MOCK
+  OPENWA
+  META_GRAPH
+}
+
+enum MessagingEngineType {
+  WWJS
+  BAILEYS
+  MOCK
+}
+
+enum MessagingProviderStatus {
+  DISABLED_PHASE1
+  MOCK_READY
+  CONFIGURED_INACTIVE
+  PAUSED
+}
+
+enum AuditOutcome {
+  ALLOWED
+  DENIED
 }
 
 model User {
@@ -24,22 +82,26 @@ model User {
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
-  ownedGyms        Gym[]              @relation("GymOwner")
-  memberships      GymMembership[]    @relation("ClientMemberships")
-  trainedClients   GymMembership[]    @relation("TrainerClients")
-  sentMessages     SpaceMessage[]     @relation("SentMessages")
-  receivedMessages SpaceMessage[]     @relation("ReceivedMessages")
-  foodLogs         FoodLog[]
-  formSessions     FormSession[]
-  exerciseFeedback ExerciseFeedback[]
-  workoutPlans     WorkoutPlan[]
-  workoutSessions  WorkoutSession[]
+  ownedGyms              Gym[]              @relation("GymOwner")
+  memberships            GymMembership[]    @relation("ClientMemberships")
+  trainedClients         GymMembership[]    @relation("TrainerClients")
+  sentMessages           SpaceMessage[]     @relation("SentMessages")
+  receivedMessages       SpaceMessage[]     @relation("ReceivedMessages")
+  foodLogs               FoodLog[]
+  formSessions           FormSession[]
+  exerciseFeedback       ExerciseFeedback[]
+  workoutPlans           WorkoutPlan[]
+  workoutSessions        WorkoutSession[]
+  ownedOrganizations     Organization[]     @relation("OrganizationOwner")
+  orgMemberships         OrgMembership[]    @relation("UserOrgMemberships")
+  assignedOrgMemberships OrgMembership[]    @relation("AssignedOrgMemberships")
+  ownerAuditLogs         OwnerAuditLog[]    @relation("AuditActor")
 }
 
 model OtpCode {
   id        String   @id @default(cuid())
-  target    String   // phone number or email
-  channel   String   // EMAIL | SMS
+  target    String
+  channel   String   // EMAIL | SMS | WHATSAPP
   codeHash  String
   attempts  Int      @default(0)
   expiresAt DateTime
@@ -76,6 +138,7 @@ model Gym {
   crmLeads        CrmLead[]
   equipmentItems  EquipmentItem[]
   erpTransactions ErpTransaction[]
+  linkedBranches  Branch[]         @relation("DirectoryBranchLink")
 
   @@index([zone])
   @@index([pinCode])
@@ -100,6 +163,171 @@ model GymMembership {
   @@unique([userId, gymId])
 }
 
+model Organization {
+  id                      String   @id @default(cuid())
+  name                    String
+  slug                    String   @unique
+  legalBusinessName       String?
+  businessAddress         String?
+  brandTagline            String?
+  logoUrl                 String?
+  primaryAccentHex        String   @default("#D4F95A")
+  baseCurrency            String   @default("INR")
+  currencyExponent        Int      @default(2)
+  timezone                String   @default("Asia/Kolkata")
+  fiscalYearStartMonth    Int      @default(4)
+  taxRegistrationNumber   String?
+  ownerUserId             String
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+
+  owner            User                     @relation("OrganizationOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
+  legalEntities    LegalEntity[]
+  branches         Branch[]
+  memberships      OrgMembership[]
+  auditLogs        OwnerAuditLog[]
+  messagingConfigs MessagingChannelConfig[]
+
+  @@index([ownerUserId])
+}
+
+model LegalEntity {
+  id                String   @id @default(cuid())
+  organizationId    String
+  legalName         String
+  billingAddress    String?
+  stateCode         String?
+  pan               String?
+  gstin             String?
+  taxRegistered     Boolean  @default(false)
+  defaultTaxMode    TaxMode  @default(NONE)
+  defaultTaxRateBps Int      @default(0)
+  isDefault         Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branches     Branch[]
+
+  @@index([organizationId])
+}
+
+model Branch {
+  id             String       @id @default(cuid())
+  organizationId String
+  legalEntityId  String
+  directoryGymId String?
+  code           String
+  name           String
+  address        String?
+  locality       String?
+  city           String?
+  stateCode      String?
+  pinCode        String?
+  phone          String?
+  timezone       String       @default("Asia/Kolkata")
+  status         BranchStatus @default(ACTIVE)
+  maxCapacity    Int?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  organization     Organization               @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  legalEntity      LegalEntity                @relation(fields: [legalEntityId], references: [id], onDelete: Restrict)
+  directoryGym     Gym?                       @relation("DirectoryBranchLink", fields: [directoryGymId], references: [id], onDelete: SetNull)
+  roleScopes       OrgMembershipBranchScope[]
+  messagingConfigs MessagingChannelConfig[]
+  auditLogs        OwnerAuditLog[]
+
+  @@unique([organizationId, code])
+  @@index([organizationId, status])
+  @@index([legalEntityId])
+}
+
+model OrgMembership {
+  id               String          @id @default(cuid())
+  organizationId   String
+  userId           String
+  role             OrgRoleKey
+  scopeMode        BranchScopeMode @default(SELECTED_BRANCHES)
+  isActive         Boolean         @default(true)
+  assignedByUserId String?
+  revokedAt        DateTime?
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  organization Organization               @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User                       @relation("UserOrgMemberships", fields: [userId], references: [id], onDelete: Cascade)
+  assignedBy   User?                      @relation("AssignedOrgMemberships", fields: [assignedByUserId], references: [id], onDelete: SetNull)
+  branchScopes OrgMembershipBranchScope[]
+
+  @@unique([organizationId, userId, role])
+  @@index([userId, isActive])
+  @@index([organizationId, role, isActive])
+}
+
+model OrgMembershipBranchScope {
+  id           String   @id @default(cuid())
+  membershipId String
+  branchId     String
+  createdAt    DateTime @default(now())
+
+  membership OrgMembership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  branch     Branch        @relation(fields: [branchId], references: [id], onDelete: Cascade)
+
+  @@unique([membershipId, branchId])
+  @@index([branchId])
+}
+
+model OwnerAuditLog {
+  id             String       @id @default(cuid())
+  organizationId String?
+  branchId       String?
+  actorUserId    String
+  action         String
+  resourceType   String
+  resourceId     String?
+  outcome        AuditOutcome @default(ALLOWED)
+  reason         String?
+  metadataJson   String?
+  ipAddress      String?
+  requestId      String?
+  createdAt      DateTime     @default(now())
+
+  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch       Branch?       @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  actor        User          @relation("AuditActor", fields: [actorUserId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, createdAt])
+  @@index([actorUserId, createdAt])
+  @@index([action, createdAt])
+}
+
+model MessagingChannelConfig {
+  id              String                  @id @default(cuid())
+  organizationId  String
+  branchId        String
+  channelType     MessagingChannelType
+  providerMode    MessagingProviderMode   @default(MOCK)
+  engine          MessagingEngineType     @default(WWJS)
+  liveEnabled     Boolean                 @default(false)
+  messagingPaused Boolean                 @default(true)
+  consentRequired Boolean                 @default(true)
+  enforceOptOut   Boolean                 @default(true)
+  quietHoursStart String                  @default("21:00")
+  quietHoursEnd   String                  @default("09:00")
+  sessionAlias    String?
+  status          MessagingProviderStatus @default(DISABLED_PHASE1)
+  notes           String?
+  createdAt       DateTime                @default(now())
+  updatedAt       DateTime                @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch       Branch       @relation(fields: [branchId], references: [id], onDelete: Cascade)
+
+  @@unique([branchId, channelType])
+  @@index([organizationId, status])
+}
+
 model Exercise {
   id              String   @id @default(cuid())
   assetId         String   @unique
@@ -111,8 +339,8 @@ model Exercise {
   mediaType       String   @default("Video")
   durationSeconds Float?
   videoPath       String?
-  targetZones     String?  // JSON array of target muscle keys
-  warningZones    String?  // JSON array of joint/pain warning keys
+  targetZones     String?
+  warningZones    String?
   createdAt       DateTime @default(now())
 
   @@index([section])
@@ -124,7 +352,7 @@ model SpaceMessage {
   gymId        String?
   senderId     String
   receiverId   String
-  type         String    @default("TEXT") // TEXT | WORKOUT_CARD | DIET_CARD | VIDEO_CARD | ARTICLE_CARD | MEAL_PHOTO | CHECKIN | FORM_CLIP
+  type         String    @default("TEXT")
   body         String
   metadataJson String?
   readAt       DateTime?
@@ -154,9 +382,9 @@ model ExerciseFeedback {
 model WorkoutProgram {
   id            String   @id @default(cuid())
   title         String   @unique
-  goal          String   // Muscle Building | Fat Loss | Strength | Home Workouts
-  level         String   // Beginner | Intermediate | Advanced
-  location      String   // Gym | Home | Both
+  goal          String
+  level         String
+  location      String
   daysPerWeek   Int
   summary       String
   exercisesJson String
@@ -166,7 +394,7 @@ model WorkoutProgram {
 model Article {
   id          String   @id @default(cuid())
   title       String   @unique
-  category    String   // Training Science | Nutrition | Supplements | Recovery | Anatomy | Motivation | Common Mistakes
+  category    String
   readMinutes Int      @default(4)
   summary     String
   body        String
@@ -176,8 +404,8 @@ model Article {
 model DietPlan {
   id            String   @id @default(cuid())
   title         String   @unique
-  goal          String   // Bulking | Cutting | Maintenance
-  dietType      String   // Vegetarian | Non-Vegetarian | Vegan | Budget
+  goal          String
+  dietType      String
   dailyCalories Int
   proteinGrams  Int
   carbsGrams    Int
@@ -190,7 +418,7 @@ model DietPlan {
 model Recipe {
   id           String   @id @default(cuid())
   title        String   @unique
-  mealType     String   // Breakfast | Lunch | Dinner | Snack | Pre-Workout | Post-Workout
+  mealType     String
   calories     Int
   proteinGrams Int
   carbsGrams   Int
@@ -205,13 +433,13 @@ model FoodLog {
   id           String   @id @default(cuid())
   userId       String
   clientId     String?  @unique
-  mealType     String   // Breakfast | Lunch | Dinner | Snack
+  mealType     String
   itemName     String
   calories     Int
   proteinGrams Int      @default(0)
   carbsGrams   Int      @default(0)
   fatsGrams    Int      @default(0)
-  loggedDate   String   // YYYY-MM-DD
+  loggedDate   String
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
@@ -234,12 +462,14 @@ model FormSession {
   @@index([userId, createdAt])
 }
 
+// Legacy prototype tables preserved intact for Phase 1 migration parity;
+// superseded in Phases 2-5 without destructive loss.
 model CrmLead {
   id        String   @id @default(cuid())
   gymId     String
   name      String
   phone     String
-  stage     String   @default("INQUIRY") // INQUIRY | TRIAL | CONVERTED | RENEWAL_DUE
+  stage     String   @default("INQUIRY")
   notes     String?
   createdAt DateTime @default(now())
 
@@ -252,7 +482,7 @@ model EquipmentItem {
   id             String   @id @default(cuid())
   gymId          String
   name           String
-  status         String   @default("OPERATIONAL") // OPERATIONAL | MAINTENANCE_DUE
+  status         String   @default("OPERATIONAL")
   lastServicedAt String?
   createdAt      DateTime @default(now())
 
@@ -264,7 +494,7 @@ model EquipmentItem {
 model ErpTransaction {
   id          String   @id @default(cuid())
   gymId       String
-  type        String   // MEMBERSHIP_REVENUE | PT_REVENUE | TRAINER_PAYOUT | EXPENSE
+  type        String
   amountInr   Int
   description String
   createdAt   DateTime @default(now())
@@ -279,8 +509,8 @@ model WorkoutPlan {
   userId            String
   clientId          String?  @unique
   name              String
-  splitType         String   // PUSH | PULL | LEGS | FULL_BODY | CARDIO | CUSTOM
-  scheduledWeekdays String   @default("[]") // JSON array of ISO weekday ints 1(Mon)..7(Sun)
+  splitType         String
+  scheduledWeekdays String   @default("[]")
   notes             String?
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
@@ -314,9 +544,9 @@ model WorkoutSession {
   clientId                String?   @unique
   planId                  String?
   title                   String
-  category                String    // PUSH | PULL | LEGS | FULL_BODY | CARDIO | REST
-  status                  String    @default("COMPLETED") // PLANNED | IN_PROGRESS | COMPLETED | REST
-  workoutDate             String    // YYYY-MM-DD
+  category                String
+  status                  String    @default("COMPLETED")
+  workoutDate             String
   startedAt               DateTime  @default(now())
   completedAt             DateTime?
   durationSeconds         Int       @default(0)
@@ -353,7 +583,7 @@ model WorkoutSet {
   id                String    @id @default(cuid())
   sessionExerciseId String
   setNumber         Int
-  setType           String    @default("WORKING") // WARMUP | WORKING | DROP
+  setType           String    @default("WORKING")
   weightKg          Float     @default(0)
   reps              Int       @default(0)
   rpe               Float?
