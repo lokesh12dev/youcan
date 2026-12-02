@@ -1,0 +1,24 @@
+// usage: node tab.mjs <role> <tabIndex> [extra]  -> fresh browser, login, open tab, screenshots + network
+import { chromium } from 'playwright-core';
+import fs from 'fs';
+const [role, ti] = [process.argv[2], +process.argv[3]];
+const email = { client:'lokesh@forgefitness.app', trainer:'trainer@forgefitness.app', owner:'owner@forgefitness.app' }[role];
+const tabs = ['home','exercises','learn','space','settings'];
+const b = await chromium.launch({ channel:'chrome', headless:true, args:['--disable-dev-shm-usage'] });
+const p = await b.newPage({ viewport:{width:390,height:844} });
+const calls=[], errs=[]; let cur='login', crashed=false;
+p.on('crash',()=>{crashed=true;console.log('PAGE CRASH at',cur)}); p.on('close',()=>{ if(!crashed) console.log('page closed at',cur)});
+p.on('request', r=>{ const u=r.url(); if(u.includes(':3030')&&!u.includes('/media/')) calls.push(`${r.method()} ${u.replace('http://localhost:3030','').split('?')[0]} auth=${!!r.headers()['authorization']}`); });
+p.on('console', m=>{ if(['error','warning'].includes(m.type())) errs.push(m.text().slice(0,200)); });
+await p.goto('http://localhost:8080/'); await p.waitForTimeout(6000);
+await p.mouse.click(195,380); await p.keyboard.press('Meta+A'); await p.keyboard.type(email);
+await p.mouse.click(195,440); await p.keyboard.press('Meta+A'); await p.keyboard.type('Forge@123');
+await p.mouse.click(195,496); await p.waitForTimeout(3500);
+cur=tabs[ti]; await p.mouse.click(39+78*ti, 812); await p.waitForTimeout(3500);
+await p.screenshot({path:`shots/${role}_${tabs[ti]}_phone.png`});
+await p.mouse.move(195,500); await p.mouse.wheel(0,700); await p.waitForTimeout(800);
+await p.screenshot({path:`shots/${role}_${tabs[ti]}_phone_scrolled.png`});
+await p.setViewportSize({width:1440,height:900}); await p.waitForTimeout(1800);
+await p.screenshot({path:`shots/${role}_${tabs[ti]}_desktop.png`});
+console.log(role,tabs[ti],'calls:',[...new Set(calls)].slice(0,10),'| console:',errs.length, errs.slice(0,2));
+await b.close();

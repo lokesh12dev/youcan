@@ -1,0 +1,16 @@
+import { chromium } from 'playwright-core';
+const b = await chromium.launch({ channel:'chrome', headless:true });
+const p = await b.newPage({ viewport:{width:390,height:844} });
+let step='login'; const log=[];
+p.on('request', r=>{ const u=r.url(); if(u.includes(':3030/api')) log.push(`[${step}] ${r.method()} ${u.replace('http://localhost:3030/api/v1','').split('?')[0]} auth=${!!r.headers()['authorization']}`); });
+await p.goto('http://localhost:8080/'); await p.waitForTimeout(6000);
+await p.mouse.click(195,380); await p.keyboard.press('Meta+A'); await p.keyboard.type('owner@forgefitness.app');
+await p.mouse.click(195,440); await p.keyboard.press('Meta+A'); await p.keyboard.type('Forge@123');
+await p.mouse.click(195,496); await p.waitForTimeout(3500);
+step='open-space'; await p.mouse.click(273,812); await p.waitForTimeout(3500);
+step='click +1 QR check-in'; await p.mouse.click(95,240); await p.waitForTimeout(1500); await p.screenshot({path:'shots/owner_flow_01_after_checkin.png'});
+step='click Mini CRM'; await p.mouse.click(195,88); await p.waitForTimeout(2000); await p.screenshot({path:'shots/owner_flow_02_crm.png'});
+step='scroll crm'; await p.mouse.move(195,500); await p.mouse.wheel(0,500); await p.waitForTimeout(800); await p.screenshot({path:'shots/owner_flow_03_crm_scrolled.png'});
+step='click Mini ERP'; await p.mouse.wheel(0,-900); await p.mouse.click(313,88); await p.waitForTimeout(2000); await p.screenshot({path:'shots/owner_flow_04_erp.png'});
+await p.mouse.move(195,500); await p.mouse.wheel(0,600); await p.waitForTimeout(800); await p.screenshot({path:'shots/owner_flow_05_erp_scrolled.png'});
+console.log(log.join('\n')); await b.close();
