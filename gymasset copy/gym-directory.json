@@ -1,0 +1,889 @@
+{
+  "title": "Chennai Gym Directory",
+  "date_checked": "2026-11-30",
+  "currency": "INR",
+  "gyms": [
+    {
+      "id": 1,
+      "name": "SLAM Lifestyle & Fitness Studio",
+      "area": "Sai Nagar · Thoraipakkam",
+      "category": "Fitness centre",
+      "address": "Plot 3 & 4, 200 Feet Radial Road, opposite Chennai One, Thoraipakkam, Chennai 600097",
+      "hours": "Daily 5:30 AM–11 PM",
+      "phone": "+91 98417 80222",
+      "description": "Strength and cardio equipment, personal training and steam bath are listed by the branch.",
+      "price_basis": "Branch-published rate",
+      "prices": [
+        {
+          "plan": "1 month",
+          "amount_inr": 4500
+        },
+        {
+          "plan": "3 months",
+          "amount_inr": 8000
+        },
+        {
+          "plan": "6 months",
+          "amount_inr": 12000
+        },
+        {
+          "plan": "12 months",
+          "amount_inr": 18000
+        },
+        {
+          "plan": "One-time registration",
+          "amount_inr": 1000
+        }
+      ],
+      "notes": null,
+      "sources": [
+        "https://slamgym.vercel.app/"
+      ],
+      "google_maps_url": "https://www.google.com/maps/place/SLAM+Lifestyle+and+Fitness+Studio/@12.9502068,80.2147004,15z/data=!4m10!1m2!2m1!1sSLAM+Lifestyle+Fitness+Plot+3+4+200+Feet+Radial+Road+opposite+Chennai+One+Thoraipakkam+Chennai!3m6!1s0x3a525d997d07be19:0x769acea8240ec007!8m2!3d12.9502068!4d80.2327248!15sCl5TTEFNIExpZmVzdHlsZSBGaXRuZXNzIFBsb3QgMyA0IDIwMCBGZWV0IFJhZGlhbCBSb2FkIG9wcG9zaXRlIENoZW5uYWkgT25lIFRob3JhaXBha2thbSBDaGVubmFpWmAiXnNsYW0gbGlmZXN0eWxlIGZpdG5lc3MgcGxvdCAzIDQgMjAwIGZlZXQgcmFkaWFsIHJvYWQgb3Bwb3NpdGUgY2hlbm5haSBvbmUgdGhvcmFpcGFra2FtIGNoZW5uYWmSAQ5maXRuZXNzX2NlbnRlcuABAA!16s%2Fg%2F11n4d7jst0?hl=en",
+      "google_maps_listing_screenshot": "listing-screenshots/1.png",
+      "screenshot": {
+        "file": "1.png",
+        "type": "Google Maps listing photo",
+        "source_url": "https://www.google.com/maps/@12.9502068,80.2327248,3a,75y,90t/data=!3m8!1e2!3m6!1sCIABIhCerJMRyoFcEvl_bA1IGtn1!2e10!3e12!6shttps:%2F%2Flh3.googleusercontent.com%2Fgrass-cs%2FAABkmLcvfRws-aR3fvtDTJZC2-_2uSu3k-ItFnyuJFBW_b2yNeDqiFN7EXzWKZ37kS8Vo_IT7LNIS6KKL1tITB3Lq-CmhSyh3TT-2wH4ofRn5o8T8r6_EqGhofZ6qwLGEIeODGXDbsjMFsx8ROmi%3Dw152-h86-k-no!7i4032!8i2268?hl=en&entry=ttu&g_ep=EgoyMDI2MTEyMy4wIKXMDSoASAFQAw%3D%3D",
+        "capture_month_shown": "Apr 2026",
+        "contributor_shown": "jacob Clara"
+      },
+      "google_maps_listing_name": "SLAM Lifestyle and Fitness Studio",
+      "google_maps_listing_address": "Landmark (opp Chennai one Building, Plot No: 3 & 4, 200 Feet Radial Rd, Pallikaranai Marshland, Pallikaranai, Thoraipakkam, Chennai, Tamil Nadu 600097"
+    },
+    {
+      "id": 2,
+      "name": "Cult Gym",
+      "area": "Sholinganallur",
+      "category": "Gym",
+      "address": "2nd Floor, 269 Rajiv Gandhi Salai, Sholinganallur, Chennai 600119",
+      "hours": "Google Maps lists 6 AM–10 PM on Monday. Confirm the weekly schedule.",
+      "phone": "+91 95381 36648",
+      "description": "Cult gym at the 269 Rajiv Gandhi Salai address.",
+      "price_basis": "Branch rate unavailable",
+      "prices": [],
+      "notes": "MakeMyFitness reported a Chennai cultpass ELITE snapshot at ₹7,344 for 1 month and ₹17,250 for 12 months in October 2026. Check centre eligibility and live checkout pricing.",
+      "sources": [
+        "https://magicpin.in/Chennai/Sholinganallur/Fitness/Cult-Gym-Sholinganallur-%7C-Best-Gym-In-Sholinganallur%2C-Karapakkam%2C-Perungudi%2C-Navalur-Chennai/store/1892b62",
+        "https://www.cult.fit/cult/center/sholinganallur/Cult-Shollinganallur/1390",
+        "https://makemyfitness.com/locations/chennai/gym-fees"
+      ],
+      "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Cult+Gym+269+Rajiv+Gandhi+Salai+Sholinganallur+Chennai",
+      "google_maps_listing_screenshot": "listing-screenshots/2.png",
+      "screenshot": {
+        "file": "2.png",
+        "type": "Google Maps listing photo",
+        "source_url": "https://www.google.com/maps/@12.8966318,80.2271908,3a,75y,90t/data=!3m8!1e2!3m6!1sCIHM0ogKEICAgIDvxc26vwE!2e10!3e12!6shttps:%2F%2Flh3.googleusercontent.com%2Fgrass-cs%2FAABkmLdtAY-ZpLC5tflouyqUoqGdtjP3EZJ8BddEE74jZOWHBv6UjK7zQOI9GWP2SA3yGTEFNhwL02U0OOD5iPbTKERWdXtOUu6ZzNuKkBeYfzUIh9mGVe093TnySt_GZU5SF4Bdqlso%3Dw86-h114-k-no!7i3000!8i4000?hl=en&entry=ttu&g_ep=EgoyMDI2MTEyMy4wIKXMDSoASAFQAw%3D%3D",
+        "capture_month_shown": "Dec 2024",
+        "contributor_shown": null
+      },
+      "google_maps_listing_name": "Cult Gym Sholinganallur",
+      "google_maps_listing_address": "2nd Floor, 269, Rajiv Gandhi Salai, Sholinganallur, Chennai, Tamil Nadu 600119"
+    },
+    {
+      "id": 3,
+      "name": "Tribe Fortis",
+      "area": "Sholinganallur",
+      "category": "Coached outdoor fitness",
+      "address": "Old No. 155, New No. 16, TNHB Main Road, Sholinganallur, Chennai 600119",
+      "hours": "Venue lists daily 5:30 AM–10 PM. Check its timetable for coached morning and evening batches.",
+      "phone": "+91 91505 16579",
+      "description": "Coach-led team games, strength and conditioning, and endurance on an outdoor turf. The studio advertises a free first session.",
+      "price_basis": "Operator-published Tribe Active rate",
+      "prices": [
+        {
+          "plan": "1 month",
+          "amount_inr": 3000
+        },
+        {
+          "plan": "3 months",
+          "amount_inr": 7500
+        },
+        {
+          "plan": "6 months",
+          "amount_inr": 12999
+        }
+      ],
+      "notes": "The operator lists a separate running plan. The table shows the advertised up-front Tribe Active prices.",
+      "sources": [
+        "https://tribefortis.com/sholinganallur",
+        "https://tribefortis.com/"
+      ],
+      "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Tribe+Fortis+Game+Based+Fitness+Program+Sholinganallur+Chennai",
+      "google_maps_listing_screenshot": "listing-screenshots/3.png",
+      "screenshot": {
+        "file": "3.png",
+        "type": "Google Maps listing photo",
+        "source_url": "https://www.google.com/maps/@12.8930782,80.2359002,3a,75y,90t/data=!3m8!1e2!3m6!1sCIABIhDWA6RCAEVGT0H0Zz1hdXQU!2e10!3e12!6shttps:%2F%2Flh3.googleusercontent.com%2Fgrass-cs%2FAABkmLcTv5v-rRy9hUXGvrfwDwy4cw-UMxxGVQLPZ2uYSYrz0bm6We46F5NteD8gdBtaX6HCdw1_RFNseI80RYGM2M-NE_dSLSOynreUp1pLmWR0ScXXDyBQ696lmcwm0FlRH7i4RW4TUJgBK7Cn%3Dw86-h114-k-no!7i1200!8i1600?hl=en&entry=ttu&g_ep=EgoyMDI2MTEyMy4wIKXMDSoASAFQAw%3D%3D",
+        "capture_month_shown": "Aug 2026",
+        "contributor_shown": null
+      },
+      "google_maps_listing_name": "Tribe Fortis Game Based Fitness Program Sholinganallur",
+      "google_maps_listing_address": "Old No: 155, New No: 16, TNHB Main Rd, TNHB, Sholinganallur, Chennai, Tamil Nadu 600119"
+    },
+    {
+      "id": 4,
+      "name": "Induce Fitness Studio",
+      "area": "Sholinganallur",
+      "category": "Fitness studio",
+      "address": "3rd Floor, Vaikund Complex, Ezhil Nagar, Sholinganallur, Chennai 600119",
+      "hours": "Operator lists Mon–Sat 5 AM–10 PM · Sun 6 AM–1 PM",
+      "phone": "+91 93426 21948",
+      "description": "The studio advertises strength and functional training and group exercise.",
+      "price_basis": "Contact studio",
+      "prices": [],
+      "notes": "LyfSkills shows later opening times. The hours above come from the operator.",
+      "sources": [
+        "https://www.inducefitnessstudio.com/contact.php",
+        "https://www.inducefitnessstudio.com/",
+        "https://discover.lyfskills.com/gyms/listing/1946"
+      ],
+      "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Induce+Fitness+Studio+Vaikund+Ezhil+Nagar+Sholinganallur+Chennai",
+      "google_maps_listing_screenshot": "listing-screenshots/4.png",
+      "screenshot": {
+        "file": "4.png",
+        "type": "Google Maps listing photo",
+        "source_url": "https://www.google.com/maps/@12.8998353,80.2283815,3a,75y,90t/data=!3m8!1e2!3m6!1sCIHM0ogKEICAgICam8WHmwE!2e10!3e12!6shttps:%2F%2Flh3.googleusercontent.com%2Fgrass-cs%2FAABkmLd1UQBpVg10l53hao7tqmUsu8cULv6cyZx2sjyzEdOOcgtX7mjk2N0tFNfM-it74Q_YZK2iMfJavh80xwCX4_qOQGU0bG3XcVJLdgf5tSMM5L4vgH2bjJRPlNAnx0bi0nItee1X2Q%3Dw153-h86-k-no!7i1200!8i673?hl=en&entry=ttu&g_ep=EgoyMDI2MTEyMy4wIKXMDSoASAFQAw%3D%3D",
+        "capture_month_shown": "Dec 2018",
+        "contributor_shown": null
+      },
+      "google_maps_listing_name": "Induce Fitness Studio Sholinganallur",
+      "google_maps_listing_address": "3rd floor, Vaikund complex, Ezhil Nagar, Sholinganallur, Chennai, Tamil Nadu 600119"
+    },
+    {
+      "id": 5,
+      "name": "SLAM Lifestyle & Fitness Studio",
+      "area": "Sholinganallur",
+      "category": "Fitness studio",
+      "address": "No. 40, 2nd Floor, Rajiv Gandhi Salai, opposite RTO office, Sholinganallur, Chennai 600119",
+      "hours": "LyfSkills lists Mon–Sat 5:30 AM–10 PM and Sun 5:30 AM–9 PM. Confirm with the branch.",
+      "phone": "+91 87786 66066",
+      "description": "Functional training, bootcamp and transformation programmes are listed for this studio.",
+      "price_basis": "Contact studio",
+      "prices": [],
+      "notes": "Public hours vary by source. The chain asks members to confirm studio-specific timing and membership prices.",
+      "sources": [
+        "https://slam-fitness-studio.web.app/outlets/sholinganallur",
+        "https://slamfitnessstudio.in/gym-in-chennai/",
+        "https://discover.lyfskills.com/gyms/listing/1920"
+      ],
+      "google_maps_url": "https://www.google.com/maps/search/?api=1&query=SLAM+Lifestyle+Fitness+40+opposite+RTO+Sholinganallur+Chennai",
+      "google_maps_listing_screenshot": "listing-screenshots/5.png",
+      "screenshot": {
+        "file": "5.png",
+        "type": "Google Maps listing photo",
+        "source_url": "https://www.google.com/maps/@12.8990788,80.2280576,3a,75y,90t/data=!3m8!1e2!3m6!1sCIABIhAmA2yb0jtYQ_7Dhov0J0XA!2e10!3e12!6shttps:%2F%2Flh3.googleusercontent.com%2Fgrass-cs%2FAABkmLdsk222QXPuZgy6RTgRyGpU-gLNOXP0sk2fjuNcoT6KIutMbvSEHjZJS94_C_Xanbz1HTp9BFdMV5Hh5EAKbTP3npji-mVPPj40w_9fNBQO0N-7Sm0aVBcICMT8YNuCjT1wvHMtN9vXKOo%3Dw129-h86-k-no!7i6000!8i4000?hl=en&entry=ttu&g_ep=EgoyMDI2MTEyMy4wIKXMDSoASAFQAw%3D%3D",
+        "capture_month_shown": "Jan 2026",
+        "contributor_shown": "SLAM Lifestyle and Fitness Studio - Sholinganallur (Best Gym In Sholinganallur)"
+      },
+      "google_maps_listing_name": "SLAM Lifestyle and Fitness Studio - Sholinganallur",
+      "google_maps_listing_address": "No 40, 2nd Floor, Rajiv Gandhi Salai, opp. RTO Office, Ezhil Nagar, Sholinganallur, Chennai, Tamil Nadu 600119"
+    },
+    {
+      "id": 6,
+      "name": "Pink Fitness",
+      "area": "Sholinganallur",
+      "category": "Women-only gym",
+      "address": "285/1A1, Kalaignar Karunanidhi Road, Sholinganallur, Chennai 600119",
+      "hours": "Mon–Sat 6 AM–8 PM · Sun closed",
+      "phone": "+91 93635 35285",
+      "description": "Women-only gym staffed by women. The branch advertises a free fitness check.",
+      "price_basis": "Contact studio",
+      "prices": [],
+      "notes": null,
+      "sources": [
+        "https://pinkfitness.in/ladies-gym-sholinganallur/"
+      ],
+      "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Pink+Fitness+Ladies+Gym+Sholinganallur+Chennai",
+      "google_maps_listing_screenshot": "listing-screenshots/6.png",
+      "screenshot": {
+        "file": "6.png",
+        "type": "magicpin storefront photo screenshot",
+        "source_url": "https://magicpin.in/Chennai/Sholinganallur/Fitness/Pink-Fitness-Ladies-Gym-Sholinganallur/store/21b0869"
+      },
+      "google_maps_listing_name": "Pink Fitness - Ladies Gym Sholinganallur",
+      "google_maps_listing_address": "285/1A1, Kalaignar Karunanidhi Salai, Sholinganallur, Chennai, Tamil Nadu 600119"
+    },
+    {
+      "id": 7,
+      "name": "Burn Out Unisex Fitness Studio",
+      "area": "Sholinganallur",
+      "category": "Unisex gym",
+      "address": "479/1A, Rajiv Gandhi Salai, near Hotel Gateway, Sholinganallur, Chennai 600119",
+      "hours": "Directory lists Mon–Sat 5 AM–10 PM · Sun 7 AM–8 PM",
+      "phone": "+91 76393 23334",
+      "description": "The directory lists personal training, Zumba and kickboxing.",
+      "price_basis": "Contact studio",
+      "prices": [],
+      "notes": null,
+      "sources": [
+        "https://burnoutfitnessstudio.com/branches/?id=1",
+        "https://discover.lyfskills.com/gyms/listing/1909"
+      ],
+      "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Burn+Out+Unisex+Fitness+Studio+Sholinganallur+Chennai",
+      "google_maps_listing_screenshot": "listing-screenshots/7.png",
+      "screenshot": {
+        "file": "7.png",
+        "type": "Burn Out official branch photo screenshot",
+        "source_url": "https://burnoutfitnessstudio.com/wp-content/uploads/2026/06/WhatsApp-Image-2026-06-08-at-5.55.47-PM-1.jpeg"
+      },
+      "google_maps_listing_name": "BURN-OUT Unisex Fitness Studio - Sholinganallur",
+      "google_maps_listing_address": "Hotel Gateway, 479/1A, Rajiv Gandhi Salai, opp. Sholinganallur, Sholinganallur, Chennai, Tamil Nadu 600119"
+    },
+    {
+      "id": 8,
+      "name": "SLAM Lifestyle & Fitness Studio",
+      "area": "Palavakkam · ECR",
+      "category": "Fitness studio",
+      "address": "4-192/A, Kamar Arcade, 2nd Floor, SH 49 / ECR, opposite Starbucks, Palavakkam, Chennai 600041",
+      "hours": "Google Maps lists 24 hours. Confirm access hours and staffing with the branch.",
+      "phone": "+91 89258 31814",
+      "description": "The branch offers coaching and transformation programmes. The Justdial offer includes gym and cardio access.",
+      "price_basis": "Third-party advertised rates",
+      "prices": [
+        {
+          "plan": "1 day",
+          "amount_inr": 500
+        },
+        {
+          "plan": "1 month",
+          "amount_inr": 3540
+        },
+        {
+          "plan": "3 months",
+          "amount_inr": 8260
+        },
+        {
+          "plan": "6 months",
+          "amount_inr": 11800
+        },
+        {
+          "plan": "12 months",
+          "amount_inr": 17700
+        }
+      ],
+      "notes": "Justdial shows the daily and monthly amounts. Growfitter lists the longer plans and describes the floor differently. The address above follows SLAM.",
+      "sources": [
+        "https://branches.slamfitnessstudio.in/slam-palavakkam-chennai/slam07/pages/gym-near-me",
+        "https://www.justdial.com/Chennai/Slam-Lifestyle-And-Fitness-Studio-Opposite-Starbucks-Palavakkam/044PXX44-XX44-160705072912-R6N2_BZDET/service-catalog",
+        "https://www.growfitter.com/chennai/gym/slam-fitness-palavakkam"
+      ],
+      "google_maps_url": "https://www.google.com/maps/search/?api=1&query=SLAM+Lifestyle+and+Fitness+Studio+opposite+Starbucks+Palavakkam+Chennai",
+      "google_maps_listing_screenshot": "listing-screenshots/8.png",
+      "screenshot": {
+        "file": "8.png",
+        "type": "Google Maps listing photo",
+        "source_url": "https://www.google.com/maps/@12.9589808,80.2558618,3a,75y,90t/data=!3m8!1e2!3m6!1sCIHM0ogKEICAgICaq8KkfA!2e10!3e12!6shttps:%2F%2Flh3.googleusercontent.com%2Fgrass-cs%2FAABkmLfdSwQ7JP9EGrcyuUg5TGApGUdam_HW1Fx4UNWG_bSK2WgA_Fkwbm8nxPhPPNsI8ryhOK7gn7ZPcoVfSM6tMW0WHXET45kqB-Liot519csSTB6xG8ydIKheEjUSuo6eMuyVINdN%3Dw114-h86-k-no!7i1600!8i1200?hl=en&entry=ttu&g_ep=EgoyMDI2MTEyMy4wIKXMDSoASAFQAw%3D%3D",
+        "capture_month_shown": "Aug 2016",
+        "contributor_shown": null
+      },
+      "google_maps_listing_name": "SLAM Lifestyle and Fitness Studio (Palavakkam)",
+      "google_maps_listing_address": "4-192/A, Kamar Arcade, Second Floor, SH 49, Palavakkam, Chennai, Tamil Nadu 600041"
+    },
+    {
+      "id": 9,
+      "name": "Burn Out Unisex Fitness Studio",
+      "area": "Kottivakkam · ECR",
+      "category": "Unisex gym",
+      "address": "No. 1/74, SH 49 / ECR, above KFC, Venkateswara Nagar, Kottivakkam, Chennai 600041",
+      "hours": "Justdial lists Mon–Sat 5 AM–10 PM and Sun 6:30 AM–8 PM. Maps shows Monday to 11 PM.",
+      "phone": "+91 76398 08182",
+      "description": "Justdial lists gym equipment for cardio and strength, steam, lockers and lift access.",
+      "price_basis": "Justdial starting rates",
+      "prices": [
+        {
+          "plan": "1 month",
+          "amount_inr": 2500
+        },
+        {
+          "plan": "12 months",
+          "amount_inr": 9999
+        }
+      ],
+      "notes": "The supplied table also lists ₹5,500 for 3 months and ₹7,500 for 6 months. Those two amounts need confirmation.",
+      "sources": [
+        "https://burnoutfitnessstudio.com/branches/?id=1",
+        "https://www.justdial.com/Chennai/Burn-Out-Unisex-Fitness-Studio-Kottivakkam-ECR-Ecr-Main-Road-Kottivakkam/044PXX44-XX44-241016211225-J3Y5_BZDET/service-catalog",
+        "https://www.justdial.com/Chennai/Burn-Out-Unisex-Fitness-Studio-Kottivakkam-Kottivakkam/044PXX44-XX44-241016211225-J3Y5_BZDET"
+      ],
+      "google_maps_url": "https://www.google.com/maps/place/BURN-OUT+Unisex+Fitness+Studio+Kottivakkam/@12.9679917,80.1131823,12z/data=!4m10!1m2!2m1!1sBurn+Out+Unisex+Fitness+Studio+Kottivakkam+ECR+above+KFC+Chennai!3m6!1s0x3a525d906d14240f:0x3a562762d6384abb!8m2!3d12.9679917!4d80.2573779!15sCkBCdXJuIE91dCBVbmlzZXggRml0bmVzcyBTdHVkaW8gS290dGl2YWtrYW0gRUNSIGFib3ZlIEtGQyBDaGVubmFpIgOIAQFaQiJAYnVybiBvdXQgdW5pc2V4IGZpdG5lc3Mgc3R1ZGlvIGtvdHRpdmFra2FtIGVjciBhYm92ZSBrZmMgY2hlbm5haZIBA2d5bZoBRENpOURRVWxSUVVOdlpFTm9kSGxqUmpsdlQydGtUVmxWWXpWUFYyUk9XV3RqZDJWSVFucGFXR1JUVlVoc2RXUXlZeEFC4AEA-gEECAAQPQ!16s%2Fg%2F11w8qscq4c?hl=en",
+      "google_maps_listing_screenshot": "listing-screenshots/9.png",
+      "screenshot": {
+        "file": "9.png",
+        "type": "Google Maps listing photo",
+        "source_url": "https://www.google.com/maps/@12.9679917,80.2573779,3a,75y,90t/data=!3m8!1e2!3m6!1sCIABIhCPluJxKQOzF9R22IJdxpFC!2e10!3e12!6shttps:%2F%2Flh3.googleusercontent.com%2Fgrass-cs%2FAABkmLdMwlWv7rDQdOqaEpYApNrCz4EZV35pyzL2DGwPZRJeeJLQrT1a21cv8mJygxRlqVlPn2WIuuujJTKjE3rjO-rXWO67YJ0poKqxQxSb3xcfaZY4IMrlHREda0fW3RoGKSfaDYVhRfaGsVnh%3Dw86-h107-k-no!7i1080!8i1350?hl=en&entry=ttu&g_ep=EgoyMDI2MTEyMy4wIKXMDSoASAFQAw%3D%3D",
+        "capture_month_shown": "Nov 2026",
+        "contributor_shown": "Burnout Unisex Fitness Studio Kottivakkam"
+      },
+      "google_maps_listing_name": "BURN-OUT Unisex Fitness Studio Kottivakkam",
+      "google_maps_listing_address": "No.1/74, SH 49, Venkateswara Nagar, New Colony, Kottivakkam, Chennai, Tamil Nadu 600041"
+    },
+    {
+      "id": 10,
+      "name": "Pink Fitness",
+      "area": "Thiruvanmiyur · ECR",
+      "category": "Women-only gym",
+      "address": "Basement, Block 1, Abishek Ramaniyam, No. 68 ECR, near Thiruvanmiyur RTO, Chennai 600041",
+      "hours": "Operator lists Mon–Sat 6 AM–8 PM · Sun closed",
+      "phone": "+91 93453 03005",
+      "description": "Women-only gym with women trainers. The branch advertises a free fitness check.",
+      "price_basis": "Third-party advertised rates",
+      "prices": [
+        {
+          "plan": "1 month",
+          "amount_inr": 3999
+        },
+        {
+          "plan": "3 months",
+          "amount_inr": 7999
+        },
+        {
+          "plan": "6 months",
+          "amount_inr": 9999
+        },
+        {
+          "plan": "12 months",
+          "amount_inr": 14999
+        }
+      ],
+      "notes": "AlphaCoach lists these rates and a 9 PM closing time. The operator lists 8 PM. Growfitter shows ₹1,500 as a reference price for seven days.",
+      "sources": [
+        "https://pinkfitness.in/ladies-gym-thiruvanmiyur/",
+        "https://www.alphacoach.app/evolve/gym-details/pink-ladies-gym-thiruvanmiyur-chennai-gym1038",
+        "https://www.growfitter.com/chennai/gym/pink-ladies-gym-thiruvanmiyur"
+      ],
+      "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Pink+Fitness+Ladies+Gym+Thiruvanmiyur+68+Chennai",
+      "google_maps_listing_screenshot": "listing-screenshots/10.png",
+      "screenshot": {
+        "file": "10.png",
+        "type": "Google Maps listing photo",
+        "source_url": "https://www.google.com/maps/@12.97609,80.258657,3a,75y,90t/data=!3m8!1e2!3m6!1sCIHM0ogKEICAgID4ubOumwE!2e10!3e12!6shttps:%2F%2Flh3.googleusercontent.com%2Fgrass-cs%2FAABkmLcOkCMq-_mOUcTO7fcmU6alUylgPsfCDPvNbDg-Saf_u6ct4D7XRk6BeSgLWx1lVXUKtw6bj2JlGytkKqz1pJdBTQT0vmQr9JAZsSwbazjpVLR7-0eLVkwGxFxoHZp6kOi9j6vw9Q%3Dw129-h86-k-no!7i4752!8i3168?hl=en&entry=ttu&g_ep=EgoyMDI2MTEyMy4wIKXMDSoASAFQAw%3D%3D",
+        "capture_month_shown": "Aug 2017",
+        "contributor_shown": "Pon Prabakaran"
+      },
+      "google_maps_listing_name": "Pink Fitness - Ladies Gym Thiruvanmiyur",
+      "google_maps_listing_address": "Abishek Ramaniyam, Block 1, Basement, No.68, ECR, Thiruvanmiyur, Chennai, Tamil Nadu 600041"
+    },
+    {
+      "id": 11,
+      "name": "The Muscle Monk",
+      "area": "Thiruvanmiyur",
+      "category": "Unisex fitness studio",
+      "address": "M-124, 2nd Floor, 2nd Main Road, Thiruvalluvar Nagar, Thiruvanmiyur, Chennai 600041",
+      "hours": "Google Maps lists 5:30 AM–10 PM on Monday. Check the branch for the weekly schedule.",
+      "phone": "+91 73585 87844",
+      "description": "FITPASS lists cardio and gym workouts at this studio.",
+      "price_basis": "Contact studio",
+      "prices": [],
+      "notes": null,
+      "sources": [
+        "https://www.themusclemonkfitness.com/",
+        "https://fitpass.co.in/studio/the-muscle-monk-unisex-fitness-thiruvanmiyur"
+      ],
+      "google_maps_url": "https://www.google.com/maps/search/?api=1&query=The+Muscle+Monk+Unisex+Fitness+Studio+Thiruvalluvar+Nagar+Thiruvanmiyur+Chennai",
+      "google_maps_listing_screenshot": "listing-screenshots/11.png",
+      "screenshot": {
+        "file": "11.png",
+        "type": "Google Maps listing photo",
+        "source_url": "https://www.google.com/maps/@12.9790674,80.2617265,3a,75y,90t/data=!3m8!1e2!3m6!1sCIHM0ogKEICAgIC-vc2EUw!2e10!3e12!6shttps:%2F%2Flh3.googleusercontent.com%2Fgrass-cs%2FAABkmLcPl93Zz-ruxy1jWCHeWBl4ov_KRl_NlwpPpZcyNV-25azgOeX2wcKsByWkLJeFsocqmjJ8IjKMZEd0TvkCQlHM9JY27cJsKhZ_8QrpfWSg6br6_dJhpvqNFyIuQ9mZGRzHxQaV%3Dw86-h114-k-no!7i3024!8i4032?hl=en&entry=ttu&g_ep=EgoyMDI2MTEyMy4wIKXMDSoASAFQAw%3D%3D",
+        "capture_month_shown": "Nov 2022",
+        "contributor_shown": null
+      },
+      "google_maps_listing_name": "THE MUSCLE MONK unisex fitness studio",
+      "google_maps_listing_address": "2’nd Floor, M124, 2nd Main Rd, Thiruvalluvar Nagar, Thiruvanmiyur, Chennai, Tamil Nadu 600041"
+    },
+    {
+      "id": 12,
+      "name": "Leo Fitness Studio",
+      "area": "Thiruvanmiyur · ECR",
+      "category": "Fitness studio",
+      "address": "M-754, 2nd Floor, 8th Main Road, Thiruvalluvar Nagar, near RTO, Thiruvanmiyur, Chennai",
+      "hours": "FITPASS lists 5:30 AM–10 PM activity slots.",
+      "phone": null,
+      "description": "FITPASS lists cardio, gym workouts and strength training.",
+      "price_basis": "Contact studio",
+      "prices": [],
+      "notes": "FITPASS shows the M-754 address. A similarly named Maps result points to Kaveri Nagar Beach 5th Street in Kottivakkam. Confirm the entrance with the venue.",
+      "sources": [
+        "https://fitpass.co.in/studio/leo-fitness-thiruvanmiyur"
+      ],
+      "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Leo+Fitness+Studio+M-754+8th+Main+Road+Thiruvanmiyur+Chennai",
+      "google_maps_listing_screenshot": null,
+      "screenshot": {
+        "file": "12.png",
+        "type": "FITPASS branch photo screenshot",
+        "source_url": "https://fitpass.co.in/studio/leo-fitness-thiruvanmiyur"
+      },
+      "google_maps_listing_name": null,
+      "google_maps_listing_address": null
+    },
+    {
+      "id": 13,
+      "name": "Golden Globe Gym",
+      "area": "Palavakkam · ECR",
+      "category": "Gym",
+      "address": "No. 1/87, 2nd Floor, ECR, opposite the first signal at Periyar Street, Palavakkam, Chennai",
+      "hours": "FITPASS lists 5:30 AM–8:30 PM activity slots. Sunday slots are unavailable there.",
+      "phone": "+91 98840 34118",
+      "description": "FITPASS lists gym access and describes weight training, bodybuilding and HIIT.",
+      "price_basis": "Contact gym",
+      "prices": [],
+      "notes": null,
+      "sources": [
+        "https://fitpass.co.in/studio/golden-globe-gym-palavakkam"
+      ],
+      "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Golden+Globe+Gym+Palavakkam+Chennai",
+      "google_maps_listing_screenshot": "listing-screenshots/13.png",
+      "screenshot": {
+        "file": "13.png",
+        "type": "Google Maps listing photo",
+        "source_url": "https://www.google.com/maps/@12.9639339,80.2567015,3a,75y,90t/data=!3m8!1e2!3m6!1sCIABIhBpOkwclzoLNrkyUxwkqceL!2e10!3e12!6shttps:%2F%2Flh3.googleusercontent.com%2Fgrass-cs%2FAABkmLdZ8peSHCRLlAPXRdtajHSej-yX5-DpYXae735dGGSxOVXp6PWNCp8kBn_UzXCLFfDKykSTf-pJvTvvfHnnzZJxJmRfmKxC4uP0_bvPoL7EcSlQo6m_QbqJ83-NYbStDe_HTbhiVudCZkD5%3Dw86-h114-k-no!7i3120!8i4160?hl=en&entry=ttu&g_ep=EgoyMDI2MTEyMy4wIKXMDSoASAFQAw%3D%3D",
+        "capture_month_shown": "Feb 2026",
+        "contributor_shown": "Vignesh Vicky"
+      },
+      "google_maps_listing_name": "GOLDEN GLOBE GYM ( unisex fitness centre)",
+      "google_maps_listing_address": "2nd Floor 1/87, ECR Main Road, Periyar Salai, Signal, Palavakkam, Chennai, Tamil Nadu 600041"
+    },
+    {
+      "id": 14,
+      "name": "Gold’s Gym",
+      "area": "Adyar",
+      "category": "Gym",
+      "address": "No. 7, 1st Street Avenue, Shastri Nagar, Adyar, Chennai 600020",
+      "hours": "Mon–Sat 6 AM–10 PM · Sun 8 AM–5 PM",
+      "phone": "+91 75500 66903",
+      "description": "The operator lists personal training and gym equipment. Gymlocator lists free weights, showers and sauna.",
+      "price_basis": "LBB editorial rate",
+      "prices": [
+        {
+          "plan": "12 months",
+          "amount_inr": 25000
+        }
+      ],
+      "notes": "The operator confirms annual membership availability. Ask the branch for its current quote.",
+      "sources": [
+        "https://goldsgym.in/our-gyms/gold-s-gym-chennai-adyar/",
+        "https://lbb.in/chennai/best-gyms-in-chennai/",
+        "https://gymlocator.in/gym/golds-gym-adyar-chennai"
+      ],
+      "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Gold%27s+Gym+Adyar+Shastri+Nagar+Chennai",
+      "google_maps_listing_screenshot": "listing-screenshots/14.png",
+      "screenshot": {
+        "file": "14.png",
+        "type": "Google Maps listing photo",
+        "source_url": "https://www.google.com/maps/@13.0009406,80.2593349,3a,75y,90t/data=!3m8!1e2!3m6!1sCIHM0ogKEICAgICaiPfV3wE!2e10!3e12!6shttps:%2F%2Flh3.googleusercontent.com%2Fgrass-cs%2FAABkmLdOQxQ5FeJHZlbJB-9_p9GwULQGtYS9EpQWYmF7VnyAtOIdoDLQ3J9Kjh3ebuwCcOzFtUZYc6jLsPt7FMH5AS8JAaAQH1vLp00ax1pzW8UVxcN5I7a515vvYa-qaNZoPWDjo21nAw%3Dw129-h86-k-no!7i5760!8i3840?hl=en&entry=ttu&g_ep=EgoyMDI2MTEyMy4wIKXMDSoASAFQAw%3D%3D",
+        "capture_month_shown": "Jul 2021",
+        "contributor_shown": null
+      },
+      "google_maps_listing_name": "Gold’s Gym",
+      "google_maps_listing_address": "17, 1st Ave, Shastri Nagar, Adyar, Chennai, Tamil Nadu 600020"
+    },
+    {
+      "id": 15,
+      "name": "SLAM Lifestyle & Fitness Studio",
+      "area": "Adyar · Gandhi Nagar",
+      "category": "Fitness studio",
+      "address": "No. 45/47, basement, 1st Main Road, Gandhi Nagar, Adyar, Chennai 600020",
+      "hours": "Google Maps shows 24 hours on Monday. Verify weekly and staff hours with SLAM.",
+      "phone": "+91 99441 09756",
+      "description": "LBB identifies the Gandhi Nagar studio. The operator also lists an Adyar site in Indira Nagar.",
+      "price_basis": "LBB editorial rate",
+      "prices": [
+        {
+          "plan": "12 months",
+          "amount_inr": 17700
+        }
+      ],
+      "notes": "The LBB price is associated with its Adyar listing. Confirm the rate at the specific branch.",
+      "sources": [
+        "https://slam-fitness-studio.web.app/outlets/gandhi-nagar-adyar",
+        "https://branches.slamfitnessstudio.in/",
+        "https://lbb.in/chennai/best-gyms-in-chennai/"
+      ],
+      "google_maps_url": "https://www.google.com/maps/place/SLAM+Lifestyle+and+Fitness+Studio+-+Adyar,+Chennai/@13.0069516,80.2443901,16z/data=!3m1!5s0x3a5267935c0a6c19:0xf4b875f99e537425!4m10!1m2!2m1!1sSLAM+Lifestyle+and+Fitness+Studio+Gandhi+Nagar+Adyar+Chennai!3m6!1s0x3a526735a302d247:0xab6844487021eeaa!8m2!3d13.0069516!4d80.2534023!15sCjxTTEFNIExpZmVzdHlsZSBhbmQgRml0bmVzcyBTdHVkaW8gR2FuZGhpIE5hZ2FyIEFkeWFyIENoZW5uYWlaPiI8c2xhbSBsaWZlc3R5bGUgYW5kIGZpdG5lc3Mgc3R1ZGlvIGdhbmRoaSBuYWdhciBhZHlhciBjaGVubmFpkgEDZ3ltmgFEQ2k5RFFVbFJRVU52WkVOb2RIbGpSamx2VDJ4Q1VHTlhOVlZSVjFac1RXMDFVMVF4YUZGVU0wMTVWRzFzTVdSV1JSQULgAQD6AQQIPhBH!16s%2Fg%2F11whrb00w6?hl=en",
+      "google_maps_listing_screenshot": "listing-screenshots/15.png",
+      "screenshot": {
+        "file": "15.png",
+        "type": "Google Maps listing photo",
+        "source_url": "https://www.google.com/maps/@13.0069516,80.2534023,3a,75y,90t/data=!3m8!1e2!3m6!1sCIHM0ogKEICAgMDAh5mDEA!2e10!3e12!6shttps:%2F%2Flh3.googleusercontent.com%2Fgrass-cs%2FAABkmLfwy44ZQjl93x4hN9VjifCvOcHOHOhZ0eRcNiL-JQinORpKgkOY05zEbrYvC7M0CtEhto5VDHmvwzNgEEnomlPsZ4ceVcS6BwpH300xQQjNJbXsk9JJwDWExZzpgKwqvgGoR1k%3Dw129-h86-k-no!7i1280!8i853?hl=en&entry=ttu&g_ep=EgoyMDI2MTEyMy4wIKXMDSoASAFQAw%3D%3D",
+        "capture_month_shown": "Feb 2025",
+        "contributor_shown": null
+      },
+      "google_maps_listing_name": "SLAM Lifestyle and Fitness Studio - Adyar, Chennai",
+      "google_maps_listing_address": "Ground floor, 45/47, Gandhi Nagar 1st Main Rd, Gandhi Nagar, Adyar, Chennai, Tamil Nadu 600020"
+    },
+    {
+      "id": 16,
+      "name": "FitnessOne",
+      "area": "Adyar · Indira Nagar",
+      "category": "Equipment showroom at listed address",
+      "address": "No. 86, 1st Avenue, opposite Corporation Bank, Indira Nagar, Adyar, Chennai 600020",
+      "hours": "Showroom Mon–Sun 10:30 AM–8:30 PM",
+      "phone": "+91 96000 03705",
+      "description": "The operator identifies the address from LBB as its Adyar treadmill and fitness equipment store.",
+      "price_basis": "Gym membership unverified",
+      "prices": [],
+      "notes": "LBB cites ₹15,999 annually. A current gym membership at this address could not be confirmed.",
+      "sources": [
+        "https://fitnessone.in/treadmill-store-in-adyar/",
+        "https://lbb.in/places/Fitness-One-adyar-e24bec/",
+        "https://lbb.in/chennai/best-gyms-in-chennai/"
+      ],
+      "google_maps_url": "https://www.google.com/maps/search/?api=1&query=FitnessOne+86+1st+Avenue+Indira+Nagar+Adyar+Chennai",
+      "google_maps_listing_screenshot": "listing-screenshots/16.png",
+      "screenshot": {
+        "file": "16.png",
+        "type": "Google Maps photo of the equipment showroom",
+        "source_url": "https://www.google.com/maps/@12.9973005,80.2516406,3a,75y,90t/data=!3m8!1e2!3m6!1sCIHM0ogKEICAgICajcjp0gE!2e10!3e12!6shttps:%2F%2Flh3.googleusercontent.com%2Fgrass-cs%2FAABkmLd3mjHyngkurBmlmYKs-Ci6zzFIxPH_-Gx4AiTNUV-b9BMd0CDka3ouzwcqVUSRLgKWmu7UiHpuvwT_SHVbhIYceBtjvl8do46erGJI74ey0M9MJZzwXHtuZokdOqRWsqS6T44ANw%3Dw152-h86-k-no!7i1920!8i1080?hl=en&entry=ttu&g_ep=EgoyMDI2MTEyMy4wIKXMDSoASAFQAw%3D%3D",
+        "capture_month_shown": "Aug 2021",
+        "contributor_shown": "Attam"
+      },
+      "google_maps_listing_name": "FitnessOne - Gym Equipment, Adyar, Chennai",
+      "google_maps_listing_address": "86, 1st Ave, opp. Corporation Bank, Indira Nagar, Adyar, Chennai, Tamil Nadu 600020"
+    },
+    {
+      "id": 17,
+      "name": "Aalmighty Fitness Studio",
+      "area": "Besant Nagar",
+      "category": "Fitness studio",
+      "address": "152 Annai Velankanni Road, Vannanthurai, Besant Nagar, Chennai 600090",
+      "hours": "Maps shows split hours on Monday. FITPASS currently offers no Sunday sessions.",
+      "phone": "+91 89390 18666",
+      "description": "FITPASS lists gym workouts. Growfitter lists the same location.",
+      "price_basis": "Contact studio",
+      "prices": [],
+      "notes": "FITPASS and Google Maps agree on No. 152. Growfitter and magicpin list 60/104 on the same road. Ask the studio to confirm the entrance and weekly hours.",
+      "sources": [
+        "https://fitpass.co.in/studio/aalmighty-fitness-besant-nagar",
+        "https://www.growfitter.com/chennai/gym/aalmighty-fitness-studio-besant-nagar"
+      ],
+      "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Aalmighty+Fitness+Studio+Besant+Nagar+Chennai",
+      "google_maps_listing_screenshot": "listing-screenshots/17.png",
+      "screenshot": {
+        "file": "17.png",
+        "type": "Google Maps listing photo",
+        "source_url": "https://www.google.com/maps/@12.9961332,80.2628888,3a,75y,90t/data=!3m8!1e2!3m6!1sCIHM0ogKEICAgIDm09LIhgE!2e10!3e12!6shttps:%2F%2Flh3.googleusercontent.com%2Fgrass-cs%2FAABkmLdLMOlvKi0DUIORhHsO9SRto1oMd99fW4-cs1z1VbG-wgnQeb_dyzpTmmWbRyPVFzCF6ZRLB353TkyV6tVZS2_VRbAgjsxHctrB8U4Dq8J1eYDiC5f-lHCMJ-eIQIl90LKm8dbgcQ%3Dw86-h127-k-no!7i2171!8i3219?hl=en&entry=ttu&g_ep=EgoyMDI2MTEyMy4wIKXMDSoASAFQAw%3D%3D",
+        "capture_month_shown": "Feb 2022",
+        "contributor_shown": "SAI ARVIND"
+      },
+      "google_maps_listing_name": "Aalmighty Fitness Studio",
+      "google_maps_listing_address": "152, Annai Velankanni Road, Vannanthurai, Besant Nagar, Chennai, Tamil Nadu 600090"
+    },
+    {
+      "id": 18,
+      "name": "O2 Health Studio",
+      "area": "Besant Nagar · with two additional branches",
+      "category": "Health and fitness studio",
+      "address": "E18, 16th Cross Street, above Canara Bank, GOCHS Colony, Besant Nagar, Chennai 600090",
+      "hours": "Google Maps shows split Monday hours, 5–11 AM and 4:30–10 PM. Confirm other days.",
+      "phone": "+91 90947 91924",
+      "description": "O2 advertises gym training, personal training and group classes. Supplementary maps captures show the Thoraipakkam and Nungambakkam listings.",
+      "price_basis": "LBB editorial rate for Nungambakkam",
+      "prices": [
+        {
+          "plan": "12 months",
+          "amount_inr": 21562
+        }
+      ],
+      "notes": "This price appears under LBB’s Nungambakkam listing. Besant Nagar and Thoraipakkam rates require separate quotes.",
+      "sources": [
+        "https://o2healthstudio.com/o2new/index.php",
+        "https://www.o2healthstudio.com/Contactus.html",
+        "https://lbb.in/chennai/best-gyms-in-chennai/"
+      ],
+      "google_maps_url": "https://www.google.com/maps/search/?api=1&query=O2+Health+Studio+Besant+Nagar+Chennai",
+      "google_maps_listing_screenshot": "listing-screenshots/18.png",
+      "screenshot": {
+        "file": "18.png",
+        "type": "Google Maps listing photo",
+        "source_url": "https://www.google.com/maps/@12.996084,80.2693067,3a,75y,90t/data=!3m8!1e2!3m6!1sCIHM0ogKEICAgIDhhOHJjQE!2e10!3e12!6shttps:%2F%2Flh3.googleusercontent.com%2Fgrass-cs%2FAABkmLcVtOern7u2CTLmyMDCyZq3Rc1-VhSTOwkRGjiL60whOfHVQlY2p_s6rHLjOCg3DplfrZNvSeGmzo-bR793BiyiBDZITotVWeFFmrtCzwv2xcRXjeP_ETi-NQ3m3QEAMcZq0lHy%3Dw114-h86-k-no!7i4032!8i3024?hl=en&entry=ttu&g_ep=EgoyMDI2MTEyMy4wIKXMDSoASAFQAw%3D%3D",
+        "capture_month_shown": null,
+        "contributor_shown": null
+      },
+      "google_maps_listing_name": "O2 Health Studio",
+      "google_maps_listing_address": "E18, 16th Cross St, above Canara Bank, GOCHS Colony, Besant Nagar, Chennai, Tamil Nadu 600090",
+      "additional_branches": [
+        {
+          "name": "O2 Health Studio · Thoraipakkam",
+          "address": "No:320, OMR, Thuraipakkam, Customs Colony Road, Ellaiamman Nagar, Okkiyam, Thoraipakkam, Tamil Nadu 600097",
+          "phone": "095512 77275",
+          "google_maps_url": "https://www.google.com/maps/search/?api=1&query=O2+Health+Studio+Thoraipakkam+Chennai",
+          "screenshot": {
+            "file": "additional-branches/18-thoraipakkam.png",
+            "type": "Google Maps listing photo",
+            "source_url": "https://www.google.com/maps/@12.9448804,80.2391521,3a,75y,90t/data=!3m8!1e2!3m6!1sCIHM0ogKEICAgIDkiI7amQE!2e10!3e12!6shttps:%2F%2Flh3.googleusercontent.com%2Fgrass-cs%2FAABkmLctXb6EkcxWz-kvZoNDZzaZvi5iLCthswq7kDAa7xIM7OVXcyyJsB0RmVgDAIrehuK914unSMxlK1IjhXqMGMD75IP_Nt-jmr4hdMV7l7mSpr0uNEk7PRr8ALb9m0ZUMI9459aDlQ%3Dw152-h86-k-no!7i4608!8i2592?hl=en&entry=ttu&g_ep=EgoyMDI2MTEyMy4wIKXMDSoASAFQAw%3D%3D",
+            "capture_month_shown": "Feb 2019",
+            "contributor_shown": "Satchit Prabhu"
+          }
+        },
+        {
+          "name": "O2 Health Studio · Nungambakkam",
+          "address": "18, Khader Nawaz Khan Rd, Srirampuram, Thousand Lights West, Nungambakkam, Chennai, Poombukar Nagar, Tamil Nadu 600006",
+          "phone": "090947 91920",
+          "google_maps_url": "https://www.google.com/maps/search/?api=1&query=O2+Health+Studio+Nungambakkam+Chennai",
+          "screenshot": {
+            "file": "additional-branches/18-nungambakkam.png",
+            "type": "Google Maps gallery video screenshot",
+            "source_url": "https://www.google.com/maps/@13.0605079,80.2497591,3a,75y,90t/data=!3m8!1e5!3m6!1sCIHM0ogKEICAgICX79bD5wE!2e10!3e10!6shttps:%2F%2Flh3.googleusercontent.com%2Fgrass-cs%2FAABkmLcmF7OBAb_RVOF3gmE-D78p8P6aRHAVcjVTmiWxalt8Gu7Rem_EM3DUNgRVjtC6C8IhMGMqeh9S1r-LA2D6FkDtQBZWU7vIcT1MDli27aMM--Ag0bVMZwm_C-OkdI83KK6v47Zr9g%3Dw152-h86-k-no!7i3840!8i2160?hl=en&entry=ttu&g_ep=EgoyMDI2MTEyMy4wIKXMDSoASAFQAw%3D%3D",
+            "capture_month_shown": null,
+            "contributor_shown": null
+          }
+        }
+      ]
+    },
+    {
+      "id": 19,
+      "name": "Anytime Fitness",
+      "area": "Anna Nagar",
+      "category": "Member-access gym",
+      "address": "Plot 3978, 2nd Floor, S Block, 6th Avenue, Anna Nagar, Chennai 600040",
+      "hours": "The chain advertises 24/7 member access. Maps lists Monday 5 AM–10:30 PM. Ask the branch about access and staffing.",
+      "phone": "+91 81240 87777",
+      "description": "The official listing advertises certified trainers and access to other participating Anytime Fitness gyms.",
+      "price_basis": "Contact gym",
+      "prices": [],
+      "notes": "The supplied table’s 5 AM–7 PM staffing window needs confirmation.",
+      "sources": [
+        "https://www.anytimefitness.com/en-in/locations/chennai-tamil-nadu-in-1007"
+      ],
+      "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Anytime+Fitness+3978+S+Block+Anna+Nagar+Chennai",
+      "google_maps_listing_screenshot": "listing-screenshots/19.png",
+      "screenshot": {
+        "file": "19.png",
+        "type": "Google Maps listing photo",
+        "source_url": "https://www.google.com/maps/@13.0921908,80.2124898,3a,75y,90t/data=!3m8!1e2!3m6!1sCIHM0ogKEICAgIDT0OOqEg!2e10!3e12!6shttps:%2F%2Flh3.googleusercontent.com%2Fgrass-cs%2FAABkmLdMNusmgqW_oX8SUPZ8MFmnq_qO31tOZnFKMauaIDyOLyEwwC5-rZ3eYs00af0kRAJNBMgLPRIH8Y7e04GwGgLYGH-ZYPbScAj12glDcg0MmID1KhcUCJKqhPyKgN5Aq3awK58%3Dw86-h114-k-no!7i3000!8i4000?hl=en&entry=ttu&g_ep=EgoyMDI2MTEyMy4wIKXMDSoASAFQAw%3D%3D",
+        "capture_month_shown": "May 2024",
+        "contributor_shown": "Johnson"
+      },
+      "google_maps_listing_name": "Anytime Fitness",
+      "google_maps_listing_address": "Plot No 3978, 2nd Floor, 6th Ave, S Block, Anna Nagar, Chennai, Tamil Nadu 600040"
+    },
+    {
+      "id": 20,
+      "name": "Cult Anna Nagar",
+      "area": "Anna Nagar Tower Metro",
+      "category": "Cult fitness centre",
+      "address": "3rd and 4th Floors, No. 292, Z Block, 2nd Avenue, Anna Nagar Tower Metro, Chennai 600040",
+      "hours": "Google Maps lists 6 AM–10 PM on Monday. Confirm class times with Cult.",
+      "phone": "+91 73059 46839",
+      "description": "Public profiles of the Cult centre with ID 555 give the Tower Metro address.",
+      "price_basis": "Branch rate unavailable",
+      "prices": [],
+      "notes": "Cult’s historical list names Tower Park and Centre 555 separately. Current details for the park site remain unconfirmed. The photo shows Centre 555.",
+      "sources": [
+        "https://www.cult.fit/cult/center/anna%20nagar/cult-anna-nagar/555",
+        "https://www.ellopages.com/chennai/fitness/cultannanagar-gyminannanagarchennai",
+        "https://uploads-ssl.webflow.com/5ad4a3201dee89474875b3ec/660d4aac0fde5f73b12d54e0_Cult%20Gym%20lis%20Mar%2024.pdf",
+        "https://makemyfitness.com/locations/chennai/gym-fees"
+      ],
+      "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Cult+Anna+Nagar+292+Tower+Metro+Chennai",
+      "google_maps_listing_screenshot": "listing-screenshots/20.png",
+      "screenshot": {
+        "file": "20.png",
+        "type": "Google Maps listing photo",
+        "source_url": "https://www.google.com/maps/@13.0851967,80.2094566,3a,75y,90t/data=!3m8!1e2!3m6!1sCIHM0ogKEICAgICWxr3aZg!2e10!3e12!6shttps:%2F%2Flh3.googleusercontent.com%2Fgrass-cs%2FAABkmLfbndw8zIPywEzy3ulghXOCpzLavj87l5k_UwdspzruDIvizzv6a23O1yFAp--2Xsj-aGY1lrwW5YdcG5utvlWAOOxc-Yj0d_i_Q2FUhMfyeEDq-vwUfTylhCLROVcXBNHIqEg%3Dw129-h86-k-no!7i6000!8i4000?hl=en&entry=ttu&g_ep=EgoyMDI2MTEyMy4wIKXMDSoASAFQAw%3D%3D",
+        "capture_month_shown": "Feb 2022",
+        "contributor_shown": "Cult Anna Nagar | Best Fitness Center in Anna Nagar, Chennai"
+      },
+      "google_maps_listing_name": "Cult Anna Nagar",
+      "google_maps_listing_address": "3rd and 4th floor, No 292, Z Block, 2nd Avenue Anna Nagar Tower Metro, Anna Nagar, Chennai, Tamil Nadu 600040"
+    },
+    {
+      "id": 21,
+      "name": "Fitness One",
+      "area": "Anna Nagar West",
+      "category": "Historic gym listing · current occupant differs",
+      "address": "670 Sarovar Building, 2nd and 3rd Floors, School Road, near SBOA School, Anna Nagar West, Chennai 600102",
+      "hours": "Historic Growfitter hours were Mon–Sat 5:30 AM–9 PM and Sun 7 AM–1 PM.",
+      "phone": null,
+      "description": "Google Maps now shows SLAM at the Sarovar Building. Fitness One’s old directory entry remains online.",
+      "price_basis": "Archived Growfitter starting rates",
+      "prices": [
+        {
+          "plan": "7 days",
+          "amount_inr": 1495
+        },
+        {
+          "plan": "1 month",
+          "amount_inr": 4499
+        },
+        {
+          "plan": "3 months",
+          "amount_inr": 7999
+        },
+        {
+          "plan": "6 months",
+          "amount_inr": 9995
+        },
+        {
+          "plan": "12 months",
+          "amount_inr": 15999
+        }
+      ],
+      "notes": "The photographed Fitness One listing is historical. Current rates and access at this address require a quote from the current gym.",
+      "sources": [
+        "https://www.growfitter.com/chennai/gym/fitness-one-anna-nagar",
+        "https://magicpin.in/Chennai/Anna-Nagar-West/Fitness/Fitness-One-Anna-Nagar-West/store/1571cc",
+        "https://www.google.com/maps/search/?api=1&query=SLAM+Anna+Nagar+West+Sarovar+Building"
+      ],
+      "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Fitness+One+Gym+670+Sarovar+Anna+Nagar+West+School+Road+Chennai",
+      "google_maps_listing_screenshot": null,
+      "screenshot": {
+        "file": "21.png",
+        "type": "magicpin archive photo screenshot",
+        "source_url": "https://magicpin.in/Chennai/Anna-Nagar-West/Fitness/Fitness-One-Anna-Nagar-West/store/1571cc"
+      },
+      "google_maps_listing_name": null,
+      "google_maps_listing_address": null
+    },
+    {
+      "id": 22,
+      "name": "The Quad",
+      "area": "Anna Nagar",
+      "category": "Coached group training",
+      "address": "Y-209, 2nd Avenue, Y Block, Anna Nagar, Chennai 600040",
+      "hours": "Class-based schedule. Ask the studio for the Anna Nagar batch timetable.",
+      "phone": "+91 97907 77539",
+      "description": "The operator offers in-person group strength and fitness coaching.",
+      "price_basis": "Contact studio",
+      "prices": [],
+      "notes": null,
+      "sources": [
+        "https://thequad.in/contact-us/",
+        "https://thequad.in/in-person-group-training/",
+        "https://chennai.thequad.in/"
+      ],
+      "google_maps_url": "https://www.google.com/maps/search/?api=1&query=The+Quad+Anna+Nagar+Y+209+Chennai",
+      "google_maps_listing_screenshot": "listing-screenshots/22.png",
+      "screenshot": {
+        "file": "22.png",
+        "type": "Google Maps listing photo",
+        "source_url": "https://www.google.com/maps/@13.0851555,80.2102783,3a,75y,90t/data=!3m8!1e2!3m6!1sCIABIhC90UxYNZ6h2ek5AqAShYAe!2e10!3e12!6shttps:%2F%2Flh3.googleusercontent.com%2Fgrass-cs%2FAABkmLfLqMgBSe_VGOQn8LbK9NXh7rWzK3X3DmDaIErfSuXMGXVBjSaZc5tMA8LNfj8HnLw7_Vaz520NeAONjzD9BKeUYP-MfDoJasgdlmw4Ndg5JC5ZkFnepMgcThjDdslAPRlAVmmHQ7l04HE%3Dw129-h86-k-no!7i7008!8i4672?hl=en&entry=ttu&g_ep=EgoyMDI2MTEyMy4wIKXMDSoASAFQAw%3D%3D",
+        "capture_month_shown": "Jul 2025",
+        "contributor_shown": null
+      },
+      "google_maps_listing_name": "The Quad @ Anna Nagar",
+      "google_maps_listing_address": "Y, 209, 2nd Ave, Y Block, Anna Nagar, Chennai, Tamil Nadu 600040"
+    },
+    {
+      "id": 23,
+      "name": "F45 Training",
+      "area": "Anna Nagar",
+      "category": "Historical studio listing",
+      "address": "3, 2nd Avenue, AB Block, Shanthi Colony, Anna Nagar, Chennai 600040",
+      "hours": "Current hours unconfirmed.",
+      "phone": "+91 98404 91111 (directory listing)",
+      "description": "Directory listings identify the Anna Nagar address. The current official India studio finder omits this location.",
+      "price_basis": "Membership unverified",
+      "prices": [],
+      "notes": "Confirm operating status before travelling or enrolling.",
+      "sources": [
+        "https://f45training.com/in/find-a-studio/",
+        "https://magicpin.in/Chennai/Anna-Nagar-East/Fitness/F45-Training-Anna-Nagar/store/157337",
+        "https://www.bharatibiz.com/en/f-training-anna-nagar-098404-91111"
+      ],
+      "google_maps_url": "https://www.google.com/maps/search/?api=1&query=F45+Training+Anna+Nagar+3+AB+Block+Chennai",
+      "google_maps_listing_screenshot": "listing-screenshots/23.png",
+      "screenshot": {
+        "file": "23.png",
+        "type": "Google Maps photo of the historical studio",
+        "source_url": "https://www.google.com/maps/@13.0845748,80.2148636,3a,75y,90t/data=!3m8!1e2!3m6!1sCIHM0ogKEICAgIC8rt6lNQ!2e10!3e12!6shttps:%2F%2Flh3.googleusercontent.com%2Fgrass-cs%2FAABkmLdlPlm4ld-oV0nNc8h44GEL7o7mlS5uDDKo8UR48gdtBl5ulphExXn7Q3_JQu5Og_UU-uWZtLEaHIZ0ZDcuC6kzmrIsBrYnJPSpGboEDZ84VybOO277-kP2XAY2YxvR7ODfGD4l%3Dw126-h86-k-no!7i5485!8i3740?hl=en&entry=ttu&g_ep=EgoyMDI2MTEyMy4wIKXMDSoASAFQAw%3D%3D",
+        "capture_month_shown": "Feb 2020",
+        "contributor_shown": null
+      },
+      "google_maps_listing_name": "F45 Training Anna Nagar",
+      "google_maps_listing_address": "3, 2nd Ave, AB Block, Shanthi Colony, Anna Nagar, Chennai, Tamil Nadu 600040"
+    },
+    {
+      "id": 24,
+      "name": "Cult Gym",
+      "area": "T. Nagar · Venkatanarayana Road",
+      "category": "Gym",
+      "address": "2nd Floor, No. 33, Venkatanarayana Road, T. Nagar, Chennai 600017",
+      "hours": "Daily 6 AM–10 PM according to Daily Sweat’s Maps listing snapshot.",
+      "phone": "+91 99164 81794",
+      "description": "Public listings identify this gym at Venkatanarayana Road. LBB lists a Cult centre at Prashanth Gold Tower, 40 North Usman Road.",
+      "price_basis": "Branch rate unavailable",
+      "prices": [],
+      "notes": "LBB’s ₹18,000 annual rate links to the North Usman Road address. Confirm rates and pass eligibility for the Venkatanarayana Road gym.",
+      "sources": [
+        "https://www.cult.fit/cult/center/t%20nagar/Cult-Tnagar/1441",
+        "https://www.dailysweat.co/india/chennai/cult-gym-t-nagar-134b4e",
+        "https://lbb.in/places/Cult-Fitness-tnagar-e24c95/",
+        "https://lbb.in/chennai/best-gyms-in-chennai/"
+      ],
+      "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Cult+Gym+T+Nagar+33+Venkatanarayana+Road+Chennai",
+      "google_maps_listing_screenshot": "listing-screenshots/24.png",
+      "screenshot": {
+        "file": "24.png",
+        "type": "Google Maps listing photo",
+        "source_url": "https://www.google.com/maps/@13.0348052,80.2371619,3a,75y,90t/data=!3m8!1e2!3m6!1sCIABIhAGbyfQ7jHAE2e4JmUAA_zA!2e10!3e12!6shttps:%2F%2Flh3.googleusercontent.com%2Fgrass-cs%2FAABkmLdDbaoG2SjFVQwD9mS4CcCfDpVoBUfAoBTyK9irxzqC7bpSmmRAQ_pe8R-oOv1uEL71t15WSwliuKAi541IB9hrnK2SiFDsk37N_fhtrIqCiWq_0JliJRR5kSRfeFpLpoMxlkIQvqibGj3u%3Dw86-h114-k-no!7i960!8i1280?hl=en&entry=ttu&g_ep=EgoyMDI2MTEyMy4wIKXMDSoASAFQAw%3D%3D",
+        "capture_month_shown": "Feb 2025",
+        "contributor_shown": "Cult Gym T Nagar | Best Gym in T Nagar, Chennai"
+      },
+      "google_maps_listing_name": "Cult Gym T Nagar",
+      "google_maps_listing_address": "2nd floor, 33, Venkatanarayana Rd, Rd, T. Nagar, Chennai, Tamil Nadu 600017"
+    },
+    {
+      "id": 25,
+      "name": "Pink Fitness",
+      "area": "T. Nagar",
+      "category": "Women-only gym",
+      "address": "No. 29, Dr. Nair Road, opposite Grand Sweets, T. Nagar, Chennai 600017",
+      "hours": "Mon–Sat 6 AM–8 PM · Sun closed",
+      "phone": "+91 95000 50669",
+      "description": "Women-only gym with women trainers. The official branch page advertises a free fitness check.",
+      "price_basis": "LBB editorial rate",
+      "prices": [
+        {
+          "plan": "12 months",
+          "amount_inr": 20000
+        }
+      ],
+      "notes": "Confirm current rates with the branch.",
+      "sources": [
+        "https://pinkfitness.in/ladies-gym-tnagar/",
+        "https://lbb.in/chennai/best-gyms-in-chennai/"
+      ],
+      "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Pink+Fitness+Ladies+Gym+29+Dr+Nair+Road+T+Nagar+Chennai",
+      "google_maps_listing_screenshot": "listing-screenshots/25.png",
+      "screenshot": {
+        "file": "25.png",
+        "type": "Google Maps listing photo",
+        "source_url": "https://www.google.com/maps/@13.0426742,80.2409506,3a,75y,90t/data=!3m8!1e2!3m6!1sCIHM0ogKEICAgIDu-Lz22QE!2e10!3e12!6shttps:%2F%2Flh3.googleusercontent.com%2Fgrass-cs%2FAABkmLduKn38sMr334gVfJRWl_7Nvwgl2zUeV4rS5dc-IM9UWZG2PTq2EDYqNm_DWKUK0YjjprhsZNy_Uj71GoDy6AGA-g1u8VcBLw52lAhbHuHRP9MSz01OqkYi3BuKYYRmMdAQXIdx%3Dw86-h114-k-no!7i1200!8i1600?hl=en&entry=ttu&g_ep=EgoyMDI2MTEyMy4wIKXMDSoASAFQAw%3D%3D",
+        "capture_month_shown": "Aug 2022",
+        "contributor_shown": null
+      },
+      "google_maps_listing_name": "Pink Fitness - Ladies Gym T.Nagar",
+      "google_maps_listing_address": "Building No. 29, Dr. Nair Road, Opp. Grand Sweets,, Venkataraman Street, T.Nagar, Chennai, Tamil Nadu 600017"
+    },
+    {
+      "id": 26,
+      "name": "Athics Fitness Unisex Gym",
+      "area": "Velachery",
+      "category": "Unisex gym",
+      "address": "No. 91, MK Towers 1, Alayaman Nagar 2nd Street, Ram Nagar, Velachery, Chennai",
+      "hours": "FITPASS lists 5:30 AM–10 PM activity slots.",
+      "phone": "+91 86809 60088",
+      "description": "FITPASS lists cardio and gym workouts, trainers and parking.",
+      "price_basis": "Contact gym",
+      "prices": [],
+      "notes": null,
+      "sources": [
+        "https://fitpass.co.in/studio/athics-fitness-unisex-gym-velachery",
+        "https://www.athicsfitness.com/"
+      ],
+      "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Athics+Fitness+Unisex+Gym+Velachery+Chennai",
+      "google_maps_listing_screenshot": "listing-screenshots/26.png",
+      "screenshot": {
+        "file": "26.png",
+        "type": "Google Maps listing photo",
+        "source_url": "https://www.google.com/maps/@12.9691011,80.2158346,3a,75y,90t/data=!3m8!1e2!3m6!1sCIHM0ogKEICAgIDVn52SsQE!2e10!3e12!6shttps:%2F%2Flh3.googleusercontent.com%2Fgrass-cs%2FAABkmLfzL8ZfROmE3vaCRcebCZDMC45tOJSQMdGsmqajcs2XodtfQmkpG6_1_qa2bmGzsDPPq8s5B9TTqum93uHeNeSWdsQMyjL1NUFLTVA4RlOw1CPMPblRVBv35Zsn_c-6_0hvqe3t3A%3Dw114-h86-k-no!7i4032!8i3024?hl=en&entry=ttu&g_ep=EgoyMDI2MTEyMy4wIKXMDSoASAFQAw%3D%3D",
+        "capture_month_shown": "Dec 2023",
+        "contributor_shown": "Sanjeev V N"
+      },
+      "google_maps_listing_name": "Athics Fitness Unisex GYM Velachery",
+      "google_maps_listing_address": "Floor, No.91, MK Towers 1, &, 2nd St, Ram Nagar, Gomathi Nagar, Chennai, Tamil Nadu 600042"
+    }
+  ]
+}
