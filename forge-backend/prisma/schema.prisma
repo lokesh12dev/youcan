@@ -65,6 +65,80 @@ enum AuditOutcome {
   DENIED
 }
 
+enum AccountType {
+  ASSET
+  LIABILITY
+  EQUITY
+  INCOME
+  COGS
+  EXPENSE
+}
+
+enum NormalBalance {
+  DEBIT
+  CREDIT
+}
+
+enum CashFlowCategory {
+  OPERATING
+  INVESTING
+  FINANCING
+  NONE
+}
+
+enum FiscalPeriodStatus {
+  OPEN
+  SOFT_CLOSED
+  LOCKED
+}
+
+enum JournalEntryType {
+  STANDARD
+  ADJUSTMENT
+  OPENING_BALANCE
+  REVERSAL
+  SYSTEM_POSTING
+  YEAR_END_CLOSE
+}
+
+enum JournalStatus {
+  DRAFT
+  REVIEW
+  APPROVED
+  POSTED
+  REJECTED
+}
+
+enum AccountingDocType {
+  JOURNAL_VOUCHER
+  OPENING_BALANCE
+  REVERSAL
+  ADJUSTMENT
+  SYSTEM_POSTING
+  YEAR_END_CLOSE
+}
+
+enum OpeningBalanceStatus {
+  DRAFT
+  POSTED
+}
+
+enum JournalSourceType {
+  MANUAL
+  OPENING_BALANCE
+  REVERSAL
+  YEAR_END_CLOSE
+  MEMBERSHIP_INVOICE
+  PAYMENT_RECEIPT
+  REVENUE_RECOGNITION
+  CREDIT_NOTE
+  REFUND
+  PURCHASE_BILL
+  PAYROLL_RUN
+  DEPRECIATION
+  DEMO_SEED
+}
+
 model User {
   id              String   @id @default(cuid())
   email           String?  @unique
@@ -96,6 +170,13 @@ model User {
   orgMemberships         OrgMembership[]    @relation("UserOrgMemberships")
   assignedOrgMemberships OrgMembership[]    @relation("AssignedOrgMemberships")
   ownerAuditLogs         OwnerAuditLog[]    @relation("AuditActor")
+  createdJournals        JournalEntry[]     @relation("JournalCreator")
+  reviewedJournals       JournalEntry[]     @relation("JournalReviewer")
+  approvedJournals       JournalEntry[]     @relation("JournalApprover")
+  postedJournals         JournalEntry[]     @relation("JournalPoster")
+  reversalsExecuted      JournalReversal[]  @relation("JournalReverser")
+  createdOpeningBatches  OpeningBalanceBatch[] @relation("OpeningBatchCreator")
+  postedOpeningBatches   OpeningBalanceBatch[] @relation("OpeningBatchPoster")
 }
 
 model OtpCode {
@@ -187,6 +268,19 @@ model Organization {
   memberships      OrgMembership[]
   auditLogs        OwnerAuditLog[]
   messagingConfigs MessagingChannelConfig[]
+  accountGroups    AccountGroup[]
+  accounts         Account[]
+  fiscalYears      FiscalYear[]
+  fiscalPeriods    FiscalPeriod[]
+  documentSeqs     DocumentSequence[]
+  accountingCfg    AccountingSettings[]
+  taxCodes         TaxCode[]
+  costCenters      CostCenter[]
+  postingRules     PostingRule[]
+  openingBatches   OpeningBalanceBatch[]
+  docReferences    FinancialDocumentReference[]
+  journalEntries   JournalEntry[]
+  journalReversals JournalReversal[]
 
   @@index([ownerUserId])
 }
@@ -206,8 +300,21 @@ model LegalEntity {
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 
-  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  branches     Branch[]
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branches       Branch[]
+  accountGroups  AccountGroup[]
+  accounts       Account[]
+  fiscalYears    FiscalYear[]
+  fiscalPeriods  FiscalPeriod[]
+  documentSeqs   DocumentSequence[]
+  accountingCfg  AccountingSettings?
+  taxCodes       TaxCode[]
+  costCenters    CostCenter[]
+  postingRules   PostingRule[]
+  openingBatches OpeningBalanceBatch[]
+  docReferences  FinancialDocumentReference[]
+  journalEntries JournalEntry[]
+  journalReversals JournalReversal[]
 
   @@index([organizationId])
 }
@@ -237,6 +344,9 @@ model Branch {
   roleScopes       OrgMembershipBranchScope[]
   messagingConfigs MessagingChannelConfig[]
   auditLogs        OwnerAuditLog[]
+  costCenters      CostCenter[]
+  journalEntries   JournalEntry[]
+  journalLines     JournalLine[]
 
   @@unique([organizationId, code])
   @@index([organizationId, status])
@@ -593,4 +703,383 @@ model WorkoutSet {
   sessionExercise WorkoutSessionExercise @relation(fields: [sessionExerciseId], references: [id], onDelete: Cascade)
 
   @@index([sessionExerciseId, setNumber])
+}
+
+// ============================================================================
+// OWNER PHASE 2 — DOUBLE-ENTRY ACCOUNTING CORE MODELS
+// ============================================================================
+
+model AccountGroup {
+  id             String        @id @default(cuid())
+  organizationId String
+  legalEntityId  String
+  code           String
+  name           String
+  accountType    AccountType
+  normalBalance  NormalBalance
+  parentId       String?
+  displayOrder   Int           @default(0)
+  isSystem       Boolean       @default(true)
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  organization Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  legalEntity  LegalEntity    @relation(fields: [legalEntityId], references: [id], onDelete: Cascade)
+  parent       AccountGroup?  @relation("AccountGroupHierarchy", fields: [parentId], references: [id], onDelete: Restrict)
+  children     AccountGroup[] @relation("AccountGroupHierarchy")
+  accounts     Account[]
+
+  @@unique([legalEntityId, code])
+  @@index([legalEntityId, accountType, displayOrder])
+}
+
+model Account {
+  id                 String           @id @default(cuid())
+  organizationId     String
+  legalEntityId      String
+  groupId            String
+  parentAccountId    String?
+  code               String
+  name               String
+  description        String?
+  accountType        AccountType
+  subType            String?
+  normalBalance      NormalBalance
+  cashFlowCategory   CashFlowCategory @default(OPERATING)
+  isGroup            Boolean          @default(false)
+  isSystem           Boolean          @default(false)
+  isActive           Boolean          @default(true)
+  isCashAccount      Boolean          @default(false)
+  isBankAccount      Boolean          @default(false)
+  isContra           Boolean          @default(false)
+  allowManualPosting Boolean          @default(true)
+  currency           String           @default("INR")
+  displayOrder       Int              @default(0)
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+
+  organization  Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  legalEntity   LegalEntity   @relation(fields: [legalEntityId], references: [id], onDelete: Cascade)
+  group         AccountGroup  @relation(fields: [groupId], references: [id], onDelete: Restrict)
+  parentAccount Account?      @relation("AccountHierarchy", fields: [parentAccountId], references: [id], onDelete: Restrict)
+  subAccounts   Account[]     @relation("AccountHierarchy")
+  journalLines  JournalLine[]
+
+  @@unique([legalEntityId, code])
+  @@index([legalEntityId, accountType, isActive])
+  @@index([organizationId, code])
+  @@index([parentAccountId])
+}
+
+model FiscalYear {
+  id               String    @id @default(cuid())
+  organizationId   String
+  legalEntityId    String
+  code             String
+  name             String
+  startDate        DateTime  @db.Date
+  endDate          DateTime  @db.Date
+  isClosed         Boolean   @default(false)
+  closedAt         DateTime?
+  closedByUserId   String?
+  closingJournalId String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  organization   Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  legalEntity    LegalEntity        @relation(fields: [legalEntityId], references: [id], onDelete: Cascade)
+  periods        FiscalPeriod[]
+  documentSeqs   DocumentSequence[]
+  journalEntries JournalEntry[]
+
+  @@unique([legalEntityId, code])
+  @@index([legalEntityId, startDate, endDate])
+}
+
+model FiscalPeriod {
+  id               String             @id @default(cuid())
+  organizationId   String
+  legalEntityId    String
+  fiscalYearId     String
+  periodNumber     Int
+  code             String
+  name             String
+  startDate        DateTime           @db.Date
+  endDate          DateTime           @db.Date
+  status           FiscalPeriodStatus @default(OPEN)
+  lockedAt         DateTime?
+  lockedByUserId   String?
+  reopenedAt       DateTime?
+  reopenedByUserId String?
+  lastReason       String?
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+
+  organization   Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  legalEntity    LegalEntity           @relation(fields: [legalEntityId], references: [id], onDelete: Cascade)
+  fiscalYear     FiscalYear            @relation(fields: [fiscalYearId], references: [id], onDelete: Cascade)
+  journalEntries JournalEntry[]
+  openingBatches OpeningBalanceBatch[]
+
+  @@unique([legalEntityId, code])
+  @@unique([fiscalYearId, periodNumber])
+  @@index([legalEntityId, startDate, endDate])
+}
+
+model DocumentSequence {
+  id             String            @id @default(cuid())
+  organizationId String
+  legalEntityId  String
+  fiscalYearId   String
+  docType        AccountingDocType
+  prefix         String
+  lastNumber     Int               @default(0)
+  padding        Int               @default(6)
+  updatedAt      DateTime          @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  legalEntity  LegalEntity  @relation(fields: [legalEntityId], references: [id], onDelete: Cascade)
+  fiscalYear   FiscalYear   @relation(fields: [fiscalYearId], references: [id], onDelete: Cascade)
+
+  @@unique([legalEntityId, fiscalYearId, docType])
+}
+
+model AccountingSettings {
+  id                               String   @id @default(cuid())
+  organizationId                   String
+  legalEntityId                    String   @unique
+  requireJournalApproval           Boolean  @default(true)
+  preventSelfApproval              Boolean  @default(true)
+  allowSoftCloseOverride           Boolean  @default(false)
+  defaultRetainedEarningsAccountId String?
+  defaultOpeningOffsetAccountId    String?
+  defaultRoundingAccountId         String?
+  isDemoDatasetPresent             Boolean  @default(false)
+  createdAt                        DateTime @default(now())
+  updatedAt                        DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  legalEntity  LegalEntity  @relation(fields: [legalEntityId], references: [id], onDelete: Cascade)
+}
+
+model TaxCode {
+  id                  String   @id @default(cuid())
+  organizationId      String
+  legalEntityId       String
+  code                String
+  name                String
+  taxMode             TaxMode
+  rateBps             Int
+  isIntraStateSplit   Boolean  @default(true)
+  cgstRateBps         Int      @default(0)
+  sgstRateBps         Int      @default(0)
+  igstRateBps         Int      @default(0)
+  outputCgstAccountId String?
+  outputSgstAccountId String?
+  outputIgstAccountId String?
+  inputCgstAccountId  String?
+  inputSgstAccountId  String?
+  inputIgstAccountId  String?
+  isActive            Boolean  @default(true)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  legalEntity  LegalEntity   @relation(fields: [legalEntityId], references: [id], onDelete: Cascade)
+  journalLines JournalLine[]
+
+  @@unique([legalEntityId, code])
+  @@index([legalEntityId, isActive])
+}
+
+model CostCenter {
+  id             String   @id @default(cuid())
+  organizationId String
+  legalEntityId  String
+  branchId       String?
+  code           String
+  name           String
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  legalEntity  LegalEntity   @relation(fields: [legalEntityId], references: [id], onDelete: Cascade)
+  branch       Branch?       @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  journalLines JournalLine[]
+
+  @@unique([legalEntityId, code])
+  @@index([legalEntityId, branchId])
+}
+
+model PostingRule {
+  id                  String   @id @default(cuid())
+  organizationId      String
+  legalEntityId       String
+  ruleCode            String
+  name                String
+  description         String
+  modulePhase         Int
+  triggerEvent        String
+  debitAccountCode    String
+  creditAccountCode   String
+  taxAccountCodesJson String?
+  isSystem            Boolean  @default(true)
+  isActive            Boolean  @default(true)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  legalEntity  LegalEntity  @relation(fields: [legalEntityId], references: [id], onDelete: Cascade)
+
+  @@unique([legalEntityId, ruleCode])
+}
+
+model OpeningBalanceBatch {
+  id               String               @id @default(cuid())
+  organizationId   String
+  legalEntityId    String
+  fiscalPeriodId   String
+  asOfDate         DateTime             @db.Date
+  status           OpeningBalanceStatus @default(DRAFT)
+  journalEntryId   String?              @unique
+  notes            String?
+  totalDebitPaise  BigInt               @default(0) @db.BigInt
+  totalCreditPaise BigInt               @default(0) @db.BigInt
+  linesJson        String
+  createdByUserId  String
+  postedByUserId   String?
+  postedAt         DateTime?
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  legalEntity  LegalEntity   @relation(fields: [legalEntityId], references: [id], onDelete: Cascade)
+  fiscalPeriod FiscalPeriod  @relation(fields: [fiscalPeriodId], references: [id], onDelete: Restrict)
+  journalEntry JournalEntry? @relation("OpeningBatchJournal", fields: [journalEntryId], references: [id], onDelete: Restrict)
+  createdBy    User          @relation("OpeningBatchCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  postedBy     User?         @relation("OpeningBatchPoster", fields: [postedByUserId], references: [id], onDelete: Restrict)
+
+  @@index([legalEntityId, status])
+}
+
+model FinancialDocumentReference {
+  id                   String   @id @default(cuid())
+  organizationId       String
+  legalEntityId        String
+  sourceModule         String
+  sourceEntityType     String
+  sourceEntityId       String
+  documentNumber       String?
+  externalMetadataJson String?
+  createdAt            DateTime @default(now())
+
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  legalEntity    LegalEntity    @relation(fields: [legalEntityId], references: [id], onDelete: Cascade)
+  journalEntries JournalEntry[]
+
+  @@unique([legalEntityId, sourceEntityType, sourceEntityId])
+}
+
+model JournalEntry {
+  id               String            @id @default(cuid())
+  organizationId   String
+  legalEntityId    String
+  fiscalYearId     String
+  fiscalPeriodId   String
+  branchId         String?
+  docReferenceId   String?
+  entryType        JournalEntryType  @default(STANDARD)
+  status           JournalStatus     @default(DRAFT)
+  draftNumber      String
+  voucherNumber    String?
+  postingDate      DateTime          @db.Date
+  description      String
+  referenceNumber  String?
+  sourceType       JournalSourceType @default(MANUAL)
+  sourceDocumentId String?
+  idempotencyKey   String?
+  isDemoData       Boolean           @default(false)
+  totalDebitPaise  BigInt            @default(0) @db.BigInt
+  totalCreditPaise BigInt            @default(0) @db.BigInt
+  currency         String            @default("INR")
+  createdByUserId  String
+  reviewedByUserId String?
+  reviewedAt       DateTime?
+  approvedByUserId String?
+  approvedAt       DateTime?
+  postedByUserId   String?
+  postedAt         DateTime?
+  rejectedByUserId String?
+  rejectedReason   String?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  organization  Organization                @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  legalEntity   LegalEntity                 @relation(fields: [legalEntityId], references: [id], onDelete: Restrict)
+  fiscalYear    FiscalYear                  @relation(fields: [fiscalYearId], references: [id], onDelete: Restrict)
+  fiscalPeriod  FiscalPeriod                @relation(fields: [fiscalPeriodId], references: [id], onDelete: Restrict)
+  branch        Branch?                     @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  docReference  FinancialDocumentReference? @relation(fields: [docReferenceId], references: [id], onDelete: SetNull)
+  createdBy     User                        @relation("JournalCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  reviewedBy    User?                       @relation("JournalReviewer", fields: [reviewedByUserId], references: [id], onDelete: Restrict)
+  approvedBy    User?                       @relation("JournalApprover", fields: [approvedByUserId], references: [id], onDelete: Restrict)
+  postedBy      User?                       @relation("JournalPoster", fields: [postedByUserId], references: [id], onDelete: Restrict)
+  lines         JournalLine[]
+  openingBatch  OpeningBalanceBatch?        @relation("OpeningBatchJournal")
+  reversedBy    JournalReversal?            @relation("OriginalReversedJournal")
+  reversesEntry JournalReversal?            @relation("CompensatingReversalJournal")
+
+  @@unique([legalEntityId, voucherNumber])
+  @@unique([legalEntityId, idempotencyKey])
+  @@index([legalEntityId, status, postingDate, id])
+  @@index([fiscalPeriodId, status])
+  @@index([organizationId, legalEntityId, postedAt])
+  @@index([sourceType, sourceDocumentId])
+}
+
+model JournalLine {
+  id               String   @id @default(cuid())
+  journalEntryId   String
+  lineOrder        Int
+  accountId        String
+  branchId         String?
+  costCenterId     String?
+  taxCodeId        String?
+  description      String?
+  debitPaise       BigInt   @default(0) @db.BigInt
+  creditPaise      BigInt   @default(0) @db.BigInt
+  taxableBasePaise BigInt?  @db.BigInt
+  taxPaise         BigInt?  @db.BigInt
+  createdAt        DateTime @default(now())
+
+  journalEntry JournalEntry @relation(fields: [journalEntryId], references: [id], onDelete: Cascade)
+  account      Account      @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  branch       Branch?      @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  costCenter   CostCenter?  @relation(fields: [costCenterId], references: [id], onDelete: SetNull)
+  taxCode      TaxCode?     @relation(fields: [taxCodeId], references: [id], onDelete: SetNull)
+
+  @@unique([journalEntryId, lineOrder])
+  @@index([accountId, journalEntryId])
+  @@index([branchId, accountId])
+  @@index([journalEntryId])
+}
+
+model JournalReversal {
+  id                String   @id @default(cuid())
+  organizationId    String
+  legalEntityId     String
+  originalJournalId String   @unique
+  reversalJournalId String   @unique
+  reason            String
+  reversedByUserId  String
+  reversedAt        DateTime @default(now())
+
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  legalEntity     LegalEntity  @relation(fields: [legalEntityId], references: [id], onDelete: Restrict)
+  originalJournal JournalEntry @relation("OriginalReversedJournal", fields: [originalJournalId], references: [id], onDelete: Restrict)
+  reversalJournal JournalEntry @relation("CompensatingReversalJournal", fields: [reversalJournalId], references: [id], onDelete: Restrict)
+  reversedBy      User         @relation("JournalReverser", fields: [reversedByUserId], references: [id], onDelete: Restrict)
+
+  @@index([legalEntityId, reversedAt])
 }

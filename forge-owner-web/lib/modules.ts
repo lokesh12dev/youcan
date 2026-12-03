@@ -5,6 +5,7 @@ export interface SidebarDestination {
   group: 'Core' | 'Finance' | 'Members & Growth' | 'Operations & Governance';
   phase: number;
   activeInPhase1: boolean;
+  isLive?: boolean;
   requiredPermission?: string;
   summary: string;
   plannedBoundaries: string[];
@@ -28,10 +29,11 @@ export const DESKTOP_SIDEBAR_DESTINATIONS: SidebarDestination[] = [
     href: '/owner/accounting',
     group: 'Finance',
     phase: 2,
-    activeInPhase1: false,
+    activeInPhase1: true,
+    isLive: true,
     requiredPermission: 'ACCOUNTING_READ',
-    summary: 'Chart of Accounts, Double-Entry Journals, Fiscal Period Locks & Reversals.',
-    plannedBoundaries: ['PostgreSQL BIGINT minor-unit GL', 'Balanced Debit=Credit posting service', 'Trial Balance & Balance Sheet'],
+    summary: 'Chart of Accounts, Double-Entry Journals, Fiscal Period Locks & Financial Statements.',
+    plannedBoundaries: ['PostgreSQL BIGINT minor-unit GL + triggers', 'Simple & Accountant Modes', 'GL, Trial Balance, P&L, Balance Sheet, Cash Flow & Equity'],
   },
   {
     slug: 'transactions',
@@ -149,10 +151,11 @@ export const DESKTOP_SIDEBAR_DESTINATIONS: SidebarDestination[] = [
     href: '/owner/reports',
     group: 'Operations & Governance',
     phase: 2,
-    activeInPhase1: false,
+    activeInPhase1: true,
+    isLive: true,
     requiredPermission: 'REPORTS_READ',
-    summary: 'P&L, Balance Sheet, Cash Flow, GSTR Prep & Unit Economics BI.',
-    plannedBoundaries: ['GL-reconciled statements', 'Branch P&L comparisons', 'Cited Chennai market competitor reference'],
+    summary: 'General Ledger, Trial Balance, P&L, Balance Sheet, Cash Flow & Owner Equity Statements.',
+    plannedBoundaries: ['GL-reconciled financial statements', 'Branch P&L comparisons', 'Safe CSV exports'],
   },
   {
     slug: 'settings',

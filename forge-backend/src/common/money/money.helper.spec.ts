@@ -53,6 +53,23 @@ describe('MoneyHelper precision, rounding & JSON serialization', () => {
     expect(incl.taxableBasePaise + incl.taxPaise).toBe(600000n);
   });
 
+  it('serializes lossless minor-unit strings well beyond MAX_SAFE_INTEGER', () => {
+    const beyondSafe = BigInt(Number.MAX_SAFE_INTEGER) + 2n; // 9007199254740993n
+    const dto = MoneyHelper.toLosslessMoneyDto(beyondSafe, 'INR', 2);
+    expect(dto).toEqual({
+      amountPaiseStr: '9007199254740993',
+      amountDecimal: '90071992547409.93',
+      currency: 'INR',
+      currencyExponent: 2,
+    });
+    expect(MoneyHelper.parseMinorUnitsInput('9007199254740993')).toBe(beyondSafe);
+    expect(() => MoneyHelper.parseMinorUnitsInput(9007199254740993)).toThrow(
+      RangeError,
+    );
+    expect(MoneyHelper.calculateRatioPctString(200000n, 0n)).toBeNull();
+    expect(MoneyHelper.calculateRatioPctString(150000n, 600000n)).toBe('25.00');
+  });
+
   it('allocates uneven deferred amounts across months with zero paisa loss', () => {
     const slices = MoneyHelper.allocateEvenlyPaise(500000n, 3);
     expect(slices).toEqual([166667n, 166667n, 166666n]);

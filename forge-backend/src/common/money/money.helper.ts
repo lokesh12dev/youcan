@@ -2,8 +2,16 @@ export type SupportedTaxMode = 'NONE' | 'EXCLUSIVE' | 'INCLUSIVE';
 
 export interface MoneyDto {
   amountPaise: number;
+  amountPaiseStr: string;
   amountDecimal: string;
   currency: string;
+}
+
+export interface LosslessMoneyDto {
+  amountPaiseStr: string;
+  amountDecimal: string;
+  currency: string;
+  currencyExponent: number;
 }
 
 export interface LineTaxCalculationInput {
@@ -72,9 +80,78 @@ export class MoneyHelper {
   static toMoneyDto(paise: bigint, currency = 'INR', decimals = 2): MoneyDto {
     return {
       amountPaise: MoneyHelper.toSafePaiseNumber(paise),
+      amountPaiseStr: paise.toString(),
       amountDecimal: MoneyHelper.paiseToDecimalString(paise, decimals),
       currency,
     };
+  }
+
+  /**
+   * Lossless Phase 2 accounting DTO representation that works seamlessly well beyond Number.MAX_SAFE_INTEGER.
+   */
+  static toLosslessMoneyDto(
+    paise: bigint,
+    currency = 'INR',
+    currencyExponent = 2,
+  ): LosslessMoneyDto {
+    return {
+      amountPaiseStr: paise.toString(),
+      amountDecimal: MoneyHelper.paiseToDecimalString(paise, currencyExponent),
+      currency,
+      currencyExponent,
+    };
+  }
+
+  /**
+   * Parses exact minor-unit integers supplied as BigInt string (lossless) or safe integer.
+   * Rejects floats or unsafe JS integers (> MAX_SAFE_INTEGER when passed as number).
+   */
+  static parseMinorUnitsInput(
+    input: string | number | bigint | undefined | null,
+  ): bigint {
+    if (input === undefined || input === null || input === '') {
+      return 0n;
+    }
+    if (typeof input === 'bigint') {
+      return input;
+    }
+    if (typeof input === 'number') {
+      if (!Number.isSafeInteger(input)) {
+        throw new RangeError(
+          `Monetary integer number ${input} is not a safe integer; pass exact amountPaiseStr instead.`,
+        );
+      }
+      return BigInt(input);
+    }
+    const trimmed = input.trim();
+    if (!/^-?\d+$/.test(trimmed)) {
+      throw new Error(
+        `Invalid minor-unit integer string: "${input}". Expected exact integer string.`,
+      );
+    }
+    return BigInt(trimmed);
+  }
+
+  /**
+   * Computes fixed-scale percentage variance ((current - prior) / |prior| * 100) cleanly to 2 decimals,
+   * returning null when baseline is zero (avoiding division by zero).
+   */
+  static calculateVariancePctString(current: bigint, prior: bigint): string | null {
+    if (prior === 0n) {
+      return null;
+    }
+    const absPrior = prior < 0n ? -prior : prior;
+    const diff = current - prior;
+    const bps = MoneyHelper.roundHalfUpDivision(diff * 10000n, absPrior);
+    return MoneyHelper.paiseToDecimalString(bps, 2);
+  }
+
+  static calculateRatioPctString(part: bigint, whole: bigint): string | null {
+    if (whole === 0n) {
+      return null;
+    }
+    const bps = MoneyHelper.roundHalfUpDivision(part * 10000n, whole);
+    return MoneyHelper.paiseToDecimalString(bps, 2);
   }
 
   /**

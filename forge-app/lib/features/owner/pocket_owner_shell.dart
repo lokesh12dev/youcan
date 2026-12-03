@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../models/user_role.dart';
 import '../../services/api_client.dart';
 import '../../theme/forge_theme.dart';
+import 'pocket_finance_tab.dart';
 import 'widgets/owner_components.dart';
 
 class PocketOwnerShell extends StatefulWidget {
@@ -26,6 +27,7 @@ class PocketOwnerShell extends StatefulWidget {
 
 class _PocketOwnerShellState extends State<PocketOwnerShell> {
   int _tabIndex = 0;
+  int _refreshTick = 0;
   bool _loading = true;
   String? _errorText;
   String? _statusNotice;
@@ -361,7 +363,10 @@ class _PocketOwnerShellState extends State<PocketOwnerShell> {
               ),
             ),
           IconButton(
-            onPressed: _loadWorkspace,
+            onPressed: () {
+              setState(() => _refreshTick++);
+              _loadWorkspace();
+            },
             icon: const Icon(Icons.refresh),
             tooltip: 'Refresh',
           ),
@@ -504,16 +509,22 @@ class _PocketOwnerShellState extends State<PocketOwnerShell> {
           ),
           const SizedBox(height: 8),
           ...slots.map(
-            (slot) => Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: OwnerKpiTile(
-                label: (slot['label'] ?? '').toString(),
-                valueText: 'Not configured',
-                subtitle: (slot['note'] ?? '').toString(),
-                badgeLabel: 'Phase ${slot['scheduledPhase'] ?? 2}',
-                tone: OwnerPillTone.neutral,
-              ),
-            ),
+            (slot) {
+              final isLive = slot['status'] == 'LIVE' && slot['value'] != null;
+              final valText = isLive
+                  ? '${slot['currency'] ?? ''} ${slot['value']}'.trim()
+                  : 'Not configured';
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: OwnerKpiTile(
+                  label: (slot['label'] ?? '').toString(),
+                  valueText: valText,
+                  subtitle: (slot['note'] ?? '').toString(),
+                  badgeLabel: isLive ? 'Live GL' : 'Phase ${slot['scheduledPhase'] ?? 2}',
+                  tone: isLive ? OwnerPillTone.live : OwnerPillTone.neutral,
+                ),
+              );
+            },
           ),
           if (actions.isNotEmpty) ...[
             const SizedBox(height: 12),
@@ -545,72 +556,14 @@ class _PocketOwnerShellState extends State<PocketOwnerShell> {
   }
 
   Widget _buildFinanceTab(Map<String, dynamic> orgMap, Map<String, dynamic> ws) {
-    final entities = List<Map<String, dynamic>>.from(
-      ws['legalEntities'] as List? ?? const [],
-    );
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
-      children: [
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    const Expanded(
-                      child: Text(
-                        'Fiscal & Currency Profile',
-                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
-                      ),
-                    ),
-                    OwnerStatusPill(
-                      label: (orgMap['baseCurrency'] ?? 'INR').toString(),
-                      tone: OwnerPillTone.live,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Legal Entities Configured: ${entities.length} • FY Month: ${orgMap['fiscalYearStartMonth'] ?? 4}',
-                  style: const TextStyle(fontSize: 13),
-                ),
-                ...entities.map(
-                  (e) => Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: Text(
-                      '• ${e['legalName']} (Tax Mode: ${e['defaultTaxMode']}, Rate: ${((e['defaultTaxRateBps'] as num? ?? 0) / 100).toStringAsFixed(2)}%)',
-                      style: const TextStyle(fontSize: 12),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 10),
-        const OwnerPlannedCard(
-          title: 'Double-Entry Accounting & Cashbooks',
-          scheduledPhase: 2,
-          description:
-              'Chart of Accounts, BIGINT paise journals, Trial Balance, P&L, Balance Sheet & Period Locks.',
-          contracts: [
-            'Zero fabricated balances shown until Phase 2 ledgers post',
-            'Bank reconciliation & Debt Center scheduled Phases 2–3',
-          ],
-        ),
-        const SizedBox(height: 10),
-        const OwnerPlannedCard(
-          title: 'POS, GST Billing & Payment Adapters',
-          scheduledPhase: 3,
-          description:
-              'Invoices, UPI QR intent (verified before marking paid), Razorpay webhook & deferred accruals.',
-          contracts: [
-            'Configurable No-Tax / Exclusive / Inclusive GST rules',
-          ],
-        ),
-      ],
+    return PocketFinanceTab(
+      api: widget.api,
+      orgId: _selectedOrgId,
+      orgMap: orgMap,
+      workspace: ws,
+      branchId: _selectedBranchId,
+      hasPermission: _hasPermission,
+      refreshTick: _refreshTick,
     );
   }
 

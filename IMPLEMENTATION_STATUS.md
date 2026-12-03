@@ -87,3 +87,41 @@
    - `flutter test --no-pub -j 1 --reporter expanded` → `00:22 +18: All tests passed!` (`full_walkthrough_test.dart` [1], `widget_test.dart` [6], `form_analyzer_test.dart` [4], `stage2_workout_engine_test.dart` [4], `stage1_offline_vault_test.dart` [3])
    - `flutter build web --release --no-pub` → `✓ Built build/web` (`21.6s`)
    - Native Android APK & iOS IPA builds remain unverified on this host (unchanged from Stage 1: offline Gradle lacks cached ABI JARs; Xcode/CocoaPods missing for iOS).
+
+---
+
+## Owner Phase 1 & Phase 2 — Verification Record (2026-12-03)
+
+> Full Phase 1 & Phase 2 verification ledgers live in [docs/owner/test-evidence-report.md](docs/owner/test-evidence-report.md) and [docs/owner/accounting-test-evidence.md](docs/owner/accounting-test-evidence.md).
+
+### Capabilities Implemented & Verified
+
+| Component | Status | Verification Evidence |
+| :--- | :--- | :--- |
+| PostgreSQL 16 Docker Infrastructure & SQLite Migration | `IMPLEMENTED AND VERIFIED` | `docker-compose.yml` (`postgres:16-alpine`, `forge_pg_data` volume, `forge_dev` + `forge_test`), SQLite backups in `.backups/`, 1:1 SQLite-to-Postgres migration parity, `pg_dump` restore verified into temp DB, and seeded catalog parity (`4,501` Exercise rows, `1,713` Gyms, `3` users, `1` Organization, `2` Branches). |
+| Owner Phase 1 Multi-Tenant Org, 9-Role RBAC & OpenWA Mock Boundary | `IMPLEMENTED AND VERIFIED` | `Organization -> LegalEntity -> Branch -> OrgMembership` models, `OwnerRbacGuard`, Member Privacy Firewall, `OwnerAuditLog`, `MockMessagingProvider` (`ENABLE_OPENWA_LIVE=false`, `ENABLE_INSTAGRAM_LIVE=false`), default pilot flags kept `false`. Verified in `owner-phase1.e2e-spec.ts` (`3/3` tests) & `owner-phase1.spec.ts` (`4/4` tests). |
+| Owner Phase 2 Accounting Schema & PostgreSQL Triggers (`0002`) | `IMPLEMENTED AND VERIFIED` | `forge-backend/prisma/migrations/0002_owner_phase2_accounting_core/migration.sql` deployed cleanly to `forge_dev` & `forge_test`: 14 accounting tables, 4 `CHECK` constraints, `trg_verify_posted_journal_commit` (`DEFERRABLE INITIALLY DEFERRED`), `trg_guard_posted_journal_entry` & `trg_guard_posted_journal_line` immutability triggers, and partial/covering report indexes (`EXPLAIN ANALYZE` verified at `100k` `POSTED` lines). |
+| Lossless `MoneyHelper` & Double-Entry Accounting Backend (`src/owner/accounting/`) | `IMPLEMENTED AND VERIFIED` | `MoneyHelper` (`LosslessMoneyDto` `amountPaiseStr` + `BigInt` safe beyond `Number.MAX_SAFE_INTEGER` in `money.helper.spec.ts` `[5/5]`), 46 canonical COA accounts, 5 GST tax codes, 20 `PostingRule`s, sequential voucher numbering, `REVIEW`/`APPROVED`/`POSTED`/`REVERSED` workflow, `FiscalPeriod` Soft Close/Lock/Owner-Audited Reopen + `YEAR_END_CLOSE`, `OpeningBalanceBatch` (`3900`), `AccountingPostingService`, `AccountingDemoSeedService` (blocked in production, `[DEMO]` bannered), 6 financial reports + CSV injection defense. Verified in `owner-phase2-accounting.e2e-spec.ts` (`4/4` suites / `15/15` total E2E tests on `forge_test`). |
+| Next.js Owner Desktop Console & BFF `HttpOnly` Auth (`forge-owner-web/`) | `IMPLEMENTED AND VERIFIED` | Remediated Phase 1 `localStorage` JWT via Next.js App Router BFF `HttpOnly; SameSite=Lax` cookie routes (`app/api/auth/*`, `app/api/proxy/[...path]`); built all 17 `/owner/accounting/*` views, `/owner/reports`, Simple & Accountant toggle, Dark & Light themes, CSV download. Chrome Playwright verified full end-to-end flow + `390×844` mobile layout with `0` console errors, `0` page errors, `0` HTTP `5xx` responses. |
+| Flutter Pocket Owner Shell & Finance Module (`forge-app/`) | `IMPLEMENTED AND VERIFIED` | 5-tab `PocketOwnerShell` (`lib/features/owner/`) with Phase 2 `PocketFinanceTab` (`Summary`, `Balances`, `Journals`, `Statements`, `ForgeBigIntMoney` lossless `BigInt` formatter, Quick Journal modal, offline write blocker). `flutter analyze` `0` issues, `flutter test -j 1` `21/21` passed, `flutter build apk --debug` built `app-debug.apk`. |
+| Android APK Build / Native iOS IPA Build | `PARTIALLY IMPLEMENTED` | Android debug APK compiled cleanly (`flutter build apk --debug`); native iOS `.ipa` build blocked on macOS host without full Xcode / CocoaPods (`CommandLineTools` only). |
+| Phases 3–7 Billing, Bank Recon, CRM, Inventory & Payroll | `INTENTIONALLY DEFERRED` | Scheduled for Phases 3–7 (`ENABLE_OPENWA_LIVE=false`, `ENABLE_INSTAGRAM_LIVE=false`). No fake financial KPIs injected. |
+
+### Latest Exact Command Outputs (2026-12-03)
+
+1. Backend (`forge-backend/`):
+   - `./node_modules/.bin/tsc --noEmit` → Exit `0`
+   - `npm run build` (`nest build`) → Exit `0`
+   - `npm test` → `Test Suites: 2 passed, 2 total`, `Tests: 9 passed, 9 total`
+   - `npm run test:e2e` (against `forge_test`) → `Test Suites: 4 passed, 4 total`, `Tests: 15 passed, 15 total` (`8.221 s`)
+   - `scripts/benchmark-accounting.ts` (`forge_test`) → `1k` lines: TB `1.35ms`, P&L `2.25ms`, GL `1.22ms`; `10k` lines: TB `6.12ms`, P&L `6.59ms`, GL `1.66ms`; `100k` lines: TB `27.55ms` (`EXPLAIN ANALYZE 36.960ms`), P&L `133.32ms`, GL `2.25ms` (`EXPLAIN ANALYZE 0.475ms`).
+2. Web (`forge-owner-web/`):
+   - `./node_modules/.bin/tsc --noEmit` → Exit `0`
+   - `npm run lint` → Exit `0`
+   - `npm run build` → `29` routes built cleanly (26 static + API/dynamic routes)
+   - Playwright Chrome e2e (`1440×920` Light/Dark + `390×844` Mobile) → `PLAYWRIGHT_PHASE2_VERIFICATION_ALL_PASSED` (`0` console errors, `0` page errors, `0` HTTP `5xx`)
+3. Flutter (`forge-app/`):
+   - `flutter analyze` → `No issues found!`
+   - `flutter test -j 1` → `00:34 +21: All tests passed!`
+   - `flutter build apk --debug` → `✓ Built build/app/outputs/flutter-apk/app-debug.apk`
+   - `forge_dev` isolation check after all tests → `users=3`, `orgs=1`, `journals=0`, `accounts=0`, `exercises=4501`, `gyms=1713` (untouched).

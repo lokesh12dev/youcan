@@ -460,7 +460,8 @@ class ForgeApiClient {
     );
     final headers = await _headers(authenticated: true);
     final data = await _send(() => _http.get(uri, headers: headers));
-    return Map<String, dynamic>.from(data as Map);
+    if (data is Map) return Map<String, dynamic>.from(data);
+    return <String, dynamic>{};
   }
 
   Future<Map<String, dynamic>> createOwnerBranch(
@@ -537,4 +538,169 @@ class ForgeApiClient {
     final map = Map<String, dynamic>.from(data as Map);
     return List<Map<String, dynamic>>.from(map['items'] as List? ?? const []);
   }
+
+  // ==================== OWNER PHASE 2 ACCOUNTING API ====================
+
+  Future<Map<String, dynamic>> _ownerGet(
+    String orgId,
+    String subPath, [
+    Map<String, String?>? query,
+  ]) async {
+    final qp = <String, String>{};
+    query?.forEach((k, v) {
+      if (v != null && v.isNotEmpty) qp[k] = v;
+    });
+    final uri = Uri.parse('$baseUrl/owner/organizations/$orgId/accounting/$subPath')
+        .replace(queryParameters: qp.isEmpty ? null : qp);
+    final headers = await _headers(authenticated: true);
+    final data = await _send(() => _http.get(uri, headers: headers));
+    if (data is Map) return Map<String, dynamic>.from(data);
+    return <String, dynamic>{};
+  }
+
+  Future<Map<String, dynamic>> _ownerPost(
+    String orgId,
+    String subPath, [
+    Map<String, dynamic>? body,
+  ]) async {
+    final headers = await _headers(authenticated: true);
+    final data = await _send(
+      () => _http.post(
+        Uri.parse('$baseUrl/owner/organizations/$orgId/accounting/$subPath'),
+        headers: headers,
+        body: body != null ? jsonEncode(body) : null,
+      ),
+    );
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> fetchAccountingOverview(
+    String orgId, {
+    String? legalEntityId,
+    String? branchId,
+  }) =>
+      _ownerGet(orgId, 'overview', {
+        'legalEntityId': legalEntityId,
+        'branchId': branchId,
+      });
+
+  Future<Map<String, dynamic>> initializeAccounting(
+    String orgId, {
+    String? legalEntityId,
+  }) =>
+      _ownerPost(orgId, 'initialize', {
+        if (legalEntityId != null && legalEntityId.isNotEmpty)
+          'legalEntityId': legalEntityId,
+      });
+
+  Future<Map<String, dynamic>> fetchAccountingAccounts(
+    String orgId, {
+    String? legalEntityId,
+    String? type,
+    String? search,
+  }) =>
+      _ownerGet(orgId, 'accounts', {
+        'legalEntityId': legalEntityId,
+        'type': type,
+        'search': search,
+      });
+
+  Future<Map<String, dynamic>> fetchAccountLedger(
+    String orgId,
+    String accountId, {
+    String? legalEntityId,
+    String? branchId,
+  }) =>
+      _ownerGet(orgId, 'accounts/$accountId/ledger', {
+        'legalEntityId': legalEntityId,
+        'branchId': branchId,
+      });
+
+  Future<Map<String, dynamic>> fetchAccountingJournals(
+    String orgId, {
+    String? legalEntityId,
+    String? branchId,
+    String? status,
+  }) =>
+      _ownerGet(orgId, 'journals', {
+        'legalEntityId': legalEntityId,
+        'branchId': branchId,
+        'status': status,
+      });
+
+  Future<Map<String, dynamic>> createAccountingJournal(
+    String orgId,
+    Map<String, dynamic> payload,
+  ) =>
+      _ownerPost(orgId, 'journals', payload);
+
+  Future<Map<String, dynamic>> approveAccountingJournal(
+    String orgId,
+    String journalId,
+  ) =>
+      _ownerPost(orgId, 'journals/$journalId/approve');
+
+  Future<Map<String, dynamic>> postAccountingJournal(
+    String orgId,
+    String journalId,
+  ) =>
+      _ownerPost(orgId, 'journals/$journalId/post');
+
+  Future<Map<String, dynamic>> fetchProfitAndLossReport(
+    String orgId, {
+    String? legalEntityId,
+    String? branchId,
+    String? from,
+    String? to,
+  }) =>
+      _ownerGet(orgId, 'reports/profit-and-loss', {
+        'legalEntityId': legalEntityId,
+        'branchId': branchId,
+        'from': from,
+        'to': to,
+      });
+
+  Future<Map<String, dynamic>> fetchBalanceSheetReport(
+    String orgId, {
+    String? legalEntityId,
+    String? asOf,
+  }) =>
+      _ownerGet(orgId, 'reports/balance-sheet', {
+        'legalEntityId': legalEntityId,
+        'asOf': asOf,
+      });
+
+  Future<Map<String, dynamic>> fetchCashFlowReport(
+    String orgId, {
+    String? legalEntityId,
+    String? from,
+    String? to,
+  }) =>
+      _ownerGet(orgId, 'reports/cash-flow', {
+        'legalEntityId': legalEntityId,
+        'from': from,
+        'to': to,
+      });
+
+  Future<Map<String, dynamic>> fetchTrialBalanceReport(
+    String orgId, {
+    String? legalEntityId,
+    String? to,
+  }) =>
+      _ownerGet(orgId, 'reports/trial-balance', {
+        'legalEntityId': legalEntityId,
+        'to': to,
+      });
+
+  Future<Map<String, dynamic>> fetchOwnerEquityReport(
+    String orgId, {
+    String? legalEntityId,
+    String? from,
+    String? to,
+  }) =>
+      _ownerGet(orgId, 'reports/owner-equity', {
+        'legalEntityId': legalEntityId,
+        'from': from,
+        'to': to,
+      });
 }

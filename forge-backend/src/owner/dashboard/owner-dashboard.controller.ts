@@ -13,6 +13,7 @@ import {
   Phase2Only,
 } from '../../auth/decorators';
 import { PrismaService } from '../../prisma/prisma.service';
+import { AccountingReportsService } from '../accounting/accounting-reports.service';
 import { OwnerAccessService } from '../rbac/owner-access.service';
 import {
   BranchScopeFrom,
@@ -41,6 +42,7 @@ export class OwnerDashboardController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly accessService: OwnerAccessService,
+    private readonly accountingReports: AccountingReportsService,
   ) {}
 
   @Get('context')
@@ -157,55 +159,89 @@ export class OwnerDashboardController {
       this.prisma.gym.count(),
     ]);
 
-    // Honest KPI slots: zero fabricated currency balances or fake members!
+    // Honest KPI slots: populate Phase 2 accounting metrics strictly when posted GL entries exist!
+    const defaultEntity = org.legalEntities[0];
+    let liveSummary: Awaited<ReturnType<AccountingReportsService['getOverviewSummary']>> | null =
+      null;
+    let liveBs: Awaited<ReturnType<AccountingReportsService['getBalanceSheet']>> | null = null;
+    if (defaultEntity && params.permissions.includes('ACCOUNTING_READ')) {
+      const postedCount = await this.prisma.journalEntry.count({
+        where: { legalEntityId: defaultEntity.id, status: 'POSTED' },
+      });
+      if (postedCount > 0) {
+        [liveSummary, liveBs] = await Promise.all([
+          this.accountingReports.getOverviewSummary(
+            org.id,
+            defaultEntity.id,
+            params.branchId,
+          ),
+          this.accountingReports.getBalanceSheet(org.id, defaultEntity.id),
+        ]);
+      }
+    }
+
+    const acctRowVal = (code: string): string | null => {
+      if (!liveBs) return null;
+      const all = [...liveBs.assets.rows, ...liveBs.liabilities.rows];
+      return all.find((r) => r.code === code)?.balance.amountDecimal ?? '0.00';
+    };
+
     const kpiSlots: OverviewMetricSlot[] = [
       {
         key: 'cash_available',
         label: 'Cash Available',
         category: 'FINANCE',
-        status: 'UNCONFIGURED',
+        status: liveBs ? 'LIVE' : 'UNCONFIGURED',
         scheduledPhase: 2,
-        value: null,
+        value: liveBs ? acctRowVal('1010') : null,
         currency: org.baseCurrency,
-        note: 'Requires Phase 2 Double-Entry Accounting & Cash Register setup.',
+        note: liveBs
+          ? 'Live posted 1010 Cash in Hand balance from PostgreSQL GL.'
+          : 'Requires Phase 2 Double-Entry Accounting & Cash Register setup.',
       },
       {
         key: 'bank_balance',
         label: 'Bank Balance',
         category: 'FINANCE',
-        status: 'UNCONFIGURED',
+        status: liveBs ? 'LIVE' : 'UNCONFIGURED',
         scheduledPhase: 2,
-        value: null,
+        value: liveBs ? acctRowVal('1020') : null,
         currency: org.baseCurrency,
-        note: 'Requires Phase 2 Bank Account & Statement Reconciliation.',
+        note: liveBs
+          ? 'Live posted 1020 Operating Bank Account balance (bank CSV recon pending Phase 3+).'
+          : 'Requires Phase 2 Bank Account & Statement Reconciliation.',
       },
       {
         key: 'monthly_revenue',
         label: 'Monthly Revenue',
         category: 'FINANCE',
-        status: 'UNCONFIGURED',
+        status: liveSummary ? 'LIVE' : 'UNCONFIGURED',
         scheduledPhase: 2,
-        value: null,
+        value: liveSummary ? liveSummary.simpleCards.periodRevenue.amountDecimal : null,
         currency: org.baseCurrency,
-        note: 'Requires Phase 2 Earned Ledger & Phase 3 Accrual Schedules.',
+        note: liveSummary
+          ? `Earned 4xxx revenue for ${liveSummary.dateRange.from} to ${liveSummary.dateRange.to}.`
+          : 'Requires Phase 2 Earned Ledger & Phase 3 Accrual Schedules.',
       },
       {
         key: 'monthly_expenses',
         label: 'Monthly Expenses',
         category: 'FINANCE',
-        status: 'UNCONFIGURED',
+        status: liveSummary ? 'LIVE' : 'UNCONFIGURED',
         scheduledPhase: 2,
-        value: null,
+        value: liveSummary ? liveSummary.simpleCards.periodExpenses.amountDecimal : null,
         currency: org.baseCurrency,
-        note: 'Requires Phase 2 Expense Journals & Vendor Bills.',
+        note: liveSummary
+          ? `Posted 6xxx expenses for ${liveSummary.dateRange.from} to ${liveSummary.dateRange.to}.`
+          : 'Requires Phase 2 Expense Journals & Vendor Bills.',
       },
       {
         key: 'net_profit',
         label: 'Net Profit',
         category: 'FINANCE',
-        status: 'UNCONFIGURED',
+        status: liveSummary ? 'LIVE' : 'UNCONFIGURED',
         scheduledPhase: 2,
-        value: null,
+        value: liveSummary ? liveSummary.simpleCards.netProfit.amountDecimal : null,
         currency: org.baseCurrency,
         note: 'Derived strictly from posted 4xxx Revenue minus 5xxx/6xxx GL.',
       },
@@ -213,21 +249,27 @@ export class OwnerDashboardController {
         key: 'outstanding_receivables',
         label: 'Outstanding Receivables',
         category: 'FINANCE',
-        status: 'UNCONFIGURED',
+        status: liveSummary ? 'LIVE' : 'UNCONFIGURED',
         scheduledPhase: 3,
-        value: null,
+        value: liveSummary
+          ? liveSummary.simpleCards.accountsReceivable.amountDecimal
+          : null,
         currency: org.baseCurrency,
-        note: 'Requires Phase 3 Member Invoices & Debt Center.',
+        note: liveSummary
+          ? 'Posted 1100 AR ledger balance (Member Debt Center aging workflow coming in Phase 3).'
+          : 'Requires Phase 3 Member Invoices & Debt Center.',
       },
       {
         key: 'outstanding_payables',
         label: 'Outstanding Payables',
         category: 'FINANCE',
-        status: 'UNCONFIGURED',
+        status: liveSummary ? 'LIVE' : 'UNCONFIGURED',
         scheduledPhase: 4,
-        value: null,
+        value: liveSummary ? liveSummary.simpleCards.accountsPayable.amountDecimal : null,
         currency: org.baseCurrency,
-        note: 'Requires Phase 4 Vendor Purchase Bills & AP Ledger.',
+        note: liveSummary
+          ? 'Posted 2010 AP ledger balance (Vendor Purchase Bills coming in Phase 4).'
+          : 'Requires Phase 4 Vendor Purchase Bills & AP Ledger.',
       },
       {
         key: 'active_members',

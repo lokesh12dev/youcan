@@ -22,11 +22,12 @@ export interface ToastMessage {
 }
 
 interface OwnerContextValue {
-  token: string | null;
+  authenticated: boolean;
   contextData: OwnerContextResponse | null;
   activeWorkspace: OwnerWorkspaceDto | null;
   activeOrgId: string;
   activeBranchId: string; // '' means All Allowed Branches
+  activeLegalEntityId: string;
   theme: 'light' | 'dark';
   initializing: boolean;
   authError: string | null;
@@ -34,9 +35,10 @@ interface OwnerContextValue {
   toasts: ToastMessage[];
   setActiveOrgId: (orgId: string) => void;
   setActiveBranchId: (branchId: string) => void;
+  setActiveLegalEntityId: (legalEntityId: string) => void;
   toggleTheme: () => void;
   login: (identifier: string, password: string) => Promise<void>;
-  logout: () => void;
+  logout: () => Promise<void>;
   refreshContext: () => Promise<void>;
   hasPermission: (perm: string) => boolean;
   pushToast: (title: string, variant?: ToastMessage['variant']) => void;
@@ -45,16 +47,18 @@ interface OwnerContextValue {
 
 const OwnerAppContext = createContext<OwnerContextValue | null>(null);
 
-const TOKEN_KEY = 'forge_owner_jwt';
+const LEGACY_TOKEN_KEY = 'forge_owner_jwt';
 const ORG_KEY = 'forge_owner_org_id';
 const BRANCH_KEY = 'forge_owner_branch_id';
+const ENTITY_KEY = 'forge_owner_entity_id';
 const THEME_KEY = 'forge_owner_theme';
 
 export function OwnerProvider({ children }: { children: React.ReactNode }) {
-  const [token, setToken] = useState<string | null>(null);
+  const [authenticated, setAuthenticated] = useState(false);
   const [contextData, setContextData] = useState<OwnerContextResponse | null>(null);
   const [activeOrgId, setActiveOrgIdState] = useState<string>('');
   const [activeBranchId, setActiveBranchIdState] = useState<string>('');
+  const [activeLegalEntityId, setActiveLegalEntityIdState] = useState<string>('');
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
   const [initializing, setInitializing] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -90,9 +94,9 @@ export function OwnerProvider({ children }: { children: React.ReactNode }) {
     applyTheme(theme === 'light' ? 'dark' : 'light');
   }, [applyTheme, theme]);
 
-  const loadWorkspaceContext = useCallback(async (jwt: string) => {
-    const data = await ownerApi.getContext(jwt);
+  const hydrateFromWorkspace = useCallback((data: OwnerContextResponse) => {
     setContextData(data);
+    setAuthenticated(true);
     setAuthError(null);
     setFeatureDisabled(false);
 
@@ -113,12 +117,42 @@ export function OwnerProvider({ children }: { children: React.ReactNode }) {
     } else {
       setActiveBranchIdState('');
     }
+
+    const savedEntity =
+      typeof localStorage !== 'undefined' ? localStorage.getItem(ENTITY_KEY) : '';
+    const entityValid = workspace?.legalEntities.some((e) => e.id === savedEntity);
+    if (entityValid && savedEntity) {
+      setActiveLegalEntityIdState(savedEntity);
+    } else {
+      const defEntity =
+        workspace?.legalEntities.find((e) => e.isDefault)?.id ??
+        workspace?.legalEntities[0]?.id ??
+        '';
+      setActiveLegalEntityIdState(defEntity);
+    }
   }, []);
+
+  const loadWorkspaceContext = useCallback(async () => {
+    const data = (await ownerApi.getContext()) as OwnerContextResponse & {
+      authenticated?: boolean;
+    };
+    if (data.authenticated === false) {
+      setAuthenticated(false);
+      setContextData(null);
+      return;
+    }
+    hydrateFromWorkspace(data);
+  }, [hydrateFromWorkspace]);
 
   useEffect(() => {
     const storedTheme =
       typeof localStorage !== 'undefined' ? localStorage.getItem(THEME_KEY) : null;
     applyTheme(storedTheme === 'dark' ? 'dark' : 'light');
+
+    // Clean up any legacy client-side JWT token stored in localStorage from Phase 1
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(LEGACY_TOKEN_KEY);
+    }
 
     const consoleFlag = process.env.NEXT_PUBLIC_ENABLE_OWNER_CONSOLE;
     if (consoleFlag === 'false') {
@@ -127,22 +161,13 @@ export function OwnerProvider({ children }: { children: React.ReactNode }) {
       return;
     }
 
-    const storedToken =
-      typeof localStorage !== 'undefined' ? localStorage.getItem(TOKEN_KEY) : null;
-    if (!storedToken) {
-      setInitializing(false);
-      return;
-    }
-
-    setToken(storedToken);
-    loadWorkspaceContext(storedToken)
+    loadWorkspaceContext()
       .catch((err: unknown) => {
+        setAuthenticated(false);
+        setContextData(null);
         if (err instanceof ApiClientError) {
           if (err.statusCode === 401) {
-            localStorage.removeItem(TOKEN_KEY);
-            setToken(null);
-            setContextData(null);
-            setAuthError('Session expired. Please sign in again.');
+            setAuthError(null);
           } else if (err.statusCode === 403) {
             setFeatureDisabled(true);
             setAuthError(err.message);
@@ -150,7 +175,7 @@ export function OwnerProvider({ children }: { children: React.ReactNode }) {
             setAuthError(err.message);
           }
         } else {
-          setAuthError('Unable to reach FORGE backend.');
+          setAuthError('Unable to reach FORGE Owner BFF service.');
         }
       })
       .finally(() => setInitializing(false));
@@ -168,8 +193,14 @@ export function OwnerProvider({ children }: { children: React.ReactNode }) {
           ? nextWs.branches[0].id
           : '';
       setActiveBranchIdState(nextBranch);
+      const nextEntity =
+        nextWs?.legalEntities.find((e) => e.isDefault)?.id ??
+        nextWs?.legalEntities[0]?.id ??
+        '';
+      setActiveLegalEntityIdState(nextEntity);
       if (typeof localStorage !== 'undefined') {
         localStorage.setItem(BRANCH_KEY, nextBranch);
+        localStorage.setItem(ENTITY_KEY, nextEntity);
       }
     },
     [contextData],
@@ -182,16 +213,20 @@ export function OwnerProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const setActiveLegalEntityId = useCallback((legalEntityId: string) => {
+    setActiveLegalEntityIdState(legalEntityId);
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(ENTITY_KEY, legalEntityId);
+    }
+  }, []);
+
   const login = useCallback(
     async (identifier: string, password: string) => {
-      const auth = await ownerApi.login(identifier, password);
-      if (typeof localStorage !== 'undefined') {
-        localStorage.setItem(TOKEN_KEY, auth.accessToken);
-      }
-      setToken(auth.accessToken);
+      await ownerApi.login(identifier, password);
       try {
-        await loadWorkspaceContext(auth.accessToken);
+        await loadWorkspaceContext();
       } catch (err) {
+        setAuthenticated(false);
         if (err instanceof ApiClientError && err.statusCode === 403) {
           setFeatureDisabled(true);
         }
@@ -201,24 +236,31 @@ export function OwnerProvider({ children }: { children: React.ReactNode }) {
     [loadWorkspaceContext],
   );
 
-  const logout = useCallback(() => {
+  const logout = useCallback(async () => {
+    try {
+      await ownerApi.logout();
+    } catch {
+      // Clear local state regardless of network failure
+    }
     if (typeof localStorage !== 'undefined') {
-      localStorage.removeItem(TOKEN_KEY);
+      localStorage.removeItem(LEGACY_TOKEN_KEY);
       localStorage.removeItem(ORG_KEY);
       localStorage.removeItem(BRANCH_KEY);
+      localStorage.removeItem(ENTITY_KEY);
     }
-    setToken(null);
+    setAuthenticated(false);
     setContextData(null);
     setActiveOrgIdState('');
     setActiveBranchIdState('');
+    setActiveLegalEntityIdState('');
     setAuthError(null);
     setFeatureDisabled(false);
   }, []);
 
   const refreshContext = useCallback(async () => {
-    if (!token) return;
-    await loadWorkspaceContext(token);
-  }, [loadWorkspaceContext, token]);
+    if (!authenticated) return;
+    await loadWorkspaceContext();
+  }, [authenticated, loadWorkspaceContext]);
 
   const activeWorkspace = useMemo(() => {
     if (!contextData) return null;
@@ -240,11 +282,15 @@ export function OwnerProvider({ children }: { children: React.ReactNode }) {
   return (
     <OwnerAppContext.Provider
       value={{
-        token,
+        authenticated,
         contextData,
         activeWorkspace,
         activeOrgId: activeWorkspace?.organization.id ?? '',
         activeBranchId,
+        activeLegalEntityId:
+          activeLegalEntityId ||
+          activeWorkspace?.legalEntities[0]?.id ||
+          '',
         theme,
         initializing,
         authError,
@@ -252,6 +298,7 @@ export function OwnerProvider({ children }: { children: React.ReactNode }) {
         toasts,
         setActiveOrgId,
         setActiveBranchId,
+        setActiveLegalEntityId,
         toggleTheme,
         login,
         logout,

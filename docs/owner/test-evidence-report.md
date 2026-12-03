@@ -68,3 +68,13 @@ Screenshots stored at `/Users/m.lokesh/.gemini/antigravity/brain/5a4cf187-f6ab-4
 ## 5. Unverified Items (Honest Status)
 - **`UNVERIFIED` Native Mobile Binaries:** Native Android `.apk` (`flutter build apk`) and iOS `.ipa` emulator/physical device launches were not executed in this turn (`flutter build web` + `390×844` headless Chromium & `flutter test` verified responsiveness cleanly).
 - **`UNVERIFIED` Live OpenWA / Instagram / Payment Gateways:** Deliberately disabled behind Phase 1 feature flags (`ENABLE_OPENWA_LIVE=false`, `ENABLE_INSTAGRAM_LIVE=false`); covered via verified provider abstractions & `MockMessagingProvider` contracts until Phases 3 & 6.
+
+---
+
+## 6. Owner Phase 2 — Double-Entry Accounting Core Addendum (2026-12-03)
+
+Phase 2 accounting verification is documented in full in [accounting-test-evidence.md](file:///Users/m.lokesh/Desktop/youcan/docs/owner/accounting-test-evidence.md). Summary of post-final-edit passing checks:
+- **`forge-backend`:** `tsc --noEmit` PASS, `npm run build` PASS, `npm test` (**2 suites / 9 tests passed**), `npm run test:e2e` on Postgres `forge_test` (**4 suites / 15 tests passed**, `8.221s`).
+- **`1k / 10k / 100k` Benchmark (`forge_test`):** Verified indexed report queries at `100,000` `POSTED` lines (`Trial Balance 27.55 ms`, `Profit & Loss 133.32 ms`, `General Ledger page 2.25 ms`, `EXPLAIN ANALYZE` Index Only Scan `36.960 ms` & Incremental Sort Limit `0.475 ms`).
+- **`forge-owner-web`:** BFF `HttpOnly` cookie remediation completed (zero `localStorage` JWT), `tsc --noEmit` + `eslint` + `next build` (**29** routes) PASS, Chrome Playwright full 17-view walkthrough + Light/Dark/`390×844` passed with `0` console errors, `0` page errors, `0` HTTP `5xx` responses (`16` `phase2_*.png` screenshots captured).
+- **`forge-app`:** `flutter analyze` `0` issues, `flutter test -j 1` (**21/21 tests passed** incl. `owner_phase2_accounting_test.dart`), `flutter build apk --debug` PASS (`build/app/outputs/flutter-apk/app-debug.apk`). Native iOS `.ipa` build blocked on macOS host without Xcode / CocoaPods.

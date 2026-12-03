@@ -1,107 +1,121 @@
-# FORGE FITNESS Owner OS — Double-Entry Accounting Foundation (Deliverable E — Corrected)
+# FORGE FITNESS Owner OS — Reconciled Accounting Rules & Standard Gym COA
 
-> **Prime Directive:** Zero invented numbers, zero `float` currency arithmetic, zero direct editing of posted ledgers, and verifiable mathematical conservation ($\text{Debits} = \text{Credits}$, $\text{Assets} = \text{Liabilities} + \text{Equity} + \text{Net Income}$) in every transaction.
-
----
-
-## 1. Core Accounting Standards & Precision Rules
-
-1. **Basis of Accounting:** **Accrual Accounting** (default) paired with a real-time **Cash Flow View**. Creating an invoice records `Accounts Receivable` (`1100`) and Revenue/Unearned Liability — **an invoice never implies cash has been received** until an authorized `Payment` is recorded or settled.
-2. **Currency Precision & JSON BigInt Strategy (Correction 2.2):**
-   - **Database Storage:** All monetary amounts use PostgreSQL **`BIGINT`** minor units (`amountPaise`, `1 INR = 100 paise` for INR entities; extensible via `LegalEntity.currencyExponent`). Quantities (`DECIMAL(12,3)`), unit inventory costs (`DECIMAL(18,4)`), tax rates (basis points `Int` or `DECIMAL(7,4)`), and exchange rates (`DECIMAL(18,8)`) use **PostgreSQL `NUMERIC`/`DECIMAL`** (`Prisma.Decimal`) — never JS binary floats.
-   - **JSON Serialization Contract:** Prisma returns `BigInt` values which JS `JSON.stringify` rejects natively. All NestJS Owner API DTOs serialize monetary amounts via a single **`MoneySerializer` / `MoneyHelper`**:
-     - `amountPaise: number` (checked safely: throws `500` if `|value| > Number.MAX_SAFE_INTEGER`, covering up to ₹90 Trillion safely) **OR** exact decimal string **`amountDecimal: string`** (e.g. `"6000.00"` for summary totals/UI display).
-     - All Flutter (`int paise`) and Next.js (`number` minor units up to safe bounds + formatted strings) clients render cleanly without `double` arithmetic.
-   - **Rounding Rules:** Line-level tax and discounts round **Half-Up to nearest integer paisa**; multi-month deferral schedules allocate exact integer paise remainders cleanly across final installment periods (`sum(schedule) === baseAmountPaise`). Any unavoidable 1-paisa clearing variance posts explicitly to `6990 Rounding Adjustments`.
-3. **Configurable Tax Treatment (Correction 2.1):**
-   - **Never hardcode 18% GST universally.** Every `MembershipPlan`, `ProductItem`, `ServiceItem`, and `Branch`/`LegalEntity` supports configurable tax behavior:
-     - `TAX_NONE` (0% / Non-GST / unregistered composition / exempt supply)
-     - `TAX_EXCLUSIVE` (Base price + configured Tax Rate e.g. 5%, 12%, 18%)
-     - `TAX_INCLUSIVE` (Total customer price divided cleanly into `base = round_half_up(total / (1 + rate))`, `tax = total - base`)
-   - Supports Intra-State (`CGST + SGST`) and Inter-State (`IGST`) splits based on `Branch.stateCode` vs customer billing `stateCode`.
-4. **Immutable Journal Guarantee & Fiscal Locks:**
-   - Operational documents follow `DRAFT -> POSTED -> (VOIDED | REVERSED)`. Only `POSTED` documents emit `JournalEntry` + balanced `JournalLine[]` in the same DB transaction.
-   - Posted rows are immutable; corrections require `CreditNote`, `DebitNote`, or `ReversalJournal (isReversal = true, reversesEntryId)`.
-   - Posting into `LOCKED` `FiscalPeriod` fails `403`.
+> **Canonical Reconciliation:** Unifies all Phase 0–2 COA account codes across documentation, database seeders, and financial reports with zero code collisions.  
+> **Prime Directive:** $\sum \text{Debits} = \sum \text{Credits}$, $\text{Assets} = \text{Liabilities} + \text{Equity} + \text{Unclosed Current Earnings}$ (when `YEAR_END_CLOSE` closes prior FY P&L into `3100 Retained Earnings`).
 
 ---
 
-## 2. Standard Gym Chart of Accounts (COA)
+## 1. Accounting Basis & Core Financial Conventions
 
-Initialized per `LegalEntity` (System accounts cannot be deleted; entities may add sub-accounts):
-
-- **1000 Assets (Debit Normal):** `1010 Cash in Hand`, `1020 Operating Bank Account`, `1030 Payment Gateway Clearing`, `1100 Accounts Receivable`, `1120 Unapplied Member Advances` *(Wait: liability `2125` for customer credit balances!)*, `1150 Staff Advances`, `1200 Merchandise Inventory`, `1250 Prepaid Expenses`, `1310 Input CGST`, `1320 Input SGST`, `1330 Input IGST`, `1510 Gym Equipment (Cost)`, `1519 Accum. Depreciation — Equipment (CR)`, `1520 Leasehold Interiors`, `1529 Accum. Depreciation — Interiors (CR)`.
-- **2000 Liabilities (Credit Normal):** `2010 Accounts Payable`, `2110 Unearned Membership Revenue (Deferred)`, `2120 Security & Locker Deposits`, `2125 Member Advance / Wallet Credits`, `2210 Output CGST`, `2220 Output SGST`, `2230 Output IGST`, `2250 TDS Payable`, `2310 Salaries & Commissions Payable`, `2320 PF / ESIC Payable`, `2510 Equipment Term Loans`.
-- **3000 Equity (Credit Normal):** `3010 Owner Capital`, `3020 Owner Drawings (DR)`, `3100 Retained Earnings`, `3900 Opening Balance Offset`.
-- **4000 Income (Credit Normal):** `4010 Earned Membership Revenue`, `4020 Earned PT Revenue`, `4030 Admission Fees`, `4110 Supplement & Retail Sales`, `4120 Café & Day Pass`, `4200 Misc & Freeze Fee Income`.
-- **5000 COGS & Direct Cost (Debit Normal):** `5010 Retail COGS (Moving Average)`, `5110 Direct Trainer PT Commissions`, `5120 Payment Gateway MDR`.
-- **6000 Operating Expenses (Debit Normal):** `6010 Rent`, `6020 Utilities/Electricity`, `6110 Fixed Staff Salaries`, `6210 Equipment AMC/Repairs`, `6310 Marketing`, `6410 Housekeeping/Software`, `6510 Loan Interest & Bank Fees`, `6610 Depreciation`, `6710 Bad Debt Write-Off`, `6990 Shrinkage & Rounding Variance`.
-
----
-
-## 3. Nine Comprehensive Accounting & GST Worked Examples (Correction 2.1)
-
-### Case 1 — No-Tax Invoice (e.g., Non-GST Registered Gym, ₹6,000 1-Month Plan)
-- Invoice (`POSTED`): `DR 1100 AR 600,000 paise` (`₹6,000.00`) / `CR 4010 Earned Revenue 600,000 paise`. No tax lines posted.
-
-### Case 2 — Tax-Exclusive Invoice (₹6,000 Base + 18% Intra-State GST = ₹7,080)
-- Base = `600,000 paise` (`₹6,000`), CGST 9% = `54,000` (`₹540`), SGST 9% = `54,000` (`₹540`), Total = `708,000` (`₹7,080`).
-- **3-Month Plan Invoice (`POSTED`, Unpaid):**
-  - `DR 1100 Accounts Receivable` `708,000`
-  - `CR 2110 Unearned Membership Revenue` `600,000`
-  - `CR 2210 Output CGST` `54,000`
-  - `CR 2220 Output SGST` `54,000`
-
-### Case 3 — Tax-Inclusive Invoice (₹6,000 Total Inclusive of 18% GST)
-- Total = `600,000 paise` (`₹6,000.00`).
-- Exact extraction: `Base = round(600000 / 1.18) = 508,475 paise` (`₹5,084.75`); Total Tax = `600,000 - 508,475 = 91,525 paise` (`₹915.25`); CGST = `floor(91525/2) = 45,763`, SGST = `45,762` *(or exact tax rule configured per tax rate rounding)* -> Total `45,763 + 45,762 = 91,525`, `508,475 + 91,525 = 600,000` exact!
-- For 1-month earned plan (`POSTED`): `DR 1100 AR 600,000` / `CR 4010 Earned Rev 508,475` + `CR 2210 CGST 45,763` + `CR 2220 SGST 45,762`.
-
-### Case 4 — Unpaid Invoice (Cash NOT Received)
-- Invoice issued on credit (`Due in 7 days`).
-- **Ledger effect:** `DR 1100 AR`, `CR Revenue/Unearned + Tax`.
-- **Cash/Bank (`1010`/`1020`) effect:** **`₹0.00`**. Simple Mode *"Cash Collected Today"* remains **`₹0.00`**, while Debt Center *"Outstanding Receivables"* increases by invoice total!
-
-### Case 5 — Partial Payment (`₹2,000` Paid on `₹7,080` Invoice)
-- Customer pays `₹2,000` via UPI (`Payment PAY-001` verified):
-  - `DR 1020 Bank` (or `1030 Clearing`) `200,000`
-  - `CR 1100 Accounts Receivable` `200,000`
-- Invoice transitions `OPEN -> PARTIAL`; remaining AR balance = `508,000 paise` (`₹5,080.00`). Note: Accrued `RevenueSchedule` still recognizes earned revenue independently of cash collection unless marked bad debt!
-
-### Case 6 — Advance Membership Payment (Before Invoice Generated)
-- Prospect pays `₹3,000` booking advance before selecting start date/branch:
-  - `DR 1020 Bank` `300,000` / `CR 2125 Member Advance / Wallet Credits` `300,000`.
-- When formal Invoice (`₹7,080`) posts later, allocation applies advance:
-  - `DR 2125 Member Advance` `300,000` / `CR 1100 AR` `300,000` -> Net AR remaining `₹4,080`.
-
-### Case 7 — Deferred Revenue Recognition (`₹6,000` Excl-Tax 3-Month Plan)
-- Cash `₹7,080` received -> `2110 Unearned = 600,000 paise` (`0` earned on Day 1!).
-- Monthly scheduler executes 3 `RevenueSchedule` rows (`Dec`, `Jan`, `Feb`):
-  - Month 1: `DR 2110 Unearned 200,000` / `CR 4010 Membership Revenue 200,000` (`₹2,000.00`).
-  - Month 2: `DR 2110 Unearned 200,000` / `CR 4010 Membership Revenue 200,000`.
-  - Month 3: `DR 2110 Unearned 200,000` / `CR 4010 Membership Revenue 200,000`.
-- If unconsumed base is non-divisible (e.g., `508,475 / 3`), schedule stores `[169492, 169492, 169491]` so total `=== 508,475` exact!
-
-### Case 8 — Credit Note (Without Cash Payout)
-- Wrong billing or concession of `₹1,000 + 18% GST = ₹1,180` on unpaid invoice:
-  - `CreditNote CN-001 (POSTED)`:
-    - `DR 4010 Earned Revenue` (or `2110 Unearned` if deferred) `100,000`
-    - `DR 2210 CGST` `9,000`
-    - `DR 2220 SGST` `9,000`
-    - `CR 1100 Accounts Receivable` `118,000`
-- Original posted invoice remains untouched in immutable audit trail; net customer balance falls by `₹1,180`.
-
-### Case 9 — Cash/Bank Refund (Early Cancellation after Month 2 of 3-Month `₹6,000 + ₹1,080` Plan)
-- 2 months recognized (`₹4,000` in `4010`), 1 month still sitting in `2110 Unearned` (`₹2,000`) + GST reversal (`₹360`):
-  - Step A (`CreditNote` approved by `OWNER`): `DR 2110 Unearned 200,000` + `DR 2210 CGST 18,000` + `DR 2220 SGST 18,000` / `CR 1100 AR 236,000`.
-  - Step B (`Refund Payout` via Bank/UPI): `DR 1100 AR 236,000` / `CR 1020 Bank 236,000`.
+1. **Primary Basis:** **Accrual Accounting** (revenue recognized when earned, expenses when incurred) paired with an explicit **Cash Flow Statement** tracking `Cash` + `Bank` movements (`1010`, `1020`, `1040`, and explicitly classified `isCashAccount`/`isBankAccount` accounts; excluding internal cash-to-bank transfers).
+2. **Normal Balance Sign Rules:**
+   - **Debit-Normal (`DEBIT`):** `ASSET` (except contra-asset `1519`), `COGS`, `EXPENSE`, and contra-equity `3030 Owner Drawings`. Balance = `SUM(debit - credit)`.
+   - **Credit-Normal (`CREDIT`):** `LIABILITY`, `EQUITY` (except `3030`), `INCOME`, and contra-asset `1519 Accumulated Depreciation`. Balance = `SUM(credit - debit)`.
+3. **Configurable Tax Treatment (Never Hardcoded 18%):**
+   - `NONE` (`0%`), `EXCLUSIVE` (`tax = round_half_up(base * rateBps / 10000)`), `INCLUSIVE` (`base = round_half_up(total * 10000 / (10000 + rateBps))`, `tax = total - base`).
+   - Intra-state split: `cgst = round_half_up(tax / 2)`, `sgst = tax - cgst` -> `cgst + sgst === tax` always!
+4. **Immutable Posted Entries & Reversals:**
+   - Lifecycle: `DRAFT` -> `REVIEW` *(optional)* -> `APPROVED` *(optional/configured)* -> `POSTED`.
+   - Posted entries are **never edited or deleted**. Errors require a balanced **Reversal Journal** (`JournalReversal`) or an explicit adjusting journal.
 
 ---
 
-## 4. Profit Formulas & Debt / Bank Reconciliation Rules
+## 2. Standard Gym Chart of Accounts (Canonical Codes — Zero Collisions)
 
-- **Gross Profit:** $\sum \text{Income (4xxx)} - \sum \text{COGS \& Direct Cost (5xxx)}$
-- **Operating EBITDA:** $\text{Gross Profit} - \sum \text{OpEx (60xx–64xx, excl. 6510 Interest \& 6610 Depr.)}$
-- **Net Profit (Accrual):** $\sum \text{Income (4xxx)} - \sum \text{COGS (5xxx)} - \sum \text{All Expenses (6xxx)}$
-- **Cash Flow (Operating):** Direct net movement of `1010/1020` operating inflows minus operating outflows (explicitly excluding loan principal, CapEx, and owner drawings).
-- **Zero Premature Payment Assumption:** Generating an `Invoice` or dynamic `upi://pay` QR marks status `AWAITING_PAYMENT`. Transitioning to `PAID` requires either a verified server-side payment gateway webhook signature OR explicit authorized staff confirmation (`Bank Ref / UTR / Cash Shift` recorded in `AuditLog`).
+### Assets (`1000–1999`, Debit Normal except `1519`)
+| Code | Account Name | Normal | System | Cash/Bank | Cash Flow Group | Notes |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `1010` | Cash in Hand | `DEBIT` | Yes | Cash | `NONE` (Cash Pool) | Physical front-desk cash |
+| `1020` | Operating Bank Account | `DEBIT` | Yes | Bank | `NONE` (Cash Pool) | Primary business checking/UPI settlement |
+| `1030` | Payment Gateway Clearing Account | `DEBIT` | Yes | Clearing | `OPERATING` | Unsettled Razorpay/PG clearing balance |
+| `1040` | Petty Cash | `DEBIT` | Yes | Cash | `NONE` (Cash Pool) | Branch petty cash float |
+| `1100` | Accounts Receivable | `DEBIT` | Yes | No | `OPERATING` | Member & corporate dues receivable |
+| `1150` | Staff Advances | `DEBIT` | Yes | No | `OPERATING` | Recoverable staff salary advances |
+| `1200` | Inventory | `DEBIT` | Yes | No | `OPERATING` | Supplements, retail & consumables stock |
+| `1310` | Prepaid Expenses | `DEBIT` | Yes | No | `OPERATING` | Prepaid rent, annual software, insurance |
+| `1320` | Input CGST | `DEBIT` | Yes | No | `OPERATING` | Input tax credit — Central GST |
+| `1330` | Input SGST | `DEBIT` | Yes | No | `OPERATING` | Input tax credit — State GST |
+| `1340` | Input IGST | `DEBIT` | Yes | No | `OPERATING` | Input tax credit — Integrated GST |
+| `1400` | Security Deposits Paid | `DEBIT` | Yes | No | `INVESTING` | Landlord/utility refundable deposits |
+| `1510` | Gym Equipment | `DEBIT` | Yes | No | `INVESTING` | Treadmills, racks, machines at cost |
+| `1519` | Accumulated Depreciation — Equipment | `CREDIT` | Yes | No | `OPERATING` (Non-cash addback) | Contra-asset (`isContra = true`) |
+| `1520` | Furniture & Fixtures | `DEBIT` | Yes | No | `INVESTING` | Lockers, front desk, interiors at cost |
+| `1530` | Computers & Electronics | `DEBIT` | Yes | No | `INVESTING` | POS tablets, turnstiles, HVAC controls |
+| `1540` | Leasehold Improvements | `DEBIT` | Yes | No | `INVESTING` | Flooring, mirrors, acoustic fitouts |
+
+### Liabilities (`2000–2999`, Credit Normal)
+| Code | Account Name | Normal | System | Cash Flow Group | Notes |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `2010` | Accounts Payable | `CREDIT` | Yes | `OPERATING` | Vendor/supplier payables |
+| `2110` | Unearned Membership Revenue | `CREDIT` | Yes | `OPERATING` | Deferred multi-month membership balance |
+| `2120` | Customer Advances | `CREDIT` | Yes | `OPERATING` | Booking deposits / unallocated wallet credit |
+| `2130` | Customer Security Deposits | `CREDIT` | Yes | `OPERATING` | Refundable locker/keyfob deposits |
+| `2210` | Output CGST | `CREDIT` | Yes | `OPERATING` | Output CGST tax liability |
+| `2220` | Output SGST | `CREDIT` | Yes | `OPERATING` | Output SGST tax liability |
+| `2230` | Output IGST | `CREDIT` | Yes | `OPERATING` | Output IGST tax liability |
+| `2240` | TDS Payable | `CREDIT` | Yes | `OPERATING` | Statutory withholding tax payable |
+| `2310` | Salaries Payable | `CREDIT` | Yes | `OPERATING` | Accrued net payroll liability |
+| `2320` | Trainer Commissions Payable | `CREDIT` | Yes | `OPERATING` | Accrued PT commission liability |
+| `2410` | Accrued Expenses | `CREDIT` | Yes | `OPERATING` | Unbilled utilities/contractor accruals |
+| `2510` | Equipment Loan Payable | `CREDIT` | Yes | `FINANCING` | Long-term financing / equipment EMI principal |
+
+### Equity (`3000–3999`, Credit Normal except `3030`)
+| Code | Account Name | Normal | System | Cash Flow Group | Notes |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `3010` | Owner Capital | `CREDIT` | Yes | `FINANCING` | Paid-in initial business capital |
+| `3020` | Owner Contributions | `CREDIT` | Yes | `FINANCING` | Additional owner capital injections |
+| `3030` | Owner Drawings | `DEBIT` | Yes | `FINANCING` | Contra-equity owner withdrawals (`isContra = true`) |
+| `3100` | Retained Earnings | `CREDIT` | Yes | `NONE` | Accumulated prior closed-FY earnings |
+| `3900` | Opening Balance Offset | `CREDIT` | Yes | `NONE` | Clearing bridge during initial go-live migration (`should net to 0`) |
+
+### Income (`4000–4999`, Credit Normal)
+| Code | Account Name | Normal | System | Notes |
+| :--- | :--- | :--- | :--- | :--- |
+| `4010` | Membership Revenue | `CREDIT` | Yes | Earned monthly/plan gym memberships |
+| `4020` | Personal Training Revenue | `CREDIT` | Yes | Earned PT packages |
+| `4030` | Group Class Revenue | `CREDIT` | Yes | Spin/Yoga/CrossFit studio revenue |
+| `4040` | Day Pass Revenue | `CREDIT` | Yes | Walk-in trial & day passes |
+| `4050` | Registration & Admission Fees | `CREDIT` | Yes | One-time onboarding/joining fees |
+| `4060` | Online Coaching Revenue | `CREDIT` | Yes | Remote coaching plans |
+| `4110` | Merchandise & Supplement Sales | `CREDIT` | Yes | Whey, apparel, gear sales |
+| `4120` | Café & Beverage Sales | `CREDIT` | Yes | Shakes, coffee, electrolyte bar |
+| `4200` | Miscellaneous Income | `CREDIT` | Yes | Freeze fees, locker rental, late fees |
+
+### Cost of Goods Sold & Direct Costs (`5000–5999`, Debit Normal)
+| Code | Account Name | Normal | System | Notes |
+| :--- | :--- | :--- | :--- | :--- |
+| `5010` | Merchandise & Supplement COGS | `DEBIT` | Yes | Moving-average inventory cost of sales |
+| `5110` | Direct Coach Session Costs | `DEBIT` | Yes | Per-session contractor delivery costs |
+| `5120` | Direct Trainer Commissions | `DEBIT` | Yes | PT revenue-share direct payouts |
+| `5130` | Payment Gateway MDR / Fees | `DEBIT` | Yes | Direct payment processing charges |
+
+### Operating Expenses (`6000–6999`, Debit Normal)
+| Code | Account Name | Normal | System | Notes |
+| :--- | :--- | :--- | :--- | :--- |
+| `6010` | Rent & Lease Expense | `DEBIT` | Yes | Facility lease expense |
+| `6020` | Electricity & Utilities | `DEBIT` | Yes | Power, diesel generator, water |
+| `6030` | Fixed Staff Salaries | `DEBIT` | Yes | Front desk, housekeeping, non-PT payroll |
+| `6040` | Equipment Repairs & AMC | `DEBIT` | Yes | Preventive & reactive machine servicing |
+| `6050` | Marketing & Advertising | `DEBIT` | Yes | Meta/Google ads, print, referrals |
+| `6060` | Housekeeping & Cleaning | `DEBIT` | Yes | Sanitizers, laundry, cleaning consumables |
+| `6070` | Software & Subscriptions | `DEBIT` | Yes | SaaS, access control, music licensing |
+| `6080` | Bank Charges | `DEBIT` | Yes | Account maintenance, NEFT/RTGS fees |
+| `6090` | Loan Interest Expense | `DEBIT` | Yes | Interest portion of `2510` loan EMIs |
+| `6100` | Depreciation Expense | `DEBIT` | Yes | Periodic SLM/WDV asset depreciation (`Non-cash`) |
+| `6110` | Bad Debt Expense | `DEBIT` | Yes | Uncollectible member AR write-offs |
+| `6990` | Miscellaneous & Rounding Expenses | `DEBIT` | Yes | Small sundry expenses & 1-paisa rounding clearings |
+
+---
+
+## 3. Financial Formula Canonical Reference
+
+- **Gross Revenue (Net of Returns/Taxes Collected):** $\sum \text{Income (4xxx)}$
+- **Cost of Goods Sold (COGS):** $\sum \text{COGS (5xxx)}$
+- **Gross Profit:** $\text{Gross Revenue} - \text{COGS}$
+- **Operating Expenses (Excl. Interest & Depreciation):** $\sum \text{OpEx (6010–6080, 6110, 6990)}$
+- **Operating EBITDA:** $\text{Gross Profit} - \text{Operating Expenses (Excl. Interest & Depreciation)}$
+- **EBIT:** $\text{Operating EBITDA} - \text{6100 Depreciation Expense}$
+- **Net Profit (Accrual):** $\text{Gross Profit} - \sum \text{All 6xxx Expenses (incl. 6090 Interest & 6100 Depr.)}$
+- **Gross Margin %:** `null` (displayed as `Not Applicable` / `—`) when `Revenue == 0`, otherwise `(GrossProfit / Revenue) * 100` with explicit fixed precision.
+- **Trial Balance:** $\sum \text{Debit Balances} = \sum \text{Credit Balances}$ across all accounts (`Difference = ₹0.00`).
+- **Balance Sheet Verification:** $\text{Assets} - (\text{Liabilities} + \text{Equity 3xxx} + \text{Current Unclosed Earnings}) = \text{₹0.00}$.

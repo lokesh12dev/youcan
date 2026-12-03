@@ -81,14 +81,6 @@ describe('FORGE Owner OS Phase 1 Security, Multi-Branch RBAC & Privacy (e2e)', (
     baseUrl = `${url}/api/v1`;
     prisma = app.get(PrismaService);
 
-    await prisma.ownerAuditLog.deleteMany();
-    await prisma.messagingChannelConfig.deleteMany();
-    await prisma.orgMembershipBranchScope.deleteMany();
-    await prisma.orgMembership.deleteMany();
-    await prisma.branch.deleteMany();
-    await prisma.legalEntity.deleteMany();
-    await prisma.organization.deleteMany();
-
     const testEmails = [
       'owner.a@forge.test',
       'owner.b@forge.test',
@@ -97,6 +89,27 @@ describe('FORGE Owner OS Phase 1 Security, Multi-Branch RBAC & Privacy (e2e)', (
       'manager.a@forge.test',
       'acct.a@forge.test',
     ];
+    await prisma.ownerAuditLog.deleteMany({
+      where: { organization: { owner: { email: { in: testEmails } } } },
+    });
+    await prisma.messagingChannelConfig.deleteMany({
+      where: { organization: { owner: { email: { in: testEmails } } } },
+    });
+    await prisma.orgMembershipBranchScope.deleteMany({
+      where: { membership: { organization: { owner: { email: { in: testEmails } } } } },
+    });
+    await prisma.orgMembership.deleteMany({
+      where: { organization: { owner: { email: { in: testEmails } } } },
+    });
+    await prisma.branch.deleteMany({
+      where: { organization: { owner: { email: { in: testEmails } } } },
+    });
+    await prisma.legalEntity.deleteMany({
+      where: { organization: { owner: { email: { in: testEmails } } } },
+    });
+    await prisma.organization.deleteMany({
+      where: { owner: { email: { in: testEmails } } },
+    });
     await prisma.foodLog.deleteMany({
       where: { user: { email: { in: testEmails } } },
     });

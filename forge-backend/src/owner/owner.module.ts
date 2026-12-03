@@ -1,4 +1,12 @@
 import { Module } from '@nestjs/common';
+import { AccountingDemoSeedService } from './accounting/accounting-demo-seed.service';
+import { AccountingPostingService } from './accounting/accounting-posting.service';
+import { AccountingReportsService } from './accounting/accounting-reports.service';
+import { AccountingSetupService } from './accounting/accounting-setup.service';
+import { AccountingController } from './accounting/accounting.controller';
+import { FiscalPeriodService } from './accounting/fiscal-period.service';
+import { JournalEngineService } from './accounting/journal-engine.service';
+import { OpeningBalanceService } from './accounting/opening-balance.service';
 import { OwnerAuditController } from './audit/owner-audit.controller';
 import { OwnerAuditService } from './audit/owner-audit.service';
 import { OwnerDashboardController } from './dashboard/owner-dashboard.controller';
@@ -17,6 +25,7 @@ import { OwnerRbacGuard } from './rbac/owner-rbac.guard';
     OwnerOrgsController,
     OwnerAuditController,
     OwnerMessagingController,
+    AccountingController,
     OwnerController, // legacy /owner/legacy/* preserved for backward reference
   ],
   providers: [
@@ -26,7 +35,14 @@ import { OwnerRbacGuard } from './rbac/owner-rbac.guard';
     OwnerOrgsService,
     MockMessagingProvider,
     OpenWaProviderAdapter,
+    AccountingSetupService,
+    FiscalPeriodService,
+    JournalEngineService,
+    AccountingPostingService,
+    OpeningBalanceService,
+    AccountingReportsService,
+    AccountingDemoSeedService,
   ],
-  exports: [OwnerAuditService, OwnerAccessService],
+  exports: [OwnerAuditService, OwnerAccessService, AccountingPostingService],
 })
 export class OwnerModule {}

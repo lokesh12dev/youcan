@@ -16,9 +16,15 @@
   - `OrgMembership` & `OrgMembershipBranchScope` (allows a single `User` to hold scoped multi-role assignments across specific branches or all branches in an Org)
   - `AuditLog` (immutable append-only trail storing `actorUserId`, `organizationId`, `branchId`, `action`, `resourceType`, `resourceId`, `status`, `metadataJson`, `ipAddress`, `requestId`, `createdAt`)
   - `MessagingChannelConfig` (Phase 1 OpenWA/Instagram provider configuration boundary & emergency pause switch — credentials encrypted / server-env referenced)
-- **Existing Legacy Prototype Tables (Preserved During Phase 1 Migration Verification, Marked Deprecated for Phase 2–5 Replacement):** `CrmLead`, `EquipmentItem`, `ErpTransaction`.
+- **Existing Legacy Prototype Tables (Preserved During Migration Verification, Formally Marked Deprecated — NEVER auto-posted to Accounting Journals):** `CrmLead`, `EquipmentItem`, `ErpTransaction`.
 
-**Phases 2–7 Will Add Cleanly via Modular Prisma Migrations:**
+**Phase 2 Implemented (Double-Entry Accounting Engine Core):**
+- **Chart of Accounts:** `AccountGroup`, `Account` (entity-scoped, parent hierarchy, `normalBalance`, `cashFlowCategory`, `isCashAccount`, `isBankAccount`, `isContra`, `isGroup`, `isSystem`).
+- **Fiscal Calendar & Sequences:** `FiscalYear`, `FiscalPeriod` (`OPEN | SOFT_CLOSED | LOCKED`), `DocumentSequence` (`FOR UPDATE` row-locked sequential numbering).
+- **Double-Entry Ledger:** `JournalEntry`, `JournalLine` (`BigInt debitPaise/creditPaise` + CHECK & PostgreSQL deferred constraint trigger + immutability trigger), `JournalReversal` (external immutable reversal linkage).
+- **Configuration & Integration Foundations:** `AccountingSettings`, `TaxCode`, `CostCenter`, `FinancialDocumentReference`, `PostingRule` (`20` seeded internal automation templates for Phases 3–7), `OpeningBalanceBatch` (`3900` clearing support).
+
+**Phases 3–7 Will Add Cleanly via Modular Prisma Migrations:**
 - **Phase 2 (Accounting Core):** `Account`, `FiscalPeriod`, `DocumentSequence`, `JournalEntry` (`BigInt` `debitPaise`/`creditPaise` + `Prisma.Decimal` tax/unit fields), `JournalLine`, `BankAccount`, `BankStatementLine`, `LoanAccount`.
 - **Phase 3 (Memberships, POS & Billing):** `MemberProfile`, `MembershipPlan`, `MemberSubscription`, `SubscriptionFreeze`, `RevenueSchedule`, `Invoice`, `InvoiceLine`, `Payment`, `PaymentAllocation`, `CreditNote`.
 - **Phase 4 (Purchasing, Inventory & Equipment):** `Vendor`, `PurchaseOrder`, `GoodsReceipt`, `PurchaseBill`, `ProductItem`, `WarehouseStock` (`Decimal(12,3)` qty, `Decimal(18,4)` moving avg unit cost), `StockLedgerEntry`, `EquipmentAsset`, `MaintenanceTicket`, `DepreciationEntry`.

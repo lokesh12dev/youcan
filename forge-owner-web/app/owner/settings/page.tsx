@@ -25,7 +25,7 @@ type SettingsTab = 'ORG' | 'BRANCHES' | 'RBAC' | 'CHANNELS' | 'AUDIT';
 
 export default function SettingsPage() {
   const {
-    token,
+    authenticated,
     activeWorkspace,
     activeOrgId,
     hasPermission,
@@ -74,23 +74,23 @@ export default function SettingsPage() {
   }, [activeWorkspace, selectedBranchIds.length]);
 
   const loadSettingsData = useCallback(async () => {
-    if (!token || !activeOrgId) return;
+    if (!authenticated || !activeOrgId) return;
     setLoading(true);
     setErrorText(null);
     try {
       const [mems, rbac] = await Promise.all([
-        ownerApi.listMemberships(token, activeOrgId),
-        ownerApi.getRbacMatrix(token),
+        ownerApi.listMemberships(activeOrgId),
+        ownerApi.getRbacMatrix(),
       ]);
       setMemberships(mems);
       setMatrix(rbac.roles);
 
       if (hasPermission('CHANNEL_CONFIG_READ')) {
-        const ch = await ownerApi.listChannels(token, activeOrgId);
+        const ch = await ownerApi.listChannels(activeOrgId);
         setChannels(ch.channels);
       }
       if (hasPermission('AUDIT_READ')) {
-        const aud = await ownerApi.listAuditLogs(token, activeOrgId);
+        const aud = await ownerApi.listAuditLogs(activeOrgId);
         setAuditLogs(aud.items);
       }
     } catch (err: unknown) {
@@ -100,20 +100,20 @@ export default function SettingsPage() {
     } finally {
       setLoading(false);
     }
-  }, [activeOrgId, hasPermission, token]);
+  }, [activeOrgId, hasPermission, authenticated]);
 
   useEffect(() => {
-    if (token && activeOrgId) {
+    if (authenticated && activeOrgId) {
       loadSettingsData();
     }
-  }, [loadSettingsData, token, activeOrgId]);
+  }, [loadSettingsData, authenticated, activeOrgId]);
 
   async function saveOrgProfile(e: React.FormEvent) {
     e.preventDefault();
-    if (!token || !activeOrgId) return;
+    if (!authenticated || !activeOrgId) return;
     setSavingOrg(true);
     try {
-      await ownerApi.updateOrganization(token, activeOrgId, {
+      await ownerApi.updateOrganization(activeOrgId, {
         name: orgName,
         legalBusinessName: legalName,
         businessAddress: orgAddress,
@@ -129,9 +129,9 @@ export default function SettingsPage() {
 
   async function handleCreateBranch(e: React.FormEvent) {
     e.preventDefault();
-    if (!token || !activeOrgId) return;
+    if (!authenticated || !activeOrgId) return;
     try {
-      await ownerApi.createBranch(token, activeOrgId, {
+      await ownerApi.createBranch(activeOrgId, {
         code: branchCode,
         name: branchName,
         city: branchCity,
@@ -150,9 +150,9 @@ export default function SettingsPage() {
 
   async function handleAssignRole(e: React.FormEvent) {
     e.preventDefault();
-    if (!token || !activeOrgId) return;
+    if (!authenticated || !activeOrgId) return;
     try {
-      await ownerApi.assignMembership(token, activeOrgId, {
+      await ownerApi.assignMembership(activeOrgId, {
         email: targetEmail.trim(),
         role: targetRole,
         scopeMode,
@@ -168,9 +168,9 @@ export default function SettingsPage() {
   }
 
   async function confirmRevoke() {
-    if (!token || !activeOrgId || !revokeTarget) return;
+    if (!authenticated || !activeOrgId || !revokeTarget) return;
     try {
-      await ownerApi.revokeMembership(token, activeOrgId, revokeTarget.id);
+      await ownerApi.revokeMembership(activeOrgId, revokeTarget.id);
       setRevokeTarget(null);
       await loadSettingsData();
       pushToast('Role membership revoked cleanly.', 'success');
@@ -180,9 +180,9 @@ export default function SettingsPage() {
   }
 
   async function runMockProbe(branchId: string, channelType: string) {
-    if (!token || !activeOrgId) return;
+    if (!authenticated || !activeOrgId) return;
     try {
-      const res = await ownerApi.runMockProbe(token, activeOrgId, {
+      const res = await ownerApi.runMockProbe(activeOrgId, {
         branchId,
         channelType,
       });
@@ -194,9 +194,9 @@ export default function SettingsPage() {
   }
 
   async function toggleChannelPause(ch: MessagingChannelDto) {
-    if (!token || !activeOrgId) return;
+    if (!authenticated || !activeOrgId) return;
     try {
-      await ownerApi.updateChannel(token, activeOrgId, ch.branchId, ch.channelType, {
+      await ownerApi.updateChannel(activeOrgId, ch.branchId, ch.channelType, {
         messagingPaused: !ch.messagingPaused,
       });
       await loadSettingsData();

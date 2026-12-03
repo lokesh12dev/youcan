@@ -67,21 +67,50 @@ describe('Forge Fitness Backend Stage 1 Security & Ownership (e2e)', () => {
 
     prisma = app.get(PrismaService);
 
-    // Clean mutable test tables without ever touching dev.db or forge_dev
-    await prisma.ownerAuditLog.deleteMany();
-    await prisma.messagingChannelConfig.deleteMany();
-    await prisma.orgMembershipBranchScope.deleteMany();
-    await prisma.orgMembership.deleteMany();
-    await prisma.branch.deleteMany();
-    await prisma.legalEntity.deleteMany();
-    await prisma.organization.deleteMany();
-    await prisma.exerciseFeedback.deleteMany();
-    await prisma.formSession.deleteMany();
-    await prisma.foodLog.deleteMany();
-    await prisma.spaceMessage.deleteMany();
-    await prisma.gymMembership.deleteMany();
-    await prisma.otpCode.deleteMany();
-    await prisma.user.deleteMany();
+    // Clean only Stage 1 E2E test users & records on forge_test without touching Phase 2/Phase 1 orgs
+    const stage1Emails = [
+      'trainer.blocked@forge.test',
+      'owner.blocked@forge.test',
+      'bad.invite@forge.test',
+      'usera@forge.test',
+      'userb@forge.test',
+      'otp.client@forge.test',
+      'rl5@forge.test',
+      'rl-blocked@forge.test',
+    ];
+    const stage1Users = await prisma.user.findMany({
+      where: { email: { in: stage1Emails } },
+      select: { id: true },
+    });
+    const stage1UserIds = stage1Users.map((u) => u.id);
+    if (stage1UserIds.length > 0) {
+      await prisma.exerciseFeedback.deleteMany({
+        where: { userId: { in: stage1UserIds } },
+      });
+      await prisma.formSession.deleteMany({
+        where: { userId: { in: stage1UserIds } },
+      });
+      await prisma.foodLog.deleteMany({
+        where: { userId: { in: stage1UserIds } },
+      });
+      await prisma.spaceMessage.deleteMany({
+        where: {
+          OR: [
+            { senderId: { in: stage1UserIds } },
+            { receiverId: { in: stage1UserIds } },
+          ],
+        },
+      });
+      await prisma.gymMembership.deleteMany({
+        where: { userId: { in: stage1UserIds } },
+      });
+      await prisma.user.deleteMany({
+        where: { id: { in: stage1UserIds } },
+      });
+    }
+    await prisma.otpCode.deleteMany({
+      where: { target: { in: stage1Emails } },
+    });
 
     const ex = await prisma.exercise.upsert({
       where: { assetId: 'E2E-EX-001' },

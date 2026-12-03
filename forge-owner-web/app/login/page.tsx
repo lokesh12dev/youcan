@@ -9,17 +9,17 @@ import { FormField } from '@/components/ui/Primitives';
 
 export default function LoginPage() {
   const router = useRouter();
-  const { token, theme, toggleTheme, login } = useOwnerApp();
+  const { authenticated, theme, toggleTheme, login } = useOwnerApp();
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
 
   useEffect(() => {
-    if (token) {
+    if (authenticated) {
       router.replace('/owner/overview');
     }
-  }, [router, token]);
+  }, [router, authenticated]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();

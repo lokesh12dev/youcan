@@ -18,7 +18,7 @@ import {
 } from '@/components/ui/Primitives';
 
 export default function OverviewPage() {
-  const { token, activeOrgId, activeBranchId, hasPermission } = useOwnerApp();
+  const { authenticated, activeOrgId, activeBranchId, hasPermission } = useOwnerApp();
   const [data, setData] = useState<OwnerOverviewResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [errorText, setErrorText] = useState<string | null>(null);
@@ -27,11 +27,11 @@ export default function OverviewPage() {
   const [dateRange, setDateRange] = useState({ from: '2026-12-01', to: '2026-12-31' });
 
   const loadOverview = useCallback(async () => {
-    if (!token || !activeOrgId) return;
+    if (!authenticated || !activeOrgId) return;
     setLoading(true);
     setErrorText(null);
     try {
-      const res = await ownerApi.getOverview(token, activeOrgId, activeBranchId || undefined);
+      const res = await ownerApi.getOverview(activeOrgId, activeBranchId || undefined);
       setData(res);
     } catch (err: unknown) {
       setErrorText(
@@ -40,13 +40,13 @@ export default function OverviewPage() {
     } finally {
       setLoading(false);
     }
-  }, [activeBranchId, activeOrgId, token]);
+  }, [activeBranchId, activeOrgId, authenticated]);
 
   useEffect(() => {
-    if (token && activeOrgId) {
+    if (authenticated && activeOrgId) {
       loadOverview();
     }
-  }, [loadOverview, token, activeOrgId]);
+  }, [loadOverview, authenticated, activeOrgId]);
 
   const filteredKpis = useMemo(() => {
     if (!data) return [];

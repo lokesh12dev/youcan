@@ -6,12 +6,12 @@ import { useOwnerApp } from '@/components/owner-provider';
 
 export default function HomePage() {
   const router = useRouter();
-  const { token, initializing } = useOwnerApp();
+  const { authenticated, initializing } = useOwnerApp();
 
   useEffect(() => {
     if (initializing) return;
-    router.replace(token ? '/owner/overview' : '/login');
-  }, [initializing, router, token]);
+    router.replace(authenticated ? '/owner/overview' : '/login');
+  }, [initializing, router, authenticated]);
 
   return (
     <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center' }}>

@@ -1,6 +1,3 @@
-export const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, '') || 'http://127.0.0.1:3030/api/v1';
-
 export class ApiClientError extends Error {
   constructor(
     public readonly statusCode: number,
@@ -173,19 +170,25 @@ export interface AuditLogDto {
   branch: { id: string; code: string; name: string } | null;
 }
 
-async function apiRequest<T>(
+/**
+ * All requests go cleanly through same-origin Next.js BFF Route Handlers (/api/auth/* & /api/proxy/*)
+ * backed by an HttpOnly SameSite=Lax cookie so JWTs never touch browser JavaScript or localStorage.
+ */
+export async function bffRequest<T>(
   path: string,
   options: {
     method?: string;
-    token?: string | null;
     body?: unknown;
+    directPath?: boolean;
   } = {},
 ): Promise<T> {
-  const res = await fetch(`${API_BASE_URL}${path}`, {
+  const normalized = path.replace(/^\/+/, '');
+  const target = options.directPath ? `/${normalized}` : `/api/proxy/${normalized}`;
+  const res = await fetch(target, {
     method: options.method ?? 'GET',
+    credentials: 'same-origin',
     headers: {
-      'Content-Type': 'application/json',
-      ...(options.token ? { Authorization: `Bearer ${options.token}` } : {}),
+      ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
     },
     body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
     cache: 'no-store',
@@ -212,98 +215,126 @@ async function apiRequest<T>(
   return parsed as T;
 }
 
+export async function downloadBffFile(path: string, fallbackName: string) {
+  const normalized = path.replace(/^\/+/, '');
+  const res = await fetch(`/api/proxy/${normalized}`, {
+    method: 'GET',
+    credentials: 'same-origin',
+    cache: 'no-store',
+  });
+  if (!res.ok) {
+    const text = await res.text();
+    let msg = `Download failed (${res.status})`;
+    try {
+      const p = JSON.parse(text) as { message?: string };
+      if (p?.message) msg = p.message;
+    } catch {
+      // ignore
+    }
+    throw new ApiClientError(res.status, msg);
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = fallbackName;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
+}
+
 export const ownerApi = {
   login(identifier: string, password: string) {
-    return apiRequest<{ accessToken: string; user: { id: string; name: string; role: string; email: string | null } }>(
-      '/auth/login',
-      { method: 'POST', body: { identifier, password } },
-    );
+    return bffRequest<{
+      authenticated: boolean;
+      user: { id: string; name: string; role: string; email: string | null } | null;
+    }>('/api/auth/login', {
+      method: 'POST',
+      body: { identifier, password },
+      directPath: true,
+    });
   },
-  getContext(token: string) {
-    return apiRequest<OwnerContextResponse>('/owner/context', { token });
+  logout() {
+    return bffRequest<{ authenticated: boolean }>('/api/auth/logout', {
+      method: 'POST',
+      directPath: true,
+    });
   },
-  getOverview(token: string, orgId: string, branchId?: string) {
+  getContext() {
+    return bffRequest<OwnerContextResponse>('/api/auth/session', {
+      directPath: true,
+    });
+  },
+  getOverview(orgId: string, branchId?: string) {
     const qs = branchId ? `?branchId=${encodeURIComponent(branchId)}` : '';
-    return apiRequest<OwnerOverviewResponse>(`/owner/organizations/${orgId}/overview${qs}`, {
-      token,
-    });
+    return bffRequest<OwnerOverviewResponse>(`/owner/organizations/${orgId}/overview${qs}`);
   },
-  getRbacMatrix(token: string) {
-    return apiRequest<{ roles: Array<{ role: string; permissions: string[] }> }>(
+  getRbacMatrix() {
+    return bffRequest<{ roles: Array<{ role: string; permissions: string[] }> }>(
       '/owner/rbac/matrix',
-      { token },
     );
   },
-  createOrganization(token: string, body: Record<string, unknown>) {
-    return apiRequest('/owner/organizations', { method: 'POST', token, body });
+  createOrganization(body: Record<string, unknown>) {
+    return bffRequest('/owner/organizations', { method: 'POST', body });
   },
-  updateOrganization(token: string, orgId: string, body: Record<string, unknown>) {
-    return apiRequest<OrganizationDto>(`/owner/organizations/${orgId}`, {
+  updateOrganization(orgId: string, body: Record<string, unknown>) {
+    return bffRequest<OrganizationDto>(`/owner/organizations/${orgId}`, {
       method: 'PATCH',
-      token,
       body,
     });
   },
-  createLegalEntity(token: string, orgId: string, body: Record<string, unknown>) {
-    return apiRequest<LegalEntityDto>(`/owner/organizations/${orgId}/legal-entities`, {
+  createLegalEntity(orgId: string, body: Record<string, unknown>) {
+    return bffRequest<LegalEntityDto>(`/owner/organizations/${orgId}/legal-entities`, {
       method: 'POST',
-      token,
       body,
     });
   },
-  createBranch(token: string, orgId: string, body: Record<string, unknown>) {
-    return apiRequest<BranchDto>(`/owner/organizations/${orgId}/branches`, {
+  createBranch(orgId: string, body: Record<string, unknown>) {
+    return bffRequest<BranchDto>(`/owner/organizations/${orgId}/branches`, {
       method: 'POST',
-      token,
       body,
     });
   },
-  updateBranch(token: string, orgId: string, branchId: string, body: Record<string, unknown>) {
-    return apiRequest<BranchDto>(`/owner/organizations/${orgId}/branches/${branchId}`, {
+  updateBranch(orgId: string, branchId: string, body: Record<string, unknown>) {
+    return bffRequest<BranchDto>(`/owner/organizations/${orgId}/branches/${branchId}`, {
       method: 'PATCH',
-      token,
       body,
     });
   },
-  listMemberships(token: string, orgId: string) {
-    return apiRequest<OrgMembershipDto[]>(`/owner/organizations/${orgId}/memberships`, {
-      token,
-    });
+  listMemberships(orgId: string) {
+    return bffRequest<OrgMembershipDto[]>(`/owner/organizations/${orgId}/memberships`);
   },
-  assignMembership(token: string, orgId: string, body: Record<string, unknown>) {
-    return apiRequest<OrgMembershipDto>(`/owner/organizations/${orgId}/memberships`, {
+  assignMembership(orgId: string, body: Record<string, unknown>) {
+    return bffRequest<OrgMembershipDto>(`/owner/organizations/${orgId}/memberships`, {
       method: 'POST',
-      token,
       body,
     });
   },
-  revokeMembership(token: string, orgId: string, membershipId: string) {
-    return apiRequest(`/owner/organizations/${orgId}/memberships/${membershipId}`, {
+  revokeMembership(orgId: string, membershipId: string) {
+    return bffRequest(`/owner/organizations/${orgId}/memberships/${membershipId}`, {
       method: 'DELETE',
-      token,
     });
   },
-  listChannels(token: string, orgId: string) {
-    return apiRequest<{
+  listChannels(orgId: string) {
+    return bffRequest<{
       runtimeFlags: { openWaLiveEnabled: boolean; instagramLiveEnabled: boolean };
       capabilityAbstractions: Record<string, Record<string, unknown>>;
       channels: MessagingChannelDto[];
-    }>(`/owner/organizations/${orgId}/messaging/channels`, { token });
+    }>(`/owner/organizations/${orgId}/messaging/channels`);
   },
   updateChannel(
-    token: string,
     orgId: string,
     branchId: string,
     channelType: string,
     body: Record<string, unknown>,
   ) {
-    return apiRequest<MessagingChannelDto>(
+    return bffRequest<MessagingChannelDto>(
       `/owner/organizations/${orgId}/messaging/channels/${branchId}/${channelType}`,
-      { method: 'PATCH', token, body },
+      { method: 'PATCH', body },
     );
   },
   runMockProbe(
-    token: string,
     orgId: string,
     body: {
       branchId: string;
@@ -312,21 +343,19 @@ export const ownerApi = {
       simulateMissingConsent?: boolean;
     },
   ) {
-    return apiRequest<{
+    return bffRequest<{
       provider: string;
       liveDispatchActive: boolean;
       result: { accepted: boolean; deliveryState: string; detail: string; externalMessageId?: string };
     }>(`/owner/organizations/${orgId}/messaging/mock-probe`, {
       method: 'POST',
-      token,
       body,
     });
   },
-  listAuditLogs(token: string, orgId: string, branchId?: string) {
+  listAuditLogs(orgId: string, branchId?: string) {
     const qs = branchId ? `?branchId=${encodeURIComponent(branchId)}&limit=50` : '?limit=50';
-    return apiRequest<{ items: AuditLogDto[] }>(
+    return bffRequest<{ items: AuditLogDto[] }>(
       `/owner/organizations/${orgId}/audit-logs${qs}`,
-      { token },
     );
   },
 };

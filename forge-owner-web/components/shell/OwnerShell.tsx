@@ -40,7 +40,7 @@ export function OwnerShell({
   const pathname = usePathname();
   const router = useRouter();
   const {
-    token,
+    authenticated,
     contextData,
     activeWorkspace,
     activeOrgId,
@@ -104,7 +104,7 @@ export function OwnerShell({
     );
   }
 
-  if (!token) {
+  if (!authenticated) {
     return (
       <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', padding: 24 }}>
         <div className="forge-card" style={{ padding: 28, maxWidth: 440, width: '100%', textAlign: 'center' }}>
@@ -171,7 +171,10 @@ export function OwnerShell({
             ) : null}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
               {items.map((item) => {
-                const active = pathname === item.href;
+                const active =
+                  pathname === item.href ||
+                  (item.href !== '/owner/overview' &&
+                    pathname.startsWith(`${item.href}/`));
                 return (
                   <Link
                     key={item.href}
@@ -195,7 +198,7 @@ export function OwnerShell({
                     <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                       {collapsed ? item.label.slice(0, 2).toUpperCase() : item.label}
                     </span>
-                    {!collapsed && !item.activeInPhase1 ? (
+                    {!collapsed && !item.isLive && !item.activeInPhase1 ? (
                       <span
                         style={{
                           fontSize: 10,
