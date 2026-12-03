@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { FileUp, Plus, Repeat } from 'lucide-react';
 import { useOwnerApp } from '@/components/owner-provider';
 import { OwnerShell } from '@/components/shell/OwnerShell';
@@ -32,7 +32,7 @@ export default function ExpensesBudgetsPage() {
   } = useOwnerApp();
   const { mode, isAccountantMode, toggleMode } = useFinanceViewMode();
 
-  const branches = activeWorkspace?.branches ?? [];
+  const branches = useMemo(() => activeWorkspace?.branches ?? [], [activeWorkspace]);
   const [tab, setTab] = useState<'EXPENSES' | 'RECURRING' | 'BUDGETS' | 'SUPPLIERS'>('EXPENSES');
   const [categories, setCategories] = useState<ExpenseCategoryDto[]>([]);
   const [expenses, setExpenses] = useState<ExpenseDto[]>([]);
@@ -637,6 +637,18 @@ export default function ExpensesBudgetsPage() {
               </label>
             )}
           </div>
+          {!expIsPaid && expTaxMode !== 'NONE' && taxCodes.length > 0 ? (
+            <label style={{ fontSize: 12, fontWeight: 700 }}>
+              GST Tax Code
+              <select className="forge-select" style={{ marginTop: 4 }} value={expTaxCodeId} onChange={(e) => setExpTaxCodeId(e.target.value)}>
+                {taxCodes.map((tc) => (
+                  <option key={tc.id} value={tc.id}>
+                    {tc.code} — {tc.name} ({(tc.rateBps / 100).toFixed(2)}%)
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
           <label style={{ fontSize: 12, fontWeight: 700, display: 'block' }}>
             Upload Private Receipt (JPG/PNG/WEBP/PDF)
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 4 }}>

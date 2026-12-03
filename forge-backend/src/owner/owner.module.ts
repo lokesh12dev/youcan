@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { MemberPortalController } from '../member-portal/member-portal.controller';
 import { AccountingDemoSeedService } from './accounting/accounting-demo-seed.service';
 import { AccountingPostingService } from './accounting/accounting-posting.service';
 import { AccountingReportsService } from './accounting/accounting-reports.service';
@@ -21,6 +22,11 @@ import { PaymentAdapterService } from './finance/payment-adapter.service';
 import { MockMessagingProvider } from './messaging/mock-messaging.provider';
 import { OpenWaProviderAdapter } from './messaging/openwa-provider.adapter';
 import { OwnerMessagingController } from './messaging/owner-messaging.controller';
+import { AttendanceAccessService } from './operations/attendance-access.service';
+import { MembershipAccessService } from './operations/membership-access.service';
+import { OperationsController } from './operations/operations.controller';
+import { PtOperationsService } from './operations/pt-operations.service';
+import { RemindersService } from './operations/reminders.service';
 import { OwnerOrgsController } from './organizations/owner-orgs.controller';
 import { OwnerOrgsService } from './organizations/owner-orgs.service';
 import { OwnerController } from './owner.controller';
@@ -35,6 +41,8 @@ import { OwnerRbacGuard } from './rbac/owner-rbac.guard';
     OwnerMessagingController,
     AccountingController,
     FinanceController,
+    OperationsController,
+    MemberPortalController,
     OwnerController, // legacy /owner/legacy/* preserved for backward reference
   ],
   providers: [
@@ -58,6 +66,10 @@ import { OwnerRbacGuard } from './rbac/owner-rbac.guard';
     ClientsPlansService,
     BillingService,
     PaymentAdapterService,
+    MembershipAccessService,
+    AttendanceAccessService,
+    PtOperationsService,
+    RemindersService,
   ],
   exports: [
     OwnerAuditService,
@@ -68,6 +80,10 @@ import { OwnerRbacGuard } from './rbac/owner-rbac.guard';
     ExpensesBudgetsService,
     ClientsPlansService,
     BillingService,
+    MembershipAccessService,
+    AttendanceAccessService,
+    PtOperationsService,
+    RemindersService,
   ],
 })
 export class OwnerModule {}

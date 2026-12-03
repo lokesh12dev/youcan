@@ -3,6 +3,7 @@ import '../../models/user_role.dart';
 import '../../services/api_client.dart';
 import '../../theme/forge_theme.dart';
 import 'pocket_finance_tab.dart';
+import 'pocket_phase4_ops.dart';
 import 'widgets/owner_components.dart';
 
 class PocketOwnerShell extends StatefulWidget {
@@ -693,12 +694,23 @@ class _PocketOwnerShellState extends State<PocketOwnerShell> {
           ),
         ),
         const SizedBox(height: 8),
+        if (_activeWorkspace != null)
+          PocketPhase4OpsView(
+            api: widget.api,
+            orgId: _selectedOrgId,
+            workspace: _activeWorkspace!,
+            branchId: _selectedBranchId,
+            hasPermission: _hasPermission,
+            refreshTick: _refreshTick,
+            onDataMutated: () => setState(() => _refreshTick++),
+          ),
+        const SizedBox(height: 8),
         const OwnerPlannedCard(
           title: 'Purchasing, Inventory & Equipment',
-          scheduledPhase: 4,
+          scheduledPhase: 8,
           description:
               'Moving-average SKU stock ledger, vendor Purchase Bills, AMC tickets & equipment depreciation.',
-          contracts: ['PostgreSQL row-locked stock balances (Phase 4)'],
+          contracts: ['PostgreSQL row-locked stock balances (Phase 8)'],
         ),
       ],
     );

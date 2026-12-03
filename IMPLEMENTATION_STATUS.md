@@ -162,3 +162,43 @@
 4. Database & Pilot Guardrail Check:
    - `forge_dev` counts → `users=3`, `orgs=1`, `exercises=4501`, `gyms=1713`, `journals=0`, `invoices=0`, `customers=0`, `bank_profiles=0` (completely clean).
    - Default `forge-backend/.env` flags confirmed: `ENABLE_PHASE2_WORKSPACES="false"`, `ENABLE_OWNER_CONSOLE="false"`, `ENABLE_OPENWA_LIVE="false"`.
+
+---
+
+## Owner Phase 4 — Verification Record (2026-12-03)
+
+> Full Phase 4 automated scenarios, accounting math, Playwright flows, and live Android evidence live under [docs/owner/phase4-test-evidence.md](docs/owner/phase4-test-evidence.md).
+
+### Capabilities Implemented & Verified
+
+| Component | Status | Verification Evidence |
+| :--- | :--- | :--- |
+| Phase 3 Pre-Flight Hardening (`4.1`–`4.5`) | `IMPLEMENTED AND VERIFIED` | `owner-phase4-preflight.e2e-spec.ts` verified all `24` PostingRules (`FREEZE_FEE_INCOME`, `MEMBERSHIP_EXTENSION_INCOME`, `PT_DEFERRED_INVOICE`, `PT_SESSION_DELIVERED`), custom `FINANCE_COST`/`DEPRECIATION` classification across P&L & Profit Tracker (`720000` paise identical), `9` DB immutability triggers, `?asOf` AR aging, `%PDF-` binary downloads, Budget edit/archive (`ARCHIVED` rejects `400`), and FY Close -> Reopen -> Reclose + locked reversal rejection. |
+| Prisma Schema & Migration `0006_owner_phase4_memberships_pt_portal` | `IMPLEMENTED AND VERIFIED` | Deployed `22` Phase 4 models (`MembershipPlanVersion`, `MembershipPlanBranch`, `MembershipBeneficiary`, `MembershipEvent`, `MembershipRenewal`, `MembershipFreeze`, `MembershipExtension`, `MembershipPlanChange`, `MembershipCancellation`, `MembershipInvitation`, `MembershipAccessToken`, `MemberAttendanceCheckin`, `AttendanceCorrection`, `TrainerAssignment`, `TrainerAvailability`, `TrainingPackage`, `TrainingPackageContract`, `PtPackageLedger`, `TrainingAppointment`, `ReminderRule`, `ReminderIntent`, `ReminderExecution`), DB constraints, and idempotency keys cleanly to `forge_dev` & `forge_test` (`6 migrations`). |
+| Membership Lifecycle, Family Seats, Freezes, Extensions & Upgrades (`4A`) | `IMPLEMENTED AND VERIFIED` | `owner-phase4-memberships.e2e-spec.ts` & `membership-access.service.ts` verified plan versioning (`v1` contract tariff preserved), `beneficiaryLimit` enforcement (`409` on 4th family seat), fee-bearing freeze (`FREEZE_FEE_INCOME`), overlap block (`409`), `pauseRevenueRecognition` halting May RevRec, single-apply early unfreeze + `409` repeat guard, `COMPLIMENTARY` extension with **zero GL postings**, idempotent early renewal, paid-cash-bounded upgrade/downgrade preview & execution, and permission-gated cancellation (`403` Reception / `201` Owner). |
+| Digital Membership Card, QR/Manual Attendance & Honest Occupancy (`4B`) | `IMPLEMENTED AND VERIFIED` | `attendance-access.service.ts` verified `MembershipAccessToken` (`FORGE:CARD:V1:...` QR + 8-char `shortCode`, revoking prior tokens), QR & manual check-in/checkout, `FOR UPDATE` row-locking blocking concurrent duplicate scans (`409` cooldown conflict), `ACCESS_OVERRIDE` permission gate (`403` Reception / `201` Manager), `FROZEN` contract `DENIED` check-in auditing, and live floor occupancy excluding stale unclosed sessions. |
+| Trainer Roster, PT Packages (`2110 -> 4020`) & Concurrency Locks (`4C`) | `IMPLEMENTED AND VERIFIED` | `pt-operations.service.ts` verified trainer assignments & weekly availability checks (`409` outside hours), PT package purchase deferred into `2110` (`PT_DEFERRED_INVOICE`), session completion (`DR 2110 -> CR 4020` via `PT_SESSION_DELIVERED` prorated to exact paisa), `FOR UPDATE` blocking concurrent overbooking (`[201, 409]`), and Trainer privacy/finance firewall (`recognizedRevenue: null` on `/pt/schedule`, `403` on P&L & Banking). |
+| Member Membership Portal & Single-Use Invites (`4D`) | `IMPLEMENTED AND VERIFIED` | `member-portal.controller.ts` & `member_portal_screen.dart` verified explicit opt-in invites (`fgm_...`, never auto-linked by phone/email, `409` token reuse), self-scoped overview/QR card/freeze request/renewal request/invoice & receipt `%PDF-` downloads (`403` cross-user isolation), and live QR + contract/PT/invoice display on `Pixel_8`. |
+| Reminder Rules & Phase 6 Automation Prep (`4E`) | `IMPLEMENTED AND VERIFIED` | `reminders.service.ts` & `/owner/automation` verified `ReminderRule`/`ReminderIntent`/`ReminderExecution`, customer opt-out `SKIPPED` guard, same-day `dedupeKey` preventing duplicate intents (`0` on rerun), and safe `DISPATCHED_MOCK` (`ENABLE_OPENWA_LIVE=false`, `ENABLE_INSTAGRAM_LIVE=false`). |
+| Unified Next.js Web Console & Flutter Pocket Owner Phase 4 UI | `IMPLEMENTED AND VERIFIED` | Updated `forge-owner-web/` (`members`, `attendance`, `training`, `automation`, `expenses`, `overview`, `<img src="data:image/svg+xml...">` QR card fix) verified via `tsc`/`lint`/`build` (`36/36` routes) & `verify_phase4_web.mjs` (`PHASE4_PLAYWRIGHT_PASS`, Light/Dark/`390×844`, TB `23000.00/23000.00`, BS `23000.00/23000.00`, P&L `3500.00`). Verified `pocket_phase4_ops.dart` & `member_portal_screen.dart` + Member `Home`/`Exercises (500)` regression live on `Pixel_8` (`emulator-5554` -> `:3045` `forge_test`). Standalone `owner_phase4_*_test.dart` Flutter widget unit specs remain deferred (covered via `flutter test` 22/22 suite + live emulator QA). |
+| Native iOS `.ipa` Build | `INTENTIONALLY DEFERRED` | Blocked on current macOS host (`CommandLineTools` only; Xcode & CocoaPods not installed). |
+| Phases 5–11 CRM Kanban, Live Messaging, Inventory, HRMS, BI & Hardening | `INTENTIONALLY DEFERRED` | Explicitly out of Phase 4 scope (`Planned • Phase 5..9` cards shown cleanly); default `.env` keeps `ENABLE_PHASE2_WORKSPACES="false"`, `ENABLE_OWNER_CONSOLE="false"`, `ENABLE_OPENWA_LIVE="false"`, `ENABLE_INSTAGRAM_LIVE="false"`. |
+
+### Latest Exact Command Outputs (2026-12-03)
+
+1. Backend (`forge-backend/`):
+   - `npx prisma migrate status` (`forge_dev` & `forge_test`) → `6 migrations found in prisma/migrations`, `Database schema is up to date!`
+   - `npm run build` → Exit `0`
+   - `npm test` → `Test Suites: 3 passed, 3 total`, `Tests: 12 passed, 12 total` (`money.helper.spec.ts`, `owner-phase1.spec.ts`, `pdf-qr.spec.ts`)
+   - `npm run test:e2e` (`DATABASE_URL=.../forge_test`) → `Test Suites: 7 passed, 7 total`, `Tests: 23 passed, 23 total` (including `owner-phase4-memberships.e2e-spec.ts` `7.913 s`, `owner-phase4-preflight.e2e-spec.ts`, `owner-phase2-accounting.e2e-spec.ts` `SINGLE_JE_LATENCY_MS: avg=14.68, max=15.90`)
+2. Web (`forge-owner-web/`):
+   - `./node_modules/.bin/tsc --noEmit && npm run lint && npm run build` → Exit `0` (`0` errors, `1` `@next/next/no-img-element` warning on `members/page.tsx:576`, `36/36` routes)
+   - Chromium Playwright `verify_phase4_web.mjs` (`1440×920` Light/Dark + `390×844` Mobile) → `PHASE4_PLAYWRIGHT_PASS` (`0` console/page errors, `0` HTTP `5xx`, zero overflow)
+3. Flutter & Android (`forge-app/`):
+   - `flutter analyze` → `No issues found! (6.5s)`
+   - `flutter test -j 1` → `00:36 +22: All tests passed!`
+   - `flutter build apk --debug` (default + `--dart-define` QA build `152.3s`) + live `Pixel_8` (`emulator-5554`) Pocket Owner `Operations` & Member Portal QR/Exercises regression verified.
+4. Database & Pilot Guardrail Check:
+   - `forge_dev` counts → `users=3`, `orgs=1`, `exercises=4501`, `gyms=1713`, `journals=0`, `invoices=0`, `customers=0`, `access_tokens=0`, `pt_contracts=0` (completely clean).
+   - Default `forge-backend/.env` / `.env.example` flags confirmed: `ENABLE_PHASE2_WORKSPACES="false"`, `ENABLE_OWNER_CONSOLE="false"`, `ENABLE_OPENWA_LIVE="false"` (plus `ENABLE_INSTAGRAM_LIVE="false"` in `.env.example`), `PORT=3030`.
+

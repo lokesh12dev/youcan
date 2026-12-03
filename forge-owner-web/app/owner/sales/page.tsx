@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { CalendarCheck, FileDown, MessageSquare, Plus, QrCode } from 'lucide-react';
 import { useOwnerApp } from '@/components/owner-provider';
 import { OwnerShell } from '@/components/shell/OwnerShell';
@@ -30,7 +30,7 @@ export default function SalesBillingPage() {
     pushToast,
   } = useOwnerApp();
   const { mode, isAccountantMode, toggleMode } = useFinanceViewMode();
-  const branches = activeWorkspace?.branches ?? [];
+  const branches = useMemo(() => activeWorkspace?.branches ?? [], [activeWorkspace]);
   const entityId = activeLegalEntityId || activeWorkspace?.legalEntities[0]?.id || '';
 
   const [tab, setTab] = useState<'INVOICES' | 'PAYMENTS' | 'REV_REC' | 'CREDIT_NOTES' | 'REFUNDS' | 'PROVIDERS'>('INVOICES');

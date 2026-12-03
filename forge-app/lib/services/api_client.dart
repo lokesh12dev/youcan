@@ -912,4 +912,264 @@ class ForgeApiClient {
     }
     return Map<String, dynamic>.from(jsonDecode(res.body) as Map);
   }
+
+  // ==================== OWNER PHASE 4 OPERATIONS API ====================
+
+  Future<dynamic> _orgGet(
+    String orgId,
+    String subPath, [
+    Map<String, String?>? query,
+  ]) async {
+    final qp = <String, String>{};
+    query?.forEach((k, v) {
+      if (v != null && v.isNotEmpty) qp[k] = v;
+    });
+    final uri = Uri.parse('$baseUrl/owner/organizations/$orgId/$subPath')
+        .replace(queryParameters: qp.isEmpty ? null : qp);
+    final headers = await _headers(authenticated: true);
+    return _send(() => _http.get(uri, headers: headers));
+  }
+
+  Future<Map<String, dynamic>> _orgPost(
+    String orgId,
+    String subPath, [
+    Map<String, dynamic>? body,
+  ]) async {
+    final headers = await _headers(authenticated: true);
+    final data = await _send(
+      () => _http.post(
+        Uri.parse('$baseUrl/owner/organizations/$orgId/$subPath'),
+        headers: headers,
+        body: body != null ? jsonEncode(body) : null,
+      ),
+    );
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> fetchAttendanceOverview(
+    String orgId, {
+    String? branchId,
+  }) async {
+    final data = await _orgGet(orgId, 'attendance', {'branchId': branchId});
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> checkInMemberByQr(
+    String orgId, {
+    required String branchId,
+    required String qrPayload,
+  }) =>
+      _orgPost(orgId, 'attendance/check-in/qr', {
+        'branchId': branchId,
+        'qrPayload': qrPayload,
+      });
+
+  Future<Map<String, dynamic>> checkInMemberManual(
+    String orgId, {
+    required String branchId,
+    required String customerId,
+    String? overrideReason,
+  }) =>
+      _orgPost(orgId, 'attendance/check-in/manual', {
+        'branchId': branchId,
+        'customerId': customerId,
+        if (overrideReason != null && overrideReason.isNotEmpty)
+          'overrideReason': overrideReason,
+      });
+
+  Future<Map<String, dynamic>> checkOutMember(String orgId, String checkinId) =>
+      _orgPost(orgId, 'attendance/$checkinId/checkout', {});
+
+  Future<List<Map<String, dynamic>>> fetchMembershipContracts(
+    String orgId, {
+    String? legalEntityId,
+    String? branchId,
+  }) async {
+    final data = await _financeGet(orgId, 'membership-contracts', {
+      'legalEntityId': legalEntityId,
+      'branchId': branchId,
+    });
+    if (data is List) return List<Map<String, dynamic>>.from(data);
+    if (data is Map && data['contracts'] is List) {
+      return List<Map<String, dynamic>>.from(data['contracts'] as List);
+    }
+    return const [];
+  }
+
+  Future<Map<String, dynamic>> fetchContractLifecycleDetail(
+    String orgId,
+    String contractId,
+  ) async {
+    final data = await _orgGet(orgId, 'membership-contracts/$contractId');
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> renewContract(
+    String orgId,
+    String contractId,
+    Map<String, dynamic> payload,
+  ) =>
+      _orgPost(orgId, 'membership-contracts/$contractId/renew', payload);
+
+  Future<Map<String, dynamic>> freezeContract(
+    String orgId,
+    String contractId,
+    Map<String, dynamic> payload,
+  ) =>
+      _orgPost(orgId, 'membership-contracts/$contractId/freeze', payload);
+
+  Future<Map<String, dynamic>> unfreezeContract(
+    String orgId,
+    String contractId,
+    String actualEndDate,
+  ) =>
+      _orgPost(orgId, 'membership-contracts/$contractId/unfreeze', {
+        'actualEndDate': actualEndDate,
+      });
+
+  Future<Map<String, dynamic>> approveFreezeRequest(
+    String orgId,
+    String freezeId,
+  ) =>
+      _orgPost(orgId, 'membership-freezes/$freezeId/approve', {});
+
+  Future<Map<String, dynamic>> mintCustomerInvitation(
+    String orgId,
+    String customerId,
+  ) =>
+      _orgPost(orgId, 'customers/$customerId/invitations', {'expiresInHours': 72});
+
+  Future<Map<String, dynamic>> fetchPtSchedule(
+    String orgId, {
+    String? branchId,
+  }) async {
+    final data = await _orgGet(orgId, 'pt/schedule', {'branchId': branchId});
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> fetchPtTrainers(
+    String orgId, {
+    String? branchId,
+  }) async {
+    final data = await _orgGet(orgId, 'pt/trainers', {'branchId': branchId});
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> bookPtAppointment(
+    String orgId,
+    Map<String, dynamic> payload,
+  ) =>
+      _orgPost(orgId, 'pt/appointments', payload);
+
+  Future<Map<String, dynamic>> completePtAppointment(
+    String orgId,
+    String appointmentId, {
+    String outcome = 'COMPLETED',
+    bool chargeNoShow = false,
+  }) =>
+      _orgPost(orgId, 'pt/appointments/$appointmentId/complete', {
+        'outcome': outcome,
+        'chargeNoShow': chargeNoShow,
+      });
+
+  // ==================== MEMBER PORTAL API (SELF-SCOPED) ====================
+
+  Future<Map<String, dynamic>> fetchMemberPortalOverview() async {
+    final headers = await _headers(authenticated: true);
+    final data = await _send(
+      () => _http.get(
+        Uri.parse('$baseUrl/member/subscriptions/overview'),
+        headers: headers,
+      ),
+    );
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> fetchMemberDigitalCard({
+    String? organizationId,
+  }) async {
+    final uri = Uri.parse('$baseUrl/member/subscriptions/card').replace(
+      queryParameters: organizationId != null && organizationId.isNotEmpty
+          ? {'organizationId': organizationId}
+          : null,
+    );
+    final headers = await _headers(authenticated: true);
+    final data = await _send(() => _http.get(uri, headers: headers));
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> acceptMemberPortalInvite(String token) async {
+    final headers = await _headers(authenticated: true);
+    final data = await _send(
+      () => _http.post(
+        Uri.parse('$baseUrl/member/subscriptions/accept-invite'),
+        headers: headers,
+        body: jsonEncode({'token': token}),
+      ),
+    );
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> requestMemberFreeze(
+    String contractId,
+    Map<String, dynamic> payload,
+  ) async {
+    final headers = await _headers(authenticated: true);
+    final data = await _send(
+      () => _http.post(
+        Uri.parse('$baseUrl/member/subscriptions/$contractId/request-freeze'),
+        headers: headers,
+        body: jsonEncode(payload),
+      ),
+    );
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> requestMemberRenewal(String contractId) async {
+    final headers = await _headers(authenticated: true);
+    final data = await _send(
+      () => _http.post(
+        Uri.parse('$baseUrl/member/subscriptions/$contractId/request-renewal'),
+        headers: headers,
+        body: jsonEncode({}),
+      ),
+    );
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Uint8List> downloadMemberInvoicePdfBytes(String invoiceId) async {
+    final headers = await _headers(authenticated: true);
+    final res = await _http
+        .get(
+          Uri.parse('$baseUrl/member/subscriptions/invoices/$invoiceId/pdf'),
+          headers: headers,
+        )
+        .timeout(const Duration(seconds: 20));
+    if (res.statusCode == 401) {
+      await onUnauthorized?.call();
+      throw UnauthorizedException();
+    }
+    if (res.statusCode >= 400) {
+      throw ApiException(res.statusCode, _extractError(res, 'Invoice PDF failed'));
+    }
+    return res.bodyBytes;
+  }
+
+  Future<Uint8List> downloadMemberReceiptPdfBytes(String paymentId) async {
+    final headers = await _headers(authenticated: true);
+    final res = await _http
+        .get(
+          Uri.parse('$baseUrl/member/subscriptions/payments/$paymentId/receipt.pdf'),
+          headers: headers,
+        )
+        .timeout(const Duration(seconds: 20));
+    if (res.statusCode == 401) {
+      await onUnauthorized?.call();
+      throw UnauthorizedException();
+    }
+    if (res.statusCode >= 400) {
+      throw ApiException(res.statusCode, _extractError(res, 'Receipt PDF failed'));
+    }
+    return res.bodyBytes;
+  }
 }

@@ -498,6 +498,45 @@ export class CreateMembershipPlanDto {
   allowPartialActivation?: boolean;
 
   @IsOptional()
+  @IsBoolean()
+  freezeAllowed?: boolean;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(365)
+  maxFreezeDaysPerTerm?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(90)
+  minFreezeDays?: number;
+
+  @IsOptional()
+  @IsString()
+  @Matches(INT_STR_REGEX)
+  defaultFreezeFeePaiseStr?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(90)
+  gracePeriodDays?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(50)
+  beneficiaryLimit?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(1440)
+  defaultCheckinCooldownMinutes?: number;
+
+  @IsOptional()
   @IsString()
   @MaxLength(300)
   description?: string;

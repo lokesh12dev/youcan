@@ -202,15 +202,23 @@ export class OwnerDashboardController {
           ? { in: params.allowedBranchIds }
           : undefined;
 
+    const tomorrowUtc = new Date(todayUtc.getTime() + 86400000);
+    const staleFloorCutoff = new Date(nowUtc.getTime() - 120 * 60000);
+
     const [
       customerCount,
       activeContractsCount,
+      frozenContractsCount,
       newMembersMonthCount,
       expiringContractsCount,
       overdueInvoicesCount,
       overduePayablesCount,
       pendingExpensesCount,
       dueRecognitionsCount,
+      todayCheckinsCount,
+      liveFloorCount,
+      todayPtCount,
+      pendingFreezeReqsCount,
     ] = await Promise.all([
       this.prisma.customer.count({
         where: {
@@ -222,6 +230,13 @@ export class OwnerDashboardController {
         where: {
           organizationId: org.id,
           status: 'ACTIVE',
+          ...(branchIdListFilter ? { branchId: branchIdListFilter } : {}),
+        },
+      }),
+      this.prisma.membershipContract.count({
+        where: {
+          organizationId: org.id,
+          status: 'FROZEN',
           ...(branchIdListFilter ? { branchId: branchIdListFilter } : {}),
         },
       }),
@@ -273,6 +288,37 @@ export class OwnerDashboardController {
             organizationId: org.id,
             status: 'ACTIVE',
           },
+        },
+      }),
+      this.prisma.memberAttendanceCheckin.count({
+        where: {
+          organizationId: org.id,
+          accessDecision: { in: ['ALLOWED', 'OVERRIDE_ALLOWED'] },
+          checkinAt: { gte: todayUtc, lt: tomorrowUtc },
+          ...(branchIdListFilter ? { branchId: branchIdListFilter } : {}),
+        },
+      }),
+      this.prisma.memberAttendanceCheckin.count({
+        where: {
+          organizationId: org.id,
+          status: 'ACTIVE_SESSION',
+          accessDecision: { in: ['ALLOWED', 'OVERRIDE_ALLOWED'] },
+          checkinAt: { gte: staleFloorCutoff },
+          ...(branchIdListFilter ? { branchId: branchIdListFilter } : {}),
+        },
+      }),
+      this.prisma.trainingAppointment.count({
+        where: {
+          organizationId: org.id,
+          status: { in: ['SCHEDULED', 'CHECKED_IN', 'COMPLETED'] },
+          scheduledStartAt: { gte: todayUtc, lt: tomorrowUtc },
+          ...(branchIdListFilter ? { branchId: branchIdListFilter } : {}),
+        },
+      }),
+      this.prisma.membershipFreeze.count({
+        where: {
+          organizationId: org.id,
+          status: 'REQUESTED',
         },
       }),
     ]);
@@ -390,11 +436,29 @@ export class OwnerDashboardController {
         label: 'Memberships Expiring',
         category: 'MEMBERS',
         status: hasPhase3Members ? 'LIVE' : 'UNCONFIGURED',
-        scheduledPhase: 3,
+        scheduledPhase: 4,
         value: hasPhase3Members ? String(expiringContractsCount) : null,
         note: hasPhase3Members
-          ? 'Active membership contracts expiring within the next 14 days.'
-          : 'Requires Phase 3 Subscription Renewal Tracking.',
+          ? `${expiringContractsCount} expiring in 14d; ${frozenContractsCount} currently frozen.`
+          : 'Requires Membership Contracts.',
+      },
+      {
+        key: 'daily_checkins',
+        label: 'Today Check-Ins',
+        category: 'OPERATIONS',
+        status: 'LIVE',
+        scheduledPhase: 4,
+        value: String(todayCheckinsCount),
+        note: `${liveFloorCount} estimated on floor right now (non-stale active sessions).`,
+      },
+      {
+        key: 'pt_sessions_today',
+        label: 'PT Sessions Today',
+        category: 'OPERATIONS',
+        status: 'LIVE',
+        scheduledPhase: 4,
+        value: String(todayPtCount),
+        note: 'Scheduled, checked-in, or completed PT sessions for today.',
       },
       {
         key: 'new_leads',
@@ -419,19 +483,19 @@ export class OwnerDashboardController {
         label: 'Low Inventory SKUs',
         category: 'OPERATIONS',
         status: 'UNCONFIGURED',
-        scheduledPhase: 4,
+        scheduledPhase: 8,
         value: null,
-        note: 'Requires Phase 4 Retail Warehouse & Stock Ledger.',
+        note: 'Requires Phase 8 Retail Warehouse & Stock Ledger.',
       },
       {
         key: 'upcoming_payroll',
         label: 'Upcoming Payroll',
         category: 'HRMS',
         status: 'UNCONFIGURED',
-        scheduledPhase: 7,
+        scheduledPhase: 9,
         value: null,
         currency: org.baseCurrency,
-        note: 'Requires Phase 7 HRMS Attendance & Salary Runs.',
+        note: 'Requires Phase 9 HRMS Attendance & Salary Runs.',
       },
     ];
 
@@ -443,6 +507,15 @@ export class OwnerDashboardController {
       targetRoute: string;
     }> = [];
 
+    if (pendingFreezeReqsCount > 0) {
+      todaysActions.push({
+        id: 'pending-freeze-requests',
+        title: `${pendingFreezeReqsCount} Pending Member Freeze Request${pendingFreezeReqsCount === 1 ? '' : 's'}`,
+        detail: 'Approve or review member-requested freeze windows under Memberships.',
+        severity: 'ACTION',
+        targetRoute: '/owner/members',
+      });
+    }
     if (overdueInvoicesCount > 0) {
       todaysActions.push({
         id: 'overdue-receivables',

@@ -94,3 +94,28 @@ export function escapeCsvCell(raw: string | number | null | undefined): string {
   }
   return safe;
 }
+
+export function addDaysUtc(date: Date, days: number): Date {
+  return new Date(date.getTime() + days * 86400000);
+}
+
+export function addMonthsMinusOneDayUtc(date: Date, months: number): Date {
+  const d = new Date(
+    Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + months, date.getUTCDate()),
+  );
+  return addDaysUtc(d, -1);
+}
+
+export function diffCalendarDaysUtc(startDate: Date, endDate: Date): number {
+  const s = Date.UTC(
+    startDate.getUTCFullYear(),
+    startDate.getUTCMonth(),
+    startDate.getUTCDate(),
+  );
+  const e = Date.UTC(
+    endDate.getUTCFullYear(),
+    endDate.getUTCMonth(),
+    endDate.getUTCDate(),
+  );
+  return Math.round((e - s) / 86400000);
+}

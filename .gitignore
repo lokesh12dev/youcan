@@ -25,6 +25,8 @@ Thumbs.db
 *.sqlite3
 *.bak
 .backups/
+forge-backend/.private_uploads/
+forge-backend/.private_uploads_test/
 
 # Node / NestJS / Playwright dependencies & build outputs
 node_modules/

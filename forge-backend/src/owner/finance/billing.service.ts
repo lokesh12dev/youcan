@@ -127,192 +127,9 @@ export class BillingService {
       }
     }
 
-    const created = await this.prisma.$transaction(async (tx) => {
-      await assertBranchInEntityTx(tx, organization.id, legalEntity.id, dto.branchId);
-
-      const customer = await tx.customer.findFirst({
-        where: { id: dto.customerId, organizationId: organization.id },
-      });
-      if (!customer) throw new NotFoundException('Customer not found.');
-
-      if (dto.membershipContractId) {
-        const contract = await tx.membershipContract.findFirst({
-          where: {
-            id: dto.membershipContractId,
-            legalEntityId: legalEntity.id,
-            customerId: customer.id,
-          },
-        });
-        if (!contract) {
-          throw new BadRequestException(
-            'Membership contract does not belong to this customer and entity.',
-          );
-        }
-      }
-
-      const taxCodes = await tx.taxCode.findMany({
-        where: { legalEntityId: legalEntity.id, isActive: true },
-      });
-      const taxCodeById = new Map(taxCodes.map((tc) => [tc.id, tc]));
-
-      const entityAccounts = await tx.account.findMany({
-        where: { legalEntityId: legalEntity.id, isActive: true, isGroup: false },
-      });
-      const acctById = new Map(entityAccounts.map((a) => [a.id, a]));
-      const acctByCode = new Map(entityAccounts.map((a) => [a.code, a]));
-
-      const defaultRevAcct = acctByCode.get(
-        this.defaultRevenueCodeForInvoiceType(dto.invoiceType),
-      );
-
-      let subtotalPaise = 0n;
-      let discountPaise = 0n;
-      let taxTotalPaise = 0n;
-      let grandTotalPaise = 0n;
-
-      const preparedLines: Array<{
-        lineOrder: number;
-        description: string;
-        accountId: string;
-        deferRevenue: boolean;
-        deferralMonths: number | null;
-        quantity: Prisma.Decimal;
-        unitPricePaise: bigint;
-        discountPaise: bigint;
-        taxCodeId: string | null;
-        taxMode: TaxMode;
-        taxableBasePaise: bigint;
-        cgstPaise: bigint;
-        sgstPaise: bigint;
-        igstPaise: bigint;
-        taxPaise: bigint;
-        lineTotalPaise: bigint;
-      }> = [];
-
-      for (let i = 0; i < dto.lines.length; i++) {
-        const line = dto.lines[i];
-        const qtyMilli = this.parseQtyToMilliUnits(line.quantity);
-        const unitPricePaise = MoneyHelper.parseMinorUnitsInput(line.unitPricePaiseStr);
-        const lineDisc = MoneyHelper.parseMinorUnitsInput(line.discountPaiseStr ?? '0');
-
-        const acct = line.accountId
-          ? acctById.get(line.accountId)
-          : defaultRevAcct;
-        if (!acct || acct.accountType !== 'INCOME') {
-          throw new BadRequestException(
-            `Invoice line ${i + 1} must map to an active INCOME ledger account.`,
-          );
-        }
-
-        const taxMode = line.taxMode ?? TaxMode.NONE;
-        const taxCode = line.taxCodeId ? taxCodeById.get(line.taxCodeId) : undefined;
-        if (taxMode !== 'NONE' && !taxCode) {
-          throw new BadRequestException(
-            `Invoice line ${i + 1} requires a valid taxCodeId for taxMode ${taxMode}.`,
-          );
-        }
-
-        const deferRev = Boolean(line.deferRevenue);
-        const defMonths = deferRev ? (line.deferralMonths ?? 1) : null;
-
-        let calc;
-        try {
-          calc = MoneyHelper.calculateLineTotals({
-            quantityMilliUnits: qtyMilli,
-            unitPricePaise,
-            discountPaise: lineDisc,
-            taxMode,
-            taxRateBps: taxCode?.rateBps ?? 0,
-          });
-        } catch (err) {
-          throw new BadRequestException((err as Error).message);
-        }
-
-        const isIntra = taxCode ? taxCode.isIntraStateSplit : true;
-        const cgst = isIntra ? calc.cgstPaise : 0n;
-        const sgst = isIntra ? calc.sgstPaise : 0n;
-        const igst = isIntra ? 0n : calc.taxPaise;
-
-        subtotalPaise += calc.taxableBasePaise;
-        discountPaise += calc.discountPaise;
-        taxTotalPaise += calc.taxPaise;
-        grandTotalPaise += calc.totalPaise;
-
-        preparedLines.push({
-          lineOrder: i + 1,
-          description: line.description.trim(),
-          accountId: acct.id,
-          deferRevenue: deferRev,
-          deferralMonths: defMonths,
-          quantity: new Prisma.Decimal(line.quantity.trim()),
-          unitPricePaise,
-          discountPaise: calc.discountPaise,
-          taxCodeId: taxCode?.id ?? null,
-          taxMode,
-          taxableBasePaise: calc.taxableBasePaise,
-          cgstPaise: cgst,
-          sgstPaise: sgst,
-          igstPaise: igst,
-          taxPaise: calc.taxPaise,
-          lineTotalPaise: calc.totalPaise,
-        });
-      }
-
-      if (grandTotalPaise <= 0n) {
-        throw new BadRequestException(
-          'Invoice grand total must be greater than zero.',
-        );
-      }
-
-      const draftNumber = await allocateOperationalNumberTx(
-        tx,
-        organization.id,
-        legalEntity.id,
-        'INV_DRAFT',
-        'DRAFT-INV',
-      );
-
-      const draft = await tx.invoice.create({
-        data: {
-          organizationId: organization.id,
-          legalEntityId: legalEntity.id,
-          branchId: dto.branchId,
-          customerId: customer.id,
-          membershipContractId: dto.membershipContractId ?? null,
-          invoiceType: dto.invoiceType,
-          draftNumber,
-          status: 'DRAFT',
-          paymentStatus: 'UNPAID',
-          issueDate: parseIsoDateStrict(dto.issueDate),
-          serviceStartDate: dto.serviceStartDate
-            ? parseIsoDateStrict(dto.serviceStartDate)
-            : parseIsoDateStrict(dto.issueDate),
-          serviceEndDate: dto.serviceEndDate
-            ? parseIsoDateStrict(dto.serviceEndDate)
-            : null,
-          dueDate: parseIsoDateStrict(dto.dueDate),
-          currency: organization.baseCurrency,
-          subtotalPaise,
-          discountPaise,
-          taxTotalPaise,
-          grandTotalPaise,
-          paidPaise: 0n,
-          creditedPaise: 0n,
-          outstandingPaise: grandTotalPaise,
-          notes: dto.notes?.trim() || null,
-          paymentTerms: dto.paymentTerms?.trim() || null,
-          idempotencyKey: dto.idempotencyKey ?? null,
-          createdByUserId: actorUserId,
-          lines: { create: preparedLines },
-        },
-        include: this.invoiceInclude(),
-      });
-
-      if (dto.postImmediately) {
-        return this.postInvoiceInternalTx(tx, draft.id, actorUserId);
-      }
-      return draft;
-    });
+    const created = await this.prisma.$transaction((tx) =>
+      this.createInvoiceInTx(tx, organization.id, legalEntity.id, actorUserId, dto),
+    );
 
     await this.auditService.record({
       organizationId: organization.id,
@@ -336,6 +153,202 @@ export class BillingService {
         organization.currencyExponent,
       ),
     };
+  }
+
+  async createInvoiceInTx(
+    tx: Prisma.TransactionClient,
+    organizationId: string,
+    legalEntityId: string,
+    actorUserId: string,
+    dto: CreateInvoiceDto,
+  ) {
+    const organization = await tx.organization.findUniqueOrThrow({
+      where: { id: organizationId },
+    });
+    await assertBranchInEntityTx(tx, organization.id, legalEntityId, dto.branchId);
+
+    const customer = await tx.customer.findFirst({
+      where: { id: dto.customerId, organizationId: organization.id },
+    });
+    if (!customer) throw new NotFoundException('Customer not found.');
+
+    if (dto.membershipContractId) {
+      const contract = await tx.membershipContract.findFirst({
+        where: {
+          id: dto.membershipContractId,
+          legalEntityId,
+          customerId: customer.id,
+        },
+      });
+      if (!contract) {
+        throw new BadRequestException(
+          'Membership contract does not belong to this customer and entity.',
+        );
+      }
+    }
+
+    const taxCodes = await tx.taxCode.findMany({
+      where: { legalEntityId, isActive: true },
+    });
+    const taxCodeById = new Map(taxCodes.map((tc) => [tc.id, tc]));
+
+    const entityAccounts = await tx.account.findMany({
+      where: { legalEntityId, isActive: true, isGroup: false },
+    });
+    const acctById = new Map(entityAccounts.map((a) => [a.id, a]));
+    const acctByCode = new Map(entityAccounts.map((a) => [a.code, a]));
+
+    const defaultRevAcct = acctByCode.get(
+      this.defaultRevenueCodeForInvoiceType(dto.invoiceType),
+    );
+
+    let subtotalPaise = 0n;
+    let discountPaise = 0n;
+    let taxTotalPaise = 0n;
+    let grandTotalPaise = 0n;
+
+    const preparedLines: Array<{
+      lineOrder: number;
+      description: string;
+      accountId: string;
+      deferRevenue: boolean;
+      deferralMonths: number | null;
+      quantity: Prisma.Decimal;
+      unitPricePaise: bigint;
+      discountPaise: bigint;
+      taxCodeId: string | null;
+      taxMode: TaxMode;
+      taxableBasePaise: bigint;
+      cgstPaise: bigint;
+      sgstPaise: bigint;
+      igstPaise: bigint;
+      taxPaise: bigint;
+      lineTotalPaise: bigint;
+    }> = [];
+
+    for (let i = 0; i < dto.lines.length; i++) {
+      const line = dto.lines[i];
+      const qtyMilli = this.parseQtyToMilliUnits(line.quantity);
+      const unitPricePaise = MoneyHelper.parseMinorUnitsInput(line.unitPricePaiseStr);
+      const lineDisc = MoneyHelper.parseMinorUnitsInput(line.discountPaiseStr ?? '0');
+
+      const acct = line.accountId
+        ? acctById.get(line.accountId)
+        : defaultRevAcct;
+      if (!acct || (acct.accountType !== 'INCOME' && acct.subType !== 'DEFERRED_REVENUE')) {
+        throw new BadRequestException(
+          `Invoice line ${i + 1} must map to an active INCOME or DEFERRED_REVENUE ledger account.`,
+        );
+      }
+
+      const taxMode = line.taxMode ?? TaxMode.NONE;
+      const taxCode = line.taxCodeId ? taxCodeById.get(line.taxCodeId) : undefined;
+      if (taxMode !== 'NONE' && !taxCode) {
+        throw new BadRequestException(
+          `Invoice line ${i + 1} requires a valid taxCodeId for taxMode ${taxMode}.`,
+        );
+      }
+
+      const deferRev = Boolean(line.deferRevenue);
+      const defMonths = deferRev ? (line.deferralMonths ?? 1) : null;
+
+      let calc;
+      try {
+        calc = MoneyHelper.calculateLineTotals({
+          quantityMilliUnits: qtyMilli,
+          unitPricePaise,
+          discountPaise: lineDisc,
+          taxMode,
+          taxRateBps: taxCode?.rateBps ?? 0,
+        });
+      } catch (err) {
+        throw new BadRequestException((err as Error).message);
+      }
+
+      const isIntra = taxCode ? taxCode.isIntraStateSplit : true;
+      const cgst = isIntra ? calc.cgstPaise : 0n;
+      const sgst = isIntra ? calc.sgstPaise : 0n;
+      const igst = isIntra ? 0n : calc.taxPaise;
+
+      subtotalPaise += calc.taxableBasePaise;
+      discountPaise += calc.discountPaise;
+      taxTotalPaise += calc.taxPaise;
+      grandTotalPaise += calc.totalPaise;
+
+      preparedLines.push({
+        lineOrder: i + 1,
+        description: line.description.trim(),
+        accountId: acct.id,
+        deferRevenue: deferRev,
+        deferralMonths: defMonths,
+        quantity: new Prisma.Decimal(line.quantity.trim()),
+        unitPricePaise,
+        discountPaise: calc.discountPaise,
+        taxCodeId: taxCode?.id ?? null,
+        taxMode,
+        taxableBasePaise: calc.taxableBasePaise,
+        cgstPaise: cgst,
+        sgstPaise: sgst,
+        igstPaise: igst,
+        taxPaise: calc.taxPaise,
+        lineTotalPaise: calc.totalPaise,
+      });
+    }
+
+    if (grandTotalPaise <= 0n) {
+      throw new BadRequestException(
+        'Invoice grand total must be greater than zero.',
+      );
+    }
+
+    const draftNumber = await allocateOperationalNumberTx(
+      tx,
+      organization.id,
+      legalEntityId,
+      'INV_DRAFT',
+      'DRAFT-INV',
+    );
+
+    const draft = await tx.invoice.create({
+      data: {
+        organizationId: organization.id,
+        legalEntityId,
+        branchId: dto.branchId,
+        customerId: customer.id,
+        membershipContractId: dto.membershipContractId ?? null,
+        invoiceType: dto.invoiceType,
+        draftNumber,
+        status: 'DRAFT',
+        paymentStatus: 'UNPAID',
+        issueDate: parseIsoDateStrict(dto.issueDate),
+        serviceStartDate: dto.serviceStartDate
+          ? parseIsoDateStrict(dto.serviceStartDate)
+          : parseIsoDateStrict(dto.issueDate),
+        serviceEndDate: dto.serviceEndDate
+          ? parseIsoDateStrict(dto.serviceEndDate)
+          : null,
+        dueDate: parseIsoDateStrict(dto.dueDate),
+        currency: organization.baseCurrency,
+        subtotalPaise,
+        discountPaise,
+        taxTotalPaise,
+        grandTotalPaise,
+        paidPaise: 0n,
+        creditedPaise: 0n,
+        outstandingPaise: grandTotalPaise,
+        notes: dto.notes?.trim() || null,
+        paymentTerms: dto.paymentTerms?.trim() || null,
+        idempotencyKey: dto.idempotencyKey ?? null,
+        createdByUserId: actorUserId,
+        lines: { create: preparedLines },
+      },
+      include: this.invoiceInclude(),
+    });
+
+    if (dto.postImmediately) {
+      return this.postInvoiceInternalTx(tx, draft.id, actorUserId);
+    }
+    return draft;
   }
 
   async postInvoice(
@@ -1654,58 +1667,9 @@ export class BillingService {
       );
     }
 
-    const created = await this.prisma.$transaction(async (tx) => {
-      await assertBranchInEntityTx(tx, organization.id, legalEntity.id, dto.branchId);
-      const customer = await tx.customer.findFirst({
-        where: { id: dto.customerId, organizationId: organization.id },
-      });
-      if (!customer) throw new NotFoundException('Customer not found.');
-
-      if (dto.invoiceId) {
-        const inv = await tx.invoice.findFirst({
-          where: {
-            id: dto.invoiceId,
-            legalEntityId: legalEntity.id,
-            customerId: customer.id,
-            status: 'POSTED',
-          },
-        });
-        if (!inv) {
-          throw new NotFoundException('Source posted invoice not found for customer.');
-        }
-        if (totalAmount > inv.grandTotalPaise - inv.creditedPaise) {
-          throw new ConflictException(
-            'Credit Note amount exceeds remaining uncredited value on source invoice.',
-          );
-        }
-      }
-
-      const draft = await tx.creditNote.create({
-        data: {
-          organizationId: organization.id,
-          legalEntityId: legalEntity.id,
-          branchId: dto.branchId,
-          customerId: customer.id,
-          invoiceId: dto.invoiceId ?? null,
-          status: 'DRAFT',
-          issueDate: parseIsoDateStrict(dto.issueDate),
-          reason: dto.reason.trim(),
-          subtotalReversalPaise: subtotalRev,
-          taxReversalPaise: taxRev,
-          totalAmountPaise: totalAmount,
-          adjustsDeferredRevenuePaise: adjDeferred,
-          adjustsRecognizedRevenuePaise: adjRecognized,
-          idempotencyKey: dto.idempotencyKey ?? null,
-          createdByUserId: actorUserId,
-        },
-        include: { customer: { select: { id: true, customerCode: true, fullName: true } } },
-      });
-
-      if (dto.postImmediately) {
-        return this.postCreditNoteInternalTx(tx, draft.id, actorUserId);
-      }
-      return draft;
-    });
+    const created = await this.prisma.$transaction((tx) =>
+      this.createCreditNoteInTx(tx, organization.id, legalEntity.id, actorUserId, dto),
+    );
 
     await this.auditService.record({
       organizationId: organization.id,
@@ -1728,6 +1692,84 @@ export class BillingService {
         organization.currencyExponent,
       ),
     };
+  }
+
+  async createCreditNoteInTx(
+    tx: Prisma.TransactionClient,
+    organizationId: string,
+    legalEntityId: string,
+    actorUserId: string,
+    dto: CreateCreditNoteDto,
+  ) {
+    const subtotalRev = MoneyHelper.parseMinorUnitsInput(dto.subtotalReversalPaiseStr);
+    const taxRev = MoneyHelper.parseMinorUnitsInput(dto.taxReversalPaiseStr ?? '0');
+    const totalAmount = subtotalRev + taxRev;
+
+    const adjDeferred =
+      dto.adjustsDeferredRevenuePaiseStr !== undefined
+        ? MoneyHelper.parseMinorUnitsInput(dto.adjustsDeferredRevenuePaiseStr)
+        : 0n;
+    const adjRecognized =
+      dto.adjustsRecognizedRevenuePaiseStr !== undefined
+        ? MoneyHelper.parseMinorUnitsInput(dto.adjustsRecognizedRevenuePaiseStr)
+        : subtotalRev - adjDeferred;
+
+    if (adjDeferred < 0n || adjRecognized < 0n || adjDeferred + adjRecognized !== subtotalRev) {
+      throw new BadRequestException(
+        'adjustsDeferredRevenuePaiseStr + adjustsRecognizedRevenuePaiseStr must equal subtotalReversalPaiseStr.',
+      );
+    }
+
+    await assertBranchInEntityTx(tx, organizationId, legalEntityId, dto.branchId);
+    const customer = await tx.customer.findFirst({
+      where: { id: dto.customerId, organizationId },
+    });
+    if (!customer) throw new NotFoundException('Customer not found.');
+
+    if (dto.invoiceId) {
+      const inv = await tx.invoice.findFirst({
+        where: {
+          id: dto.invoiceId,
+          legalEntityId,
+          customerId: customer.id,
+          status: 'POSTED',
+        },
+      });
+      if (!inv) {
+        throw new NotFoundException('Source posted invoice not found for customer.');
+      }
+      if (totalAmount > inv.grandTotalPaise - inv.creditedPaise) {
+        throw new ConflictException(
+          'Credit Note amount exceeds remaining uncredited value on source invoice.',
+        );
+      }
+    }
+
+    const draft = await tx.creditNote.create({
+      data: {
+        organizationId,
+        legalEntityId,
+        branchId: dto.branchId,
+        customerId: customer.id,
+        invoiceId: dto.invoiceId ?? null,
+        status: 'DRAFT',
+        issueDate: parseIsoDateStrict(dto.issueDate),
+        reason: dto.reason.trim(),
+        subtotalReversalPaise: subtotalRev,
+        taxReversalPaise: taxRev,
+        totalAmountPaise: totalAmount,
+        adjustsDeferredRevenuePaise: adjDeferred,
+        adjustsRecognizedRevenuePaise: adjRecognized,
+        idempotencyKey: dto.idempotencyKey ?? null,
+        createdByUserId: actorUserId,
+      },
+      include: { customer: { select: { id: true, customerCode: true, fullName: true } } },
+    });
+
+    if (dto.postImmediately) {
+      return this.postCreditNoteInternalTx(tx, draft.id, actorUserId);
+    }
+    return draft;
   }
 
   async postCreditNote(

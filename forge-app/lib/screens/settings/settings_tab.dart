@@ -3,6 +3,7 @@ import '../../core/storage/sync_service.dart';
 import '../../models/user_role.dart';
 import '../../services/api_client.dart';
 import '../../theme/forge_theme.dart';
+import 'member_portal_screen.dart';
 
 class SettingsTab extends StatefulWidget {
   const SettingsTab({
@@ -119,6 +120,28 @@ class _SettingsTabState extends State<SettingsTab> {
                   '${widget.session.email ?? widget.session.phone ?? widget.session.userId}\nRole: Individual Member (Pilot)',
                 ),
                 isThreeLine: true,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Card(
+              child: ListTile(
+                key: const Key('settings-member-portal-btn'),
+                leading: const Icon(Icons.qr_code_2, color: ForgeColors.charcoal),
+                title: const Text(
+                  'Gym Membership Portal & Card',
+                  style: TextStyle(fontWeight: FontWeight.w800),
+                ),
+                subtitle: const Text(
+                  'Digital QR entry card, active plans, PT sessions & invoices',
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => MemberPortalScreen(api: widget.sync.api),
+                    ),
+                  );
+                },
               ),
             ),
             const SizedBox(height: 10),

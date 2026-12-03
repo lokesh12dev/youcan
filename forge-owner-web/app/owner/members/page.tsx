@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Plus, ShieldCheck } from 'lucide-react';
 import { useOwnerApp } from '@/components/owner-provider';
 import { OwnerShell } from '@/components/shell/OwnerShell';
@@ -12,6 +12,7 @@ import { ApiClientError } from '@/lib/api';
 import { accountingApi } from '@/lib/accounting-api';
 import { CustomerListItemDto, financeApi } from '@/lib/finance-api';
 import { decimalToPaiseStr, formatMinorUnits } from '@/lib/money';
+import { ContractDetailDto, operationsApi } from '@/lib/operations-api';
 
 export default function MembersPlansPage() {
   const {
@@ -24,7 +25,7 @@ export default function MembersPlansPage() {
     pushToast,
   } = useOwnerApp();
   const { mode, toggleMode } = useFinanceViewMode();
-  const branches = activeWorkspace?.branches ?? [];
+  const branches = useMemo(() => activeWorkspace?.branches ?? [], [activeWorkspace]);
 
   const [tab, setTab] = useState<'CLIENTS' | 'PLANS' | 'CONTRACTS'>('CLIENTS');
   const [customers, setCustomers] = useState<CustomerListItemDto[]>([]);
@@ -35,12 +36,47 @@ export default function MembersPlansPage() {
   const [loading, setLoading] = useState(true);
   const [errorText, setErrorText] = useState<string | null>(null);
 
-  // Client 360 Drawer
+  // Client 360 Drawer + Portal Invite + QR Card
   const [selected360, setSelected360] = useState<Record<string, unknown> | null>(null);
   const [c360Tab, setC360Tab] = useState<'OVERVIEW' | 'INVOICES' | 'PAYMENTS' | 'TIMELINE'>('OVERVIEW');
   const [commDate, setCommDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [commAmt, setCommAmt] = useState('');
   const [commNote, setCommNote] = useState('');
+  const [inviteOut, setInviteOut] = useState<{ inviteToken: string; expiresAt: string } | null>(null);
+  const [cardOut, setCardOut] = useState<{ qrPayload: string; shortCode: string; qrSvg: string; expiresAt: string } | null>(null);
+
+  // Plan Versioning Modal
+  const [verPlanId, setVerPlanId] = useState<string | null>(null);
+  const [verPrice, setVerPrice] = useState('');
+  const [verSummary, setVerSummary] = useState('');
+
+  // Contract Lifecycle Drawer
+  const [contractDetail, setContractDetail] = useState<ContractDetailDto | null>(null);
+  const [lcAction, setLcAction] = useState<'RENEW' | 'FREEZE' | 'EXTEND' | 'CHANGE' | 'CANCEL' | 'BENEFICIARY'>('RENEW');
+  const [lcBusy, setLcBusy] = useState(false);
+  const [rnKind, setRnKind] = useState<'EARLY' | 'ON_EXPIRY' | 'LATE'>('EARLY');
+  const [rnPlanId, setRnPlanId] = useState('');
+  const [frStart, setFrStart] = useState(() => new Date().toISOString().slice(0, 10));
+  const [frEnd, setFrEnd] = useState(() => new Date(Date.now() + 9 * 86400000).toISOString().slice(0, 10));
+  const [frFee, setFrFee] = useState('0.00');
+  const [frPauseRev, setFrPauseRev] = useState(true);
+  const [frReason, setFrReason] = useState('Travel freeze request');
+  const [ufDate, setUfDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [exType, setExType] = useState<'COMPLIMENTARY' | 'PAID'>('COMPLIMENTARY');
+  const [exDays, setExDays] = useState('7');
+  const [exAmt, setExAmt] = useState('500.00');
+  const [exReason, setExReason] = useState('Goodwill facility compensation');
+  const [chPlanId, setChPlanId] = useState('');
+  const [chDate, setChDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [chReason, setChReason] = useState('Member plan upgrade/downgrade');
+  const [chPreview, setChPreview] = useState<Awaited<ReturnType<typeof operationsApi.previewPlanChange>> | null>(null);
+  const [cnDate, setCnDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [cnAction, setCnAction] = useState<'STOP_IMMEDIATE' | 'END_OF_TERM'>('STOP_IMMEDIATE');
+  const [cnCat, setCnCat] = useState('RELOCATION');
+  const [cnDetail, setCnDetail] = useState('Relocated out of city');
+  const [cnRefund, setCnRefund] = useState('0.00');
+  const [cnIssueCn, setCnIssueCn] = useState(false);
+  const [benCustId, setBenCustId] = useState('');
 
   // New Customer Modal
   const [custOpen, setCustOpen] = useState(false);
@@ -160,9 +196,64 @@ export default function MembersPlansPage() {
     try {
       const res = await financeApi.getCustomer360(activeOrgId, customerId);
       setSelected360(res);
+      setInviteOut(null);
+      setCardOut(null);
       setC360Tab('OVERVIEW');
     } catch (err: unknown) {
       pushToast(err instanceof ApiClientError ? err.message : 'Failed to load Client 360.', 'error');
+    }
+  };
+
+  const openContractLifecycle = async (contractId: string) => {
+    try {
+      const res = await operationsApi.getContractDetail(activeOrgId, contractId);
+      setContractDetail(res);
+      setChPreview(null);
+      if (plans[0]) {
+        setRnPlanId(res.plan?.id ?? String(plans[0].id));
+        setChPlanId(String(plans[0].id));
+      }
+      if (customers[0]) setBenCustId(customers[0].id);
+    } catch (err: unknown) {
+      pushToast(err instanceof ApiClientError ? err.message : 'Failed to load contract lifecycle.', 'error');
+    }
+  };
+
+  const handleMintInvite = async (customerId: string) => {
+    try {
+      const res = await operationsApi.createInvitation(activeOrgId, customerId, { expiresInHours: 72 });
+      setInviteOut({ inviteToken: res.inviteToken, expiresAt: res.expiresAt });
+      pushToast('Single-use FORGE Member Portal invite generated.', 'success');
+    } catch (err: unknown) {
+      pushToast(err instanceof ApiClientError ? err.message : 'Failed to issue invitation.', 'error');
+    }
+  };
+
+  const handleIssueCardPass = async (customerId: string) => {
+    try {
+      const res = await operationsApi.issueAccessToken(activeOrgId, customerId, { ttlMinutes: 30 });
+      setCardOut({ qrPayload: res.qrPayload, shortCode: res.shortCode, qrSvg: res.qrSvg, expiresAt: res.expiresAt });
+      pushToast(`Digital QR pass minted (${res.shortCode}).`, 'success');
+    } catch (err: unknown) {
+      pushToast(err instanceof ApiClientError ? err.message : 'Could not issue pass (check contract status).', 'error');
+    }
+  };
+
+  const handleCreatePlanVersion = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!verPlanId) return;
+    try {
+      await operationsApi.updatePlanVersion(activeOrgId, verPlanId, {
+        pricePaiseStr: decimalToPaiseStr(verPrice),
+        changeSummary: verSummary || 'Updated tariff version',
+      });
+      pushToast('New immutable plan version created (existing contracts preserved).', 'success');
+      setVerPlanId(null);
+      setVerPrice('');
+      setVerSummary('');
+      loadAll();
+    } catch (err: unknown) {
+      pushToast(err instanceof ApiClientError ? err.message : 'Failed to update plan version.', 'error');
     }
   };
 
@@ -370,6 +461,21 @@ export default function MembersPlansPage() {
                   <div style={{ fontSize: 12, color: 'var(--forge-ink-muted)', marginTop: 6 }}>
                     {String(p.durationDays)} days • {String(p.recognitionPolicy)} • Partial Activation: {p.allowPartialActivation ? 'Allowed' : 'Strict Paid'}
                   </div>
+                  {hasPermission('PLAN_MANAGE') ? (
+                    <div style={{ marginTop: 10 }}>
+                      <button
+                        type="button"
+                        className="forge-btn-secondary"
+                        style={{ fontSize: 11, padding: '4px 10px' }}
+                        onClick={() => {
+                          setVerPlanId(String(p.id));
+                          setVerPrice((p.price as { amountDecimal: string }).amountDecimal);
+                        }}
+                      >
+                        New Plan Version
+                      </button>
+                    </div>
+                  ) : null}
                 </div>
               ))}
             </div>
@@ -383,14 +489,21 @@ export default function MembersPlansPage() {
                 contracts.map((c) => {
                   const cust = c.customer as { fullName: string; customerCode: string };
                   return (
-                    <div key={String(c.id)} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: 10, borderRadius: 10, border: '1px solid var(--forge-border)', fontSize: 12 }}>
+                    <div key={String(c.id)} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: 10, borderRadius: 10, border: '1px solid var(--forge-border)', fontSize: 12, flexWrap: 'wrap', gap: 8 }}>
                       <div>
                         <strong>{String(c.contractNumber)}</strong> — {cust.fullName} • {String(c.planName)}
                         <div style={{ color: 'var(--forge-ink-muted)' }}>
                           {String(c.startDate)} → {String(c.endDate)} • Payment: {String(c.paymentStatus)}
                         </div>
                       </div>
-                      <StatusBadge status={c.status === 'ACTIVE' ? 'ACTIVE' : 'SETUP'} label={String(c.status)} />
+                      <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                        <StatusBadge status={c.status === 'ACTIVE' ? 'ACTIVE' : 'SETUP'} label={String(c.status)} />
+                        {hasPermission('MEMBERSHIP_LIFECYCLE_READ') ? (
+                          <button type="button" className="forge-btn-primary" style={{ fontSize: 11, padding: '4px 10px' }} onClick={() => openContractLifecycle(String(c.id))}>
+                            Lifecycle
+                          </button>
+                        ) : null}
+                      </div>
                     </div>
                   );
                 })
@@ -437,15 +550,52 @@ export default function MembersPlansPage() {
               </div>
 
               {c360Tab === 'OVERVIEW' ? (
-                <form onSubmit={handleAddCommitment} className="forge-card" style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  <strong>Log Collection Commitment</strong>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
-                    <input type="date" className="forge-input" value={commDate} onChange={(e) => setCommDate(e.target.value)} required />
-                    <input className="forge-input" placeholder="Amount INR" value={commAmt} onChange={(e) => setCommAmt(e.target.value)} required />
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  <div className="forge-card" style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <strong>Member App Portal & Digital Card</strong>
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      {hasPermission('MEMBERSHIP_LIFECYCLE_WRITE') && !ov.linkedUserId ? (
+                        <button type="button" className="forge-btn-primary" style={{ fontSize: 11, padding: '5px 10px' }} onClick={() => handleMintInvite(String(ov.id))}>
+                          Issue Portal Invite Token
+                        </button>
+                      ) : null}
+                      {hasPermission('ATTENDANCE_CHECKIN') ? (
+                        <button type="button" className="forge-btn-secondary" style={{ fontSize: 11, padding: '5px 10px' }} onClick={() => handleIssueCardPass(String(ov.id))}>
+                          Mint QR Entry Pass
+                        </button>
+                      ) : null}
+                    </div>
+                    {inviteOut ? (
+                      <div style={{ padding: 8, borderRadius: 8, backgroundColor: 'var(--forge-surface-muted)', wordBreak: 'break-all' }}>
+                        <div><strong>Invite Token:</strong> <code>{inviteOut.inviteToken}</code></div>
+                        <div style={{ fontSize: 10, color: 'var(--forge-ink-muted)' }}>Expires {inviteOut.expiresAt.slice(0, 16)} • Share explicitly with member</div>
+                      </div>
+                    ) : null}
+                    {cardOut ? (
+                      <div style={{ padding: 8, borderRadius: 8, border: '1px solid var(--forge-border)', display: 'flex', gap: 12, alignItems: 'center' }}>
+                        <img
+                          src={`data:image/svg+xml;utf8,${encodeURIComponent(cardOut.qrSvg)}`}
+                          alt={`Digital card ${cardOut.shortCode}`}
+                          style={{ width: 84, height: 84, flexShrink: 0, borderRadius: 6, backgroundColor: '#ffffff' }}
+                        />
+                        <div style={{ fontSize: 11, minWidth: 0 }}>
+                          <strong>Code: {cardOut.shortCode}</strong>
+                          <div style={{ color: 'var(--forge-ink-muted)', wordBreak: 'break-all' }}>{cardOut.qrPayload}</div>
+                        </div>
+                      </div>
+                    ) : null}
                   </div>
-                  <input className="forge-input" placeholder="Promised payment note" value={commNote} onChange={(e) => setCommNote(e.target.value)} required />
-                  <button type="submit" className="forge-btn-secondary" style={{ fontSize: 11 }}>Save Commitment</button>
-                </form>
+
+                  <form onSubmit={handleAddCommitment} className="forge-card" style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <strong>Log Collection Commitment</strong>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                      <input type="date" className="forge-input" value={commDate} onChange={(e) => setCommDate(e.target.value)} required />
+                      <input className="forge-input" placeholder="Amount INR" value={commAmt} onChange={(e) => setCommAmt(e.target.value)} required />
+                    </div>
+                    <input className="forge-input" placeholder="Promised payment note" value={commNote} onChange={(e) => setCommNote(e.target.value)} required />
+                    <button type="submit" className="forge-btn-secondary" style={{ fontSize: 11 }}>Save Commitment</button>
+                  </form>
+                </div>
               ) : null}
 
               {c360Tab === 'INVOICES' ? (
@@ -609,6 +759,238 @@ export default function MembersPlansPage() {
           </div>
         </form>
       </Modal>
+
+      <Modal open={Boolean(verPlanId)} title="Create Immutable Plan Version" onClose={() => setVerPlanId(null)}>
+        <form onSubmit={handleCreatePlanVersion} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <label style={{ fontSize: 12, fontWeight: 700 }}>New Price (INR)<input className="forge-input" style={{ marginTop: 4 }} value={verPrice} onChange={(e) => setVerPrice(e.target.value)} required /></label>
+          <label style={{ fontSize: 12, fontWeight: 700 }}>Change Summary<input className="forge-input" style={{ marginTop: 4 }} value={verSummary} onChange={(e) => setVerSummary(e.target.value)} placeholder="Q1 tariff revision" /></label>
+          <button type="submit" className="forge-btn-primary">Publish New Version</button>
+        </form>
+      </Modal>
+
+      <Drawer open={Boolean(contractDetail)} title={contractDetail ? `Contract ${contractDetail.contractNumber}` : 'Contract Lifecycle'} onClose={() => setContractDetail(null)}>
+        {contractDetail ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12, fontSize: 12 }}>
+            <div className="forge-card" style={{ padding: 12 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <strong>{contractDetail.customer.fullName} — {contractDetail.planName} (v{contractDetail.versionNumber})</strong>
+                <StatusBadge status={contractDetail.status === 'ACTIVE' ? 'ACTIVE' : 'SETUP'} label={contractDetail.status} />
+              </div>
+              <div style={{ color: 'var(--forge-ink-muted)', marginTop: 4 }}>
+                Term: {contractDetail.startDate} → {contractDetail.endDate} (Orig {contractDetail.originalEndDate})
+              </div>
+              <div style={{ color: 'var(--forge-ink-muted)', marginTop: 2 }}>
+                Frozen: {contractDetail.totalFrozenDays}/{contractDetail.maxFreezeDays}d • Extended: {contractDetail.totalExtendedDays}d • Seats: {contractDetail.beneficiaries.length}/{contractDetail.seatLimit}
+              </div>
+            </div>
+
+            {hasPermission('MEMBERSHIP_LIFECYCLE_WRITE') ? (
+              <div className="forge-card" style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                  {(['RENEW', 'FREEZE', 'EXTEND', 'CHANGE', 'CANCEL', 'BENEFICIARY'] as const).map((a) => (
+                    <button key={a} type="button" className={lcAction === a ? 'forge-btn-primary' : 'forge-btn-secondary'} style={{ padding: '4px 8px', fontSize: 10 }} onClick={() => setLcAction(a)}>
+                      {a}
+                    </button>
+                  ))}
+                </div>
+
+                {lcAction === 'RENEW' ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <select className="forge-select" value={rnKind} onChange={(e) => setRnKind(e.target.value as typeof rnKind)}>
+                      <option value="EARLY">Early Renewal (Chains End + 1)</option>
+                      <option value="ON_EXPIRY">On Expiry</option>
+                      <option value="LATE">Late Renewal (Today)</option>
+                    </select>
+                    <select className="forge-select" value={rnPlanId} onChange={(e) => setRnPlanId(e.target.value)}>
+                      {plans.map((p) => <option key={String(p.id)} value={String(p.id)}>{String(p.name)}</option>)}
+                    </select>
+                    <button type="button" className="forge-btn-primary" disabled={lcBusy} onClick={async () => {
+                      setLcBusy(true);
+                      try {
+                        const out = await operationsApi.renewContract(activeOrgId, contractDetail.id, { planId: rnPlanId, renewalKind: rnKind });
+                        setContractDetail(out.contract);
+                        pushToast(`Renewed into ${out.contract.contractNumber}`, 'success');
+                        loadAll();
+                      } catch (e: unknown) { pushToast((e as Error).message, 'error'); }
+                      finally { setLcBusy(false); }
+                    }}>Confirm Renewal</button>
+                  </div>
+                ) : null}
+
+                {lcAction === 'FREEZE' ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    {contractDetail.status === 'FROZEN' ? (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                        <input type="date" className="forge-input" value={ufDate} onChange={(e) => setUfDate(e.target.value)} />
+                        <button type="button" className="forge-btn-primary" disabled={lcBusy} onClick={async () => {
+                          setLcBusy(true);
+                          try {
+                            const out = await operationsApi.unfreezeContract(activeOrgId, contractDetail.id, { actualEndDate: ufDate });
+                            setContractDetail(out.contract);
+                            pushToast(`Unfrozen (+${out.unfrozenDaysApplied}d extended once).`, 'success');
+                            loadAll();
+                          } catch (e: unknown) { pushToast((e as Error).message, 'error'); }
+                          finally { setLcBusy(false); }
+                        }}>Unfreeze & Shift Dates</button>
+                      </div>
+                    ) : (
+                      <>
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                          <input type="date" className="forge-input" value={frStart} onChange={(e) => setFrStart(e.target.value)} />
+                          <input type="date" className="forge-input" value={frEnd} onChange={(e) => setFrEnd(e.target.value)} />
+                        </div>
+                        <input className="forge-input" value={frFee} onChange={(e) => setFrFee(e.target.value)} placeholder="Freeze fee INR (e.g. 500.00 or 0.00)" />
+                        <input className="forge-input" value={frReason} onChange={(e) => setFrReason(e.target.value)} placeholder="Freeze reason" />
+                        <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                          <input type="checkbox" checked={frPauseRev} onChange={(e) => setFrPauseRev(e.target.checked)} />
+                          Pause future deferred revenue recognition during freeze
+                        </label>
+                        <button type="button" className="forge-btn-primary" disabled={lcBusy} onClick={async () => {
+                          setLcBusy(true);
+                          try {
+                            const out = await operationsApi.freezeContract(activeOrgId, contractDetail.id, { startDate: frStart, plannedEndDate: frEnd, freezeFeePaiseStr: decimalToPaiseStr(frFee), pauseRevenueRecognition: frPauseRev, reason: frReason });
+                            setContractDetail(out.contract);
+                            pushToast('Membership frozen cleanly.', 'success');
+                            loadAll();
+                          } catch (e: unknown) { pushToast((e as Error).message, 'error'); }
+                          finally { setLcBusy(false); }
+                        }}>Freeze Membership</button>
+                      </>
+                    )}
+                    {contractDetail.freezes.filter((f) => f.status === 'REQUESTED').map((fr) => (
+                      <button key={fr.id} type="button" className="forge-btn-secondary" onClick={async () => {
+                        const out = await operationsApi.approveFreezeRequest(activeOrgId, fr.id);
+                        setContractDetail(out.contract);
+                        pushToast('Approved member freeze request.', 'success');
+                        loadAll();
+                      }}>Approve Member Freeze Request ({fr.startDate} → {fr.plannedEndDate})</button>
+                    ))}
+                  </div>
+                ) : null}
+
+                {lcAction === 'EXTEND' ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <select className="forge-select" value={exType} onChange={(e) => setExType(e.target.value as typeof exType)}>
+                      <option value="COMPLIMENTARY">Complimentary Extension (No GL Revenue)</option>
+                      <option value="PAID">Paid Extension (Invoice 4xxx/2110)</option>
+                    </select>
+                    <input className="forge-input" value={exDays} onChange={(e) => setExDays(e.target.value)} placeholder="Days added" />
+                    {exType === 'PAID' ? <input className="forge-input" value={exAmt} onChange={(e) => setExAmt(e.target.value)} placeholder="Amount INR" /> : null}
+                    <input className="forge-input" value={exReason} onChange={(e) => setExReason(e.target.value)} placeholder="Extension reason" />
+                    <button type="button" className="forge-btn-primary" disabled={lcBusy} onClick={async () => {
+                      setLcBusy(true);
+                      try {
+                        const out = await operationsApi.extendContract(activeOrgId, contractDetail.id, { extensionType: exType, daysAdded: Number(exDays), amountPaiseStr: exType === 'PAID' ? decimalToPaiseStr(exAmt) : '0', reason: exReason });
+                        setContractDetail(out.contract);
+                        pushToast(`Extended by +${exDays} days.`, 'success');
+                        loadAll();
+                      } catch (e: unknown) { pushToast((e as Error).message, 'error'); }
+                      finally { setLcBusy(false); }
+                    }}>Apply Extension</button>
+                  </div>
+                ) : null}
+
+                {lcAction === 'CHANGE' ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <select className="forge-select" value={chPlanId} onChange={(e) => setChPlanId(e.target.value)}>
+                      {plans.map((p) => <option key={String(p.id)} value={String(p.id)}>{String(p.name)}</option>)}
+                    </select>
+                    <input type="date" className="forge-input" value={chDate} onChange={(e) => setChDate(e.target.value)} />
+                    <input className="forge-input" value={chReason} onChange={(e) => setChReason(e.target.value)} />
+                    <button type="button" className="forge-btn-secondary" onClick={async () => {
+                      const prev = await operationsApi.previewPlanChange(activeOrgId, contractDetail.id, { targetPlanId: chPlanId, effectiveDate: chDate, reason: chReason });
+                      setChPreview(prev);
+                    }}>Preview Proration</button>
+                    {chPreview ? (
+                      <div style={{ padding: 8, borderRadius: 8, backgroundColor: 'var(--forge-surface-muted)' }}>
+                        <strong>{chPreview.changeType}</strong>: Paid Credit {formatMinorUnits(chPreview.previousRemainingCredit)} → New Charge {formatMinorUnits(chPreview.newPlanCharge)} • Net Delta <strong>{formatMinorUnits(chPreview.netDelta)}</strong>
+                        <div style={{ marginTop: 6 }}>
+                          <button type="button" className="forge-btn-primary" onClick={async () => {
+                            const out = await operationsApi.executePlanChange(activeOrgId, contractDetail.id, { targetPlanId: chPlanId, effectiveDate: chDate, reason: chReason });
+                            setContractDetail(out.newContract);
+                            pushToast(`Plan change completed into ${out.newContract.contractNumber}.`, 'success');
+                            loadAll();
+                          }}>Confirm {chPreview.changeType}</button>
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
+
+                {lcAction === 'CANCEL' ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    {contractDetail.status === 'SUSPENDED' ? (
+                      <button type="button" className="forge-btn-secondary" onClick={async () => {
+                        const out = await operationsApi.reactivateContract(activeOrgId, contractDetail.id, 'Hold cleared by manager');
+                        setContractDetail(out);
+                        loadAll();
+                      }}>Reactivate Suspended Contract</button>
+                    ) : (
+                      <button type="button" className="forge-btn-secondary" onClick={async () => {
+                        const out = await operationsApi.suspendContract(activeOrgId, contractDetail.id, 'Administrative payment/conduct hold');
+                        setContractDetail(out);
+                        loadAll();
+                      }}>Suspend Access</button>
+                    )}
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                      <input type="date" className="forge-input" value={cnDate} onChange={(e) => setCnDate(e.target.value)} />
+                      <select className="forge-select" value={cnAction} onChange={(e) => setCnAction(e.target.value as typeof cnAction)}>
+                        <option value="STOP_IMMEDIATE">Stop Immediate</option>
+                        <option value="END_OF_TERM">End of Term</option>
+                      </select>
+                    </div>
+                    <input className="forge-input" value={cnCat} onChange={(e) => setCnCat(e.target.value)} placeholder="Category" />
+                    <input className="forge-input" value={cnDetail} onChange={(e) => setCnDetail(e.target.value)} placeholder="Cancellation detail" />
+                    <input className="forge-input" value={cnRefund} onChange={(e) => setCnRefund(e.target.value)} placeholder="Credit / Refund INR" />
+                    <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                      <input type="checkbox" checked={cnIssueCn} onChange={(e) => setCnIssueCn(e.target.checked)} />
+                      Issue Credit Note for cancellation adjustment
+                    </label>
+                    {hasPermission('MEMBERSHIP_CANCEL_APPROVE') ? (
+                      <button type="button" className="forge-btn-primary" onClick={async () => {
+                        const out = await operationsApi.cancelContract(activeOrgId, contractDetail.id, { cancellationDate: cnDate, accessAction: cnAction, reasonCategory: cnCat, reasonDetail: cnDetail, refundAmountPaiseStr: decimalToPaiseStr(cnRefund), issueCreditNote: cnIssueCn });
+                        setContractDetail(out.contract);
+                        pushToast('Membership cancelled cleanly.', 'success');
+                        loadAll();
+                      }}>Confirm Cancellation</button>
+                    ) : null}
+                  </div>
+                ) : null}
+
+                {lcAction === 'BENEFICIARY' ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    {contractDetail.beneficiaries.map((b) => (
+                      <div key={b.id} style={{ padding: 6, borderRadius: 6, backgroundColor: 'var(--forge-surface-muted)' }}>
+                        {b.customer.fullName} ({b.role})
+                      </div>
+                    ))}
+                    <select className="forge-select" value={benCustId} onChange={(e) => setBenCustId(e.target.value)}>
+                      {customers.map((c) => <option key={c.id} value={c.id}>{c.fullName}</option>)}
+                    </select>
+                    <button type="button" className="forge-btn-primary" onClick={async () => {
+                      await operationsApi.addBeneficiary(activeOrgId, contractDetail.id, { customerId: benCustId });
+                      openContractLifecycle(contractDetail.id);
+                      pushToast('Beneficiary seat added.', 'success');
+                    }}>Add Beneficiary Seat</button>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+
+            <div className="forge-card" style={{ padding: 12 }}>
+              <strong>Lifecycle Timeline ({contractDetail.events.length})</strong>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 8 }}>
+                {contractDetail.events.map((ev) => (
+                  <div key={ev.id} style={{ padding: 8, borderRadius: 8, backgroundColor: 'var(--forge-surface-muted)' }}>
+                    <strong>{ev.eventType}</strong> ({ev.effectiveDate})
+                    <div style={{ color: 'var(--forge-ink-muted)' }}>{ev.description}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        ) : null}
+      </Drawer>
     </OwnerShell>
   );
 }

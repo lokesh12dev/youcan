@@ -143,6 +143,11 @@ enum JournalSourceType {
   LOAN_REPAYMENT
   PAYABLE_SETTLEMENT
   PAYMENT_ALLOCATION
+  MEMBERSHIP_FREEZE_FEE
+  MEMBERSHIP_EXTENSION
+  MEMBERSHIP_PLAN_CHANGE
+  MEMBERSHIP_CANCELLATION
+  PT_SESSION_DELIVERY
 }
 
 enum FinancialAccountKind {
@@ -187,12 +192,16 @@ enum PreferredContactChannel {
 
 enum MembershipPlanKind {
   DAY_PASS
+  TRIAL
   MONTHLY
   QUARTERLY
   HALF_YEARLY
   ANNUAL
   CUSTOM
+  FAMILY
+  CORPORATE
   PT_PACKAGE
+  SESSION_PACK
   GROUP_CLASS
 }
 
@@ -205,7 +214,10 @@ enum RevenueRecognitionPolicy {
 enum MembershipContractStatus {
   DRAFT
   PENDING_PAYMENT
+  PENDING_ACTIVATION
   ACTIVE
+  FROZEN
+  SUSPENDED
   EXPIRED
   CANCELLED
 }
@@ -314,6 +326,155 @@ enum PaymentProviderKind {
   RAZORPAY_SANDBOX
 }
 
+enum MembershipEventType {
+  CREATED
+  ACTIVATED
+  PARTIAL_ACTIVATED
+  RENEWED
+  FROZEN
+  UNFROZEN
+  EXTENDED
+  PLAN_UPGRADED
+  PLAN_DOWNGRADED
+  SUSPENDED
+  REACTIVATED
+  EXPIRED
+  CANCELLED
+  BENEFICIARY_ADDED
+  BENEFICIARY_REMOVED
+  LINKED_PORTAL_USER
+}
+
+enum RenewalKind {
+  EARLY
+  ON_EXPIRY
+  LATE
+}
+
+enum MembershipFreezeStatus {
+  REQUESTED
+  ACTIVE
+  ENDED
+  REJECTED
+  CANCELLED
+}
+
+enum ExtensionType {
+  PAID
+  COMPLIMENTARY
+}
+
+enum PlanChangeType {
+  UPGRADE
+  DOWNGRADE
+  TRANSFER
+}
+
+enum CancellationAccessAction {
+  STOP_IMMEDIATE
+  END_OF_TERM
+}
+
+enum BeneficiaryRole {
+  PRIMARY
+  FAMILY_MEMBER
+  CORPORATE_SEAT
+}
+
+enum InvitationStatus {
+  PENDING
+  ACCEPTED
+  REVOKED
+  EXPIRED
+}
+
+enum AccessTokenStatus {
+  ACTIVE
+  REVOKED
+  EXPIRED
+}
+
+enum CheckinMethod {
+  QR_SCAN
+  MANUAL
+  RECEPTION_SEARCH
+  OVERRIDE
+}
+
+enum AccessDecision {
+  ALLOWED
+  DENIED
+  OVERRIDE_ALLOWED
+}
+
+enum CheckinStatus {
+  ACTIVE_SESSION
+  CHECKED_OUT
+  DENIED
+}
+
+enum AttendanceCorrectionType {
+  CHECKOUT_ADJUSTED
+  STATUS_VOIDED
+  CONTRACT_REBOUND
+}
+
+enum TrainerAssignmentStatus {
+  ACTIVE
+  ENDED
+}
+
+enum PtContractStatus {
+  PENDING_PAYMENT
+  ACTIVE
+  FROZEN
+  EXPIRED
+  EXHAUSTED
+  CANCELLED
+}
+
+enum PtLedgerEntryType {
+  PACKAGE_PURCHASED
+  SESSION_RESERVED
+  SESSION_RELEASED
+  SESSION_COMPLETED
+  NO_SHOW_CHARGED
+  CREDIT_EXPIRED
+  ADJUSTMENT
+}
+
+enum PtAppointmentStatus {
+  SCHEDULED
+  CHECKED_IN
+  COMPLETED
+  CANCELLED_BY_MEMBER
+  CANCELLED_BY_TRAINER
+  NO_SHOW
+  RESCHEDULED
+}
+
+enum ReminderEventType {
+  INVOICE_DUE
+  EXPIRY_SOON
+  FREEZE_ENDING
+  PT_APPOINTMENT
+  LOW_PT_BALANCE
+}
+
+enum ReminderChannel {
+  IN_APP
+  WHATSAPP_MOCK
+}
+
+enum ReminderIntentStatus {
+  PENDING_APPROVAL
+  QUEUED
+  DISPATCHED_MOCK
+  SKIPPED
+  BLOCKED
+  FAILED
+}
+
 model User {
   id              String   @id @default(cuid())
   email           String?  @unique
@@ -357,6 +518,11 @@ model User {
   createdCustomers       Customer[]            @relation("CustomerCreator")
   customerCommitments    CustomerCommitment[]  @relation("CommitmentEmployee")
   uploadedAttachments    FinancialAttachment[] @relation("AttachmentUploader")
+  trainerAssignmentsAsCoach TrainerAssignment[]  @relation("TrainerAssignmentCoach")
+  trainerAvailabilities  TrainerAvailability[]   @relation("TrainerAvailabilityCoach")
+  trainerPtContracts     TrainingPackageContract[] @relation("PtContractTrainer")
+  trainerAppointments    TrainingAppointment[]   @relation("PtAppointmentTrainer")
+  acceptedInvitations    MembershipInvitation[]  @relation("InvitationAcceptor")
 }
 
 model OtpCode {
@@ -490,6 +656,28 @@ model Organization {
   loans            Loan[]
   loanRepayments   LoanRepayment[]
   budgets          Budget[]
+  membershipPlanVersions MembershipPlanVersion[]
+  membershipPlanBranches MembershipPlanBranch[]
+  membershipBeneficiaries MembershipBeneficiary[]
+  membershipEvents MembershipEvent[]
+  membershipRenewals MembershipRenewal[]
+  membershipFreezes MembershipFreeze[]
+  membershipExtensions MembershipExtension[]
+  membershipPlanChanges MembershipPlanChange[]
+  membershipCancellations MembershipCancellation[]
+  membershipInvitations MembershipInvitation[]
+  membershipAccessTokens MembershipAccessToken[]
+  attendanceCheckins MemberAttendanceCheckin[]
+  attendanceCorrections AttendanceCorrection[]
+  trainerAssignments TrainerAssignment[]
+  trainerAvailabilities TrainerAvailability[]
+  trainingPackages TrainingPackage[]
+  trainingPackageContracts TrainingPackageContract[]
+  ptPackageLedgers PtPackageLedger[]
+  trainingAppointments TrainingAppointment[]
+  reminderRules ReminderRule[]
+  reminderIntents ReminderIntent[]
+  reminderExecutions ReminderExecution[]
 
   @@index([ownerUserId])
 }
@@ -551,6 +739,9 @@ model LegalEntity {
   loans            Loan[]
   loanRepayments   LoanRepayment[]
   budgets          Budget[]
+  trainingPackages TrainingPackage[]
+  trainingPackageContracts TrainingPackageContract[]
+  attendanceCheckins MemberAttendanceCheckin[]
 
   @@index([organizationId])
 }
@@ -570,8 +761,10 @@ model Branch {
   phone          String?
   timezone       String       @default("Asia/Kolkata")
   status         BranchStatus @default(ACTIVE)
-  maxCapacity    Int?
-  createdAt      DateTime     @default(now())
+  maxCapacity               Int?
+  checkinCooldownMinutes    Int          @default(15)
+  activeSessionStaleMinutes Int          @default(120)
+  createdAt                 DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
 
   organization     Organization               @relation(fields: [organizationId], references: [id], onDelete: Cascade)
@@ -597,6 +790,17 @@ model Branch {
   loans            Loan[]
   budgets          Budget[]
   budgetLines      BudgetLine[]
+  planBranches     MembershipPlanBranch[]
+  membershipInvitations MembershipInvitation[]
+  membershipAccessTokens MembershipAccessToken[]
+  attendanceCheckins MemberAttendanceCheckin[]
+  trainerAssignments TrainerAssignment[]
+  trainerAvailabilities TrainerAvailability[]
+  trainingPackages TrainingPackage[]
+  trainingPackageContracts TrainingPackageContract[]
+  trainingAppointments TrainingAppointment[]
+  reminderRules ReminderRule[]
+  reminderIntents ReminderIntent[]
 
   @@unique([organizationId, code])
   @@index([organizationId, status])
@@ -1018,6 +1222,8 @@ model Account {
   invoiceLines  InvoiceLine[]
   deferredSchedules RevenueRecognitionSchedule[] @relation("ScheduleDeferredAcct")
   revenueSchedules  RevenueRecognitionSchedule[] @relation("ScheduleRevenueAcct")
+  ptContractDeferreds TrainingPackageContract[] @relation("PtContractDeferredAcct")
+  ptContractRevenues  TrainingPackageContract[] @relation("PtContractRevenueAcct")
   expenseCategories ExpenseCategory[]
   expenses      Expense[]
   recurringExpenses RecurringExpenseTemplate[]
@@ -1145,8 +1351,9 @@ model TaxCode {
   organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   legalEntity  LegalEntity   @relation(fields: [legalEntityId], references: [id], onDelete: Cascade)
   journalLines JournalLine[]
-  membershipPlans MembershipPlan[]
-  invoiceLines InvoiceLine[]
+  membershipPlans  MembershipPlan[]
+  trainingPackages TrainingPackage[]
+  invoiceLines     InvoiceLine[]
   expenses     Expense[]
 
   @@unique([legalEntityId, code])
@@ -1301,6 +1508,8 @@ model JournalEntry {
   payableSettlements   PayableSettlement[]
   loanDisbursements    Loan[]
   loanRepayments       LoanRepayment[]
+  membershipEvents     MembershipEvent[]
+  ptLedgerEntries      PtPackageLedger[]
 
   @@unique([legalEntityId, voucherNumber])
   @@unique([legalEntityId, idempotencyKey])
@@ -1614,6 +1823,15 @@ model Customer {
   creditNotes         CreditNote[]
   refunds             Refund[]
   commitments         CustomerCommitment[]
+  beneficiaryMemberships MembershipBeneficiary[]
+  membershipInvitations MembershipInvitation[]
+  membershipAccessTokens MembershipAccessToken[]
+  attendanceCheckins  MemberAttendanceCheckin[]
+  trainerAssignments  TrainerAssignment[]
+  ptPackageContracts  TrainingPackageContract[]
+  ptLedgerEntries     PtPackageLedger[]
+  trainingAppointments TrainingAppointment[]
+  reminderIntents     ReminderIntent[]
 
   @@unique([organizationId, customerCode])
   @@unique([organizationId, linkedUserId])
@@ -1643,32 +1861,42 @@ model CustomerCommitment {
 }
 
 model MembershipPlan {
-  id                     String                   @id @default(cuid())
-  organizationId         String
-  legalEntityId          String
-  branchId               String?
-  code                   String
-  name                   String
-  planKind               MembershipPlanKind
-  durationDays           Int
-  durationMonths         Int?
-  pricePaise             BigInt                   @db.BigInt
-  registrationFeePaise   BigInt                   @default(0) @db.BigInt
-  currency               String                   @default("INR")
-  taxCodeId              String?
-  taxMode                TaxMode                  @default(NONE)
-  recognitionPolicy      RevenueRecognitionPolicy @default(MONTHLY_PRORATED)
-  allowPartialActivation Boolean                  @default(false)
-  description            String?
-  isActive               Boolean                  @default(true)
-  createdAt              DateTime                 @default(now())
-  updatedAt              DateTime                 @updatedAt
+  id                          String                   @id @default(cuid())
+  organizationId              String
+  legalEntityId               String
+  branchId                    String?
+  code                        String
+  name                        String
+  planKind                    MembershipPlanKind
+  currentVersion              Int                      @default(1)
+  durationDays                Int
+  durationMonths              Int?
+  pricePaise                  BigInt                   @db.BigInt
+  registrationFeePaise        BigInt                   @default(0) @db.BigInt
+  currency                    String                   @default("INR")
+  taxCodeId                   String?
+  taxMode                     TaxMode                  @default(NONE)
+  recognitionPolicy           RevenueRecognitionPolicy @default(MONTHLY_PRORATED)
+  allowPartialActivation      Boolean                  @default(false)
+  freezeAllowed               Boolean                  @default(true)
+  maxFreezeDaysPerTerm        Int                      @default(30)
+  minFreezeDays               Int                      @default(7)
+  defaultFreezeFeePaise       BigInt                   @default(0) @db.BigInt
+  gracePeriodDays             Int                      @default(3)
+  defaultCheckinCooldownMinutes Int                    @default(15)
+  beneficiaryLimit            Int                      @default(1)
+  description                 String?
+  isActive                    Boolean                  @default(true)
+  createdAt                   DateTime                 @default(now())
+  updatedAt                   DateTime                 @updatedAt
 
-  organization Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  legalEntity  LegalEntity          @relation(fields: [legalEntityId], references: [id], onDelete: Cascade)
-  branch       Branch?              @relation(fields: [branchId], references: [id], onDelete: SetNull)
-  taxCode      TaxCode?             @relation(fields: [taxCodeId], references: [id], onDelete: SetNull)
-  contracts    MembershipContract[]
+  organization  Organization            @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  legalEntity   LegalEntity             @relation(fields: [legalEntityId], references: [id], onDelete: Cascade)
+  branch        Branch?                 @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  taxCode       TaxCode?                @relation(fields: [taxCodeId], references: [id], onDelete: SetNull)
+  contracts     MembershipContract[]
+  versions      MembershipPlanVersion[]
+  branchConfigs MembershipPlanBranch[]
 
   @@unique([legalEntityId, code])
   @@index([organizationId, isActive])
@@ -1681,31 +1909,63 @@ model MembershipContract {
   branchId                       String
   customerId                     String
   planId                         String
+  versionNumber                  Int                      @default(1)
   contractNumber                 String
   planNameSnapshot               String
   planKindSnapshot               MembershipPlanKind
+  isFamilyOrCorporate            Boolean                  @default(false)
+  seatLimit                      Int                      @default(1)
   priceSnapshotPaise             BigInt                   @db.BigInt
   registrationFeeSnapshotPaise   BigInt                   @default(0) @db.BigInt
   recognitionPolicySnapshot      RevenueRecognitionPolicy
   allowPartialActivationSnapshot Boolean                  @default(false)
+  freezeAllowedSnapshot          Boolean                  @default(true)
+  maxFreezeDaysSnapshot          Int                      @default(30)
+  minFreezeDaysSnapshot          Int                      @default(7)
+  defaultFreezeFeeSnapshotPaise  BigInt                   @default(0) @db.BigInt
+  gracePeriodDaysSnapshot        Int                      @default(3)
   startDate                      DateTime                 @db.Date
   endDate                        DateTime                 @db.Date
+  originalEndDate                DateTime                 @db.Date
   status                         MembershipContractStatus @default(PENDING_PAYMENT)
   paymentStatusSnapshot          InvoicePaymentStatus     @default(UNPAID)
   linkedGymMembershipId          String?
+  renewedFromContractId          String?
+  replacedByContractId           String?
+  activatedAt                    DateTime?
+  frozenAt                       DateTime?
+  suspendedAt                    DateTime?
+  suspensionReason               String?
+  totalFrozenDays                Int                      @default(0)
+  totalExtendedDays              Int                      @default(0)
   createdByUserId                String
   cancelledAt                    DateTime?
   cancellationReason             String?
   createdAt                      DateTime                 @default(now())
   updatedAt                      DateTime                 @updatedAt
 
-  organization        Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  legalEntity         LegalEntity    @relation(fields: [legalEntityId], references: [id], onDelete: Cascade)
-  branch              Branch         @relation(fields: [branchId], references: [id], onDelete: Restrict)
-  customer            Customer       @relation(fields: [customerId], references: [id], onDelete: Restrict)
-  plan                MembershipPlan @relation(fields: [planId], references: [id], onDelete: Restrict)
-  linkedGymMembership GymMembership? @relation(fields: [linkedGymMembershipId], references: [id], onDelete: SetNull)
+  organization        Organization              @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  legalEntity         LegalEntity               @relation(fields: [legalEntityId], references: [id], onDelete: Cascade)
+  branch              Branch                    @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  customer            Customer                  @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  plan                MembershipPlan            @relation(fields: [planId], references: [id], onDelete: Restrict)
+  linkedGymMembership GymMembership?            @relation(fields: [linkedGymMembershipId], references: [id], onDelete: SetNull)
+  renewedFromContract MembershipContract?       @relation("ContractRenewalChain", fields: [renewedFromContractId], references: [id], onDelete: SetNull)
+  renewalsChain       MembershipContract[]      @relation("ContractRenewalChain")
+  replacedByContract  MembershipContract?       @relation("ContractReplacementChain", fields: [replacedByContractId], references: [id], onDelete: SetNull)
+  replacedContracts   MembershipContract[]      @relation("ContractReplacementChain")
   invoices            Invoice[]
+  beneficiaries       MembershipBeneficiary[]
+  events              MembershipEvent[]
+  renewalsAsPrev      MembershipRenewal[]       @relation("RenewalPrevContract")
+  renewalsAsNew       MembershipRenewal[]       @relation("RenewalNewContract")
+  freezes             MembershipFreeze[]
+  extensions          MembershipExtension[]
+  planChangesFrom     MembershipPlanChange[]    @relation("PlanChangeFromContract")
+  planChangesTo       MembershipPlanChange[]    @relation("PlanChangeToContract")
+  cancellations       MembershipCancellation[]
+  accessTokens        MembershipAccessToken[]
+  attendanceCheckins  MemberAttendanceCheckin[]
 
   @@unique([legalEntityId, contractNumber])
   @@index([customerId, status])
@@ -1763,6 +2023,12 @@ model Invoice {
   creditNotes        CreditNote[]                 @relation("CreditNoteSourceInvoice")
   creditNoteAllocations CreditNoteAllocation[]
   commitments        CustomerCommitment[]
+  membershipEvents   MembershipEvent[]
+  membershipRenewals MembershipRenewal[]
+  membershipFreezeFees MembershipFreeze[]
+  membershipExtensions MembershipExtension[]
+  membershipPlanChanges MembershipPlanChange[]
+  trainingPackageContracts TrainingPackageContract[]
 
   @@unique([legalEntityId, invoiceNumber])
   @@unique([legalEntityId, idempotencyKey])
@@ -2006,6 +2272,9 @@ model CreditNote {
   journalEntry JournalEntry?          @relation(fields: [journalEntryId], references: [id], onDelete: Restrict)
   allocations  CreditNoteAllocation[]
   refunds      Refund[]
+  membershipEvents MembershipEvent[]
+  membershipPlanChanges MembershipPlanChange[]
+  membershipCancellations MembershipCancellation[]
 
   @@unique([legalEntityId, creditNoteNumber])
   @@unique([legalEntityId, idempotencyKey])
@@ -2054,6 +2323,8 @@ model Refund {
   creditNote       CreditNote?        @relation(fields: [creditNoteId], references: [id], onDelete: Restrict)
   financialAccount BankAccountProfile @relation(fields: [financialAccountId], references: [id], onDelete: Restrict)
   journalEntry     JournalEntry?      @relation(fields: [journalEntryId], references: [id], onDelete: Restrict)
+  membershipEvents MembershipEvent[]
+  membershipCancellations MembershipCancellation[]
 
   @@unique([legalEntityId, refundNumber])
   @@unique([legalEntityId, idempotencyKey])
@@ -2380,4 +2651,551 @@ model BudgetLine {
   branch   Branch?          @relation(fields: [branchId], references: [id], onDelete: SetNull)
 
   @@index([budgetId])
+}
+
+// ---------------------------------------------------------------------------
+// Owner Phase 4 — Memberships Lifecycle, Attendance, Personal Training, Portal & Reminders
+// ---------------------------------------------------------------------------
+
+model MembershipPlanVersion {
+  id                          String                   @id @default(cuid())
+  organizationId              String
+  planId                      String
+  versionNumber               Int
+  name                        String
+  durationDays                Int
+  durationMonths              Int?
+  pricePaise                  BigInt                   @db.BigInt
+  registrationFeePaise        BigInt                   @default(0) @db.BigInt
+  recognitionPolicy           RevenueRecognitionPolicy
+  allowPartialActivation      Boolean                  @default(false)
+  freezeAllowed               Boolean                  @default(true)
+  maxFreezeDaysPerTerm        Int                      @default(30)
+  minFreezeDays               Int                      @default(7)
+  defaultFreezeFeePaise       BigInt                   @default(0) @db.BigInt
+  gracePeriodDays             Int                      @default(3)
+  defaultCheckinCooldownMinutes Int                    @default(15)
+  beneficiaryLimit            Int                      @default(1)
+  changeSummary               String?
+  createdByUserId             String
+  createdAt                   DateTime                 @default(now())
+
+  organization Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  plan         MembershipPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+
+  @@unique([planId, versionNumber])
+  @@index([organizationId, planId])
+}
+
+model MembershipPlanBranch {
+  id                 String   @id @default(cuid())
+  organizationId     String
+  planId             String
+  branchId           String
+  priceOverridePaise BigInt?  @db.BigInt
+  isEnabled          Boolean  @default(true)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  organization Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  plan         MembershipPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  branch       Branch         @relation(fields: [branchId], references: [id], onDelete: Cascade)
+
+  @@unique([planId, branchId])
+}
+
+model MembershipBeneficiary {
+  id             String          @id @default(cuid())
+  organizationId String
+  contractId     String
+  customerId     String
+  role           BeneficiaryRole @default(FAMILY_MEMBER)
+  status         String          @default("ACTIVE") // ACTIVE | REMOVED
+  addedByUserId  String
+  addedAt        DateTime        @default(now())
+  removedAt      DateTime?
+
+  organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  contract     MembershipContract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  customer     Customer           @relation(fields: [customerId], references: [id], onDelete: Restrict)
+
+  @@unique([contractId, customerId])
+  @@index([customerId, status])
+}
+
+model MembershipEvent {
+  id             String                    @id @default(cuid())
+  organizationId String
+  contractId     String
+  eventType      MembershipEventType
+  fromStatus     MembershipContractStatus?
+  toStatus       MembershipContractStatus?
+  effectiveDate  DateTime                  @db.Date
+  description    String
+  invoiceId      String?
+  creditNoteId   String?
+  refundId       String?
+  journalEntryId String?
+  actorUserId    String
+  metadataJson   String?
+  createdAt      DateTime                  @default(now())
+
+  organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  contract     MembershipContract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  invoice      Invoice?           @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  creditNote   CreditNote?        @relation(fields: [creditNoteId], references: [id], onDelete: SetNull)
+  refund       Refund?            @relation(fields: [refundId], references: [id], onDelete: SetNull)
+  journalEntry JournalEntry?      @relation(fields: [journalEntryId], references: [id], onDelete: SetNull)
+
+  @@index([contractId, createdAt])
+  @@index([organizationId, eventType, createdAt])
+}
+
+model MembershipRenewal {
+  id                 String      @id @default(cuid())
+  organizationId     String
+  previousContractId String?
+  newContractId      String
+  renewalKind        RenewalKind @default(ON_EXPIRY)
+  startDate          DateTime    @db.Date
+  endDate            DateTime    @db.Date
+  invoiceId          String?
+  idempotencyKey     String?
+  createdByUserId    String
+  createdAt          DateTime    @default(now())
+
+  organization     Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  previousContract MembershipContract? @relation("RenewalPrevContract", fields: [previousContractId], references: [id], onDelete: SetNull)
+  newContract      MembershipContract  @relation("RenewalNewContract", fields: [newContractId], references: [id], onDelete: Cascade)
+  invoice          Invoice?            @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+
+  @@unique([organizationId, idempotencyKey])
+  @@index([newContractId])
+}
+
+model MembershipFreeze {
+  id                      String                 @id @default(cuid())
+  organizationId          String
+  contractId              String
+  status                  MembershipFreezeStatus @default(REQUESTED)
+  startDate               DateTime               @db.Date
+  plannedEndDate          DateTime               @db.Date
+  actualEndDate           DateTime?              @db.Date
+  frozenDaysCalculated    Int                    @default(0)
+  extendedDaysApplied     Int                    @default(0)
+  freezeFeePaise          BigInt                 @default(0) @db.BigInt
+  pauseRevenueRecognition Boolean                @default(true)
+  feeInvoiceId            String?
+  reason                  String
+  requestedByCustomer     Boolean                @default(false)
+  approvedByUserId        String?
+  createdAt               DateTime               @default(now())
+  updatedAt               DateTime               @updatedAt
+
+  organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  contract     MembershipContract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  feeInvoice   Invoice?           @relation(fields: [feeInvoiceId], references: [id], onDelete: SetNull)
+
+  @@index([contractId, status])
+  @@index([organizationId, status, plannedEndDate])
+}
+
+model MembershipExtension {
+  id               String        @id @default(cuid())
+  organizationId   String
+  contractId       String
+  extensionType    ExtensionType
+  daysAdded        Int
+  previousEndDate  DateTime      @db.Date
+  newEndDate       DateTime      @db.Date
+  amountPaise      BigInt        @default(0) @db.BigInt
+  invoiceId        String?
+  reason           String
+  approvedByUserId String
+  createdAt        DateTime      @default(now())
+
+  organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  contract     MembershipContract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  invoice      Invoice?           @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+
+  @@index([contractId, createdAt])
+}
+
+model MembershipPlanChange {
+  id                          String         @id @default(cuid())
+  organizationId              String
+  fromContractId              String
+  toContractId                String
+  changeType                  PlanChangeType
+  effectiveDate               DateTime       @db.Date
+  previousRemainingCreditPaise BigInt        @db.BigInt
+  newPlanChargePaise          BigInt         @db.BigInt
+  netDeltaPaise               BigInt         @db.BigInt
+  invoiceId                   String?
+  creditNoteId                String?
+  reason                      String
+  approvedByUserId            String
+  createdAt                   DateTime       @default(now())
+
+  organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  fromContract MembershipContract @relation("PlanChangeFromContract", fields: [fromContractId], references: [id], onDelete: Restrict)
+  toContract   MembershipContract @relation("PlanChangeToContract", fields: [toContractId], references: [id], onDelete: Restrict)
+  invoice      Invoice?           @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  creditNote   CreditNote?        @relation(fields: [creditNoteId], references: [id], onDelete: SetNull)
+
+  @@index([fromContractId])
+  @@index([toContractId])
+}
+
+model MembershipCancellation {
+  id                   String                   @id @default(cuid())
+  organizationId       String
+  contractId           String
+  cancellationDate     DateTime                 @db.Date
+  accessAction         CancellationAccessAction @default(STOP_IMMEDIATE)
+  reasonCategory       String
+  reasonDetail         String
+  refundAmountPaise    BigInt                   @default(0) @db.BigInt
+  forfeitedAmountPaise BigInt                   @default(0) @db.BigInt
+  creditNoteId         String?
+  refundId             String?
+  approvedByUserId     String
+  createdAt            DateTime                 @default(now())
+
+  organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  contract     MembershipContract @relation(fields: [contractId], references: [id], onDelete: Restrict)
+  creditNote   CreditNote?        @relation(fields: [creditNoteId], references: [id], onDelete: SetNull)
+  refund       Refund?            @relation(fields: [refundId], references: [id], onDelete: SetNull)
+
+  @@index([contractId, cancellationDate])
+}
+
+model MembershipInvitation {
+  id               String           @id @default(cuid())
+  organizationId   String
+  branchId         String?
+  customerId       String
+  tokenHash        String           @unique
+  tokenPreview     String
+  invitedContact   String?
+  expiresAt        DateTime
+  status           InvitationStatus @default(PENDING)
+  acceptedByUserId String?
+  acceptedAt       DateTime?
+  createdByUserId  String
+  createdAt        DateTime         @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch       Branch?      @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  customer     Customer     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  acceptedBy   User?        @relation("InvitationAcceptor", fields: [acceptedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([customerId, status])
+  @@index([organizationId, status, expiresAt])
+}
+
+model MembershipAccessToken {
+  id             String            @id @default(cuid())
+  organizationId String
+  customerId     String
+  contractId     String
+  branchId       String?
+  tokenHash      String            @unique
+  shortCode      String
+  expiresAt      DateTime
+  status         AccessTokenStatus @default(ACTIVE)
+  issuedByUserId String?
+  createdAt      DateTime          @default(now())
+
+  organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  customer     Customer           @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  contract     MembershipContract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  branch       Branch?            @relation(fields: [branchId], references: [id], onDelete: SetNull)
+
+  @@index([customerId, status, expiresAt])
+  @@index([contractId, status])
+}
+
+model MemberAttendanceCheckin {
+  id               String         @id @default(cuid())
+  organizationId   String
+  legalEntityId    String
+  branchId         String
+  customerId       String
+  contractId       String?
+  ptAppointmentId  String?
+  checkinMethod    CheckinMethod
+  accessDecision   AccessDecision
+  denialReason     String?
+  overrideReason   String?
+  overrideByUserId String?
+  checkinAt        DateTime       @default(now())
+  checkoutAt       DateTime?
+  status           CheckinStatus  @default(ACTIVE_SESSION)
+  recordedByUserId String
+  metadataJson     String?
+
+  organization Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  legalEntity  LegalEntity          @relation(fields: [legalEntityId], references: [id], onDelete: Cascade)
+  branch       Branch               @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  customer     Customer             @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  contract     MembershipContract?  @relation(fields: [contractId], references: [id], onDelete: SetNull)
+  ptAppointment TrainingAppointment? @relation(fields: [ptAppointmentId], references: [id], onDelete: SetNull)
+  corrections  AttendanceCorrection[]
+
+  @@index([branchId, status, checkinAt])
+  @@index([customerId, checkinAt])
+  @@index([organizationId, branchId, accessDecision, checkinAt])
+}
+
+model AttendanceCorrection {
+  id                String                   @id @default(cuid())
+  organizationId    String
+  checkinId         String
+  correctionType    AttendanceCorrectionType
+  previousValueJson String
+  newValueJson      String
+  reason            String
+  correctedByUserId String
+  createdAt         DateTime                 @default(now())
+
+  organization Organization            @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  checkin      MemberAttendanceCheckin @relation(fields: [checkinId], references: [id], onDelete: Cascade)
+
+  @@index([checkinId, createdAt])
+}
+
+model TrainerAssignment {
+  id               String                  @id @default(cuid())
+  organizationId   String
+  branchId         String?
+  customerId       String
+  trainerUserId    String
+  status           TrainerAssignmentStatus @default(ACTIVE)
+  notes            String?
+  startedAt        DateTime                @default(now())
+  endedAt          DateTime?
+  assignedByUserId String
+  createdAt        DateTime                @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch       Branch?      @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  customer     Customer     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  trainer      User         @relation("TrainerAssignmentCoach", fields: [trainerUserId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, trainerUserId, status])
+  @@index([customerId, status])
+}
+
+model TrainerAvailability {
+  id               String   @id @default(cuid())
+  organizationId   String
+  branchId         String
+  trainerUserId    String
+  dayOfWeek        Int      // 0 = Sunday .. 6 = Saturday
+  startTimeMinutes Int      // e.g. 360 = 06:00
+  endTimeMinutes   Int      // e.g. 720 = 12:00
+  isActive         Boolean  @default(true)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch       Branch       @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  trainer      User         @relation("TrainerAvailabilityCoach", fields: [trainerUserId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, branchId, trainerUserId, dayOfWeek])
+}
+
+model TrainingPackage {
+  id                        String   @id @default(cuid())
+  organizationId            String
+  legalEntityId             String
+  branchId                  String?
+  code                      String
+  name                      String
+  totalSessions             Int
+  validityDays              Int
+  pricePaise                BigInt   @db.BigInt
+  currency                  String   @default("INR")
+  taxCodeId                 String?
+  taxMode                   TaxMode  @default(NONE)
+  commissionPerSessionPaise BigInt   @default(0) @db.BigInt
+  allowPackageFreeze        Boolean  @default(false)
+  description               String?
+  isActive                  Boolean  @default(true)
+  createdAt                 DateTime @default(now())
+  updatedAt                 DateTime @updatedAt
+
+  organization Organization              @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  legalEntity  LegalEntity               @relation(fields: [legalEntityId], references: [id], onDelete: Cascade)
+  branch       Branch?                   @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  taxCode      TaxCode?                  @relation(fields: [taxCodeId], references: [id], onDelete: SetNull)
+  contracts    TrainingPackageContract[]
+
+  @@unique([legalEntityId, code])
+  @@index([organizationId, isActive])
+}
+
+model TrainingPackageContract {
+  id                    String           @id @default(cuid())
+  organizationId        String
+  legalEntityId         String
+  branchId              String
+  customerId            String
+  packageId             String
+  assignedTrainerUserId String?
+  contractNumber        String
+  packageNameSnapshot   String
+  totalSessions         Int
+  priceSnapshotPaise    BigInt           @db.BigInt
+  taxExcludedBasePaise  BigInt           @db.BigInt
+  startDate             DateTime         @db.Date
+  expiryDate            DateTime         @db.Date
+  status                PtContractStatus @default(PENDING_PAYMENT)
+  invoiceId             String?
+  deferredAccountId     String?
+  revenueAccountId      String?
+  createdByUserId       String
+  createdAt             DateTime         @default(now())
+  updatedAt             DateTime         @updatedAt
+
+  organization    Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  legalEntity     LegalEntity       @relation(fields: [legalEntityId], references: [id], onDelete: Cascade)
+  branch          Branch            @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  customer        Customer          @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  package         TrainingPackage   @relation(fields: [packageId], references: [id], onDelete: Restrict)
+  assignedTrainer User?             @relation("PtContractTrainer", fields: [assignedTrainerUserId], references: [id], onDelete: SetNull)
+  invoice         Invoice?          @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  deferredAccount Account?          @relation("PtContractDeferredAcct", fields: [deferredAccountId], references: [id], onDelete: SetNull)
+  revenueAccount  Account?          @relation("PtContractRevenueAcct", fields: [revenueAccountId], references: [id], onDelete: SetNull)
+  ledgerEntries   PtPackageLedger[]
+  appointments    TrainingAppointment[]
+
+  @@unique([legalEntityId, contractNumber])
+  @@index([customerId, status])
+  @@index([assignedTrainerUserId, status])
+}
+
+model PtPackageLedger {
+  id                    String            @id @default(cuid())
+  organizationId        String
+  packageContractId     String
+  customerId            String
+  appointmentId         String?
+  entryType             PtLedgerEntryType
+  sessionsDelta         Int
+  reservedDelta         Int               @default(0)
+  recognizedAmountPaise BigInt            @default(0) @db.BigInt
+  journalEntryId        String?
+  note                  String
+  idempotencyKey        String?
+  actorUserId           String
+  createdAt             DateTime          @default(now())
+
+  organization    Organization            @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  packageContract TrainingPackageContract @relation(fields: [packageContractId], references: [id], onDelete: Cascade)
+  customer        Customer                @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  appointment     TrainingAppointment?    @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+  journalEntry    JournalEntry?           @relation(fields: [journalEntryId], references: [id], onDelete: SetNull)
+
+  @@unique([packageContractId, idempotencyKey])
+  @@index([packageContractId, createdAt])
+  @@index([customerId, createdAt])
+}
+
+model TrainingAppointment {
+  id                 String              @id @default(cuid())
+  organizationId     String
+  branchId           String
+  customerId         String
+  trainerUserId      String
+  packageContractId  String?
+  scheduledStartAt   DateTime
+  scheduledEndAt     DateTime
+  status             PtAppointmentStatus @default(SCHEDULED)
+  notes              String?
+  chargeNoShow       Boolean             @default(false)
+  completedAt        DateTime?
+  cancelledAt        DateTime?
+  cancellationReason String?
+  createdByUserId    String
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+
+  organization       Organization              @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch             Branch                    @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  customer           Customer                  @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  trainer            User                      @relation("PtAppointmentTrainer", fields: [trainerUserId], references: [id], onDelete: Restrict)
+  packageContract    TrainingPackageContract?  @relation(fields: [packageContractId], references: [id], onDelete: SetNull)
+  ledgerEntries      PtPackageLedger[]
+  attendanceCheckins MemberAttendanceCheckin[]
+
+  @@index([trainerUserId, scheduledStartAt, status])
+  @@index([customerId, scheduledStartAt])
+  @@index([branchId, scheduledStartAt, status])
+}
+
+model ReminderRule {
+  id              String            @id @default(cuid())
+  organizationId  String
+  branchId        String?
+  eventType       ReminderEventType
+  channel         ReminderChannel   @default(IN_APP)
+  leadDays        Int               @default(3)
+  isEnabled       Boolean           @default(false)
+  templateBody    String
+  createdByUserId String
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  organization Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch       Branch?          @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  intents      ReminderIntent[]
+
+  @@index([organizationId, eventType, isEnabled])
+}
+
+model ReminderIntent {
+  id               String               @id @default(cuid())
+  organizationId   String
+  branchId         String?
+  ruleId           String?
+  customerId       String
+  eventType        ReminderEventType
+  channel          ReminderChannel
+  dedupeKey        String
+  targetDate       DateTime             @db.Date
+  status           ReminderIntentStatus @default(PENDING_APPROVAL)
+  skipReason       String?
+  renderedMessage  String
+  approvedByUserId String?
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+
+  organization Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch       Branch?             @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  rule         ReminderRule?       @relation(fields: [ruleId], references: [id], onDelete: SetNull)
+  customer     Customer            @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  executions   ReminderExecution[]
+
+  @@unique([organizationId, dedupeKey])
+  @@index([organizationId, status, targetDate])
+  @@index([customerId, targetDate])
+}
+
+model ReminderExecution {
+  id                String   @id @default(cuid())
+  organizationId    String
+  intentId          String
+  provider          String
+  outcome           String
+  providerMessageId String?
+  detail            String
+  executedByUserId  String?
+  executedAt        DateTime @default(now())
+
+  organization Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  intent       ReminderIntent @relation(fields: [intentId], references: [id], onDelete: Cascade)
+
+  @@index([intentId, executedAt])
 }

@@ -754,30 +754,73 @@ export class ClientsPlansService {
       throw new ConflictException(`Membership plan code ${dto.code} already exists.`);
     }
 
-    const plan = await this.prisma.membershipPlan.create({
-      data: {
-        organizationId: organization.id,
-        legalEntityId: legalEntity.id,
-        branchId: dto.branchId ?? null,
-        code: dto.code.trim().toUpperCase(),
-        name: dto.name.trim(),
-        planKind: dto.planKind,
-        durationDays: dto.durationDays,
-        durationMonths: dto.durationMonths ?? null,
-        pricePaise,
-        registrationFeePaise: regFeePaise,
-        currency: organization.baseCurrency,
-        taxCodeId: dto.taxCodeId ?? null,
-        taxMode: dto.taxMode ?? TaxMode.NONE,
-        recognitionPolicy: dto.recognitionPolicy,
-        allowPartialActivation: Boolean(dto.allowPartialActivation),
-        description: dto.description?.trim() || null,
-        isActive: true,
-      },
-      include: {
-        branch: { select: { id: true, code: true, name: true } },
-        taxCode: { select: { id: true, code: true, name: true, rateBps: true } },
-      },
+    const freezeFeePaise = MoneyHelper.parseMinorUnitsInput(
+      dto.defaultFreezeFeePaiseStr ?? '0',
+    );
+    const beneficiaryLimit =
+      dto.beneficiaryLimit ??
+      (dto.planKind === 'FAMILY' ? 4 : dto.planKind === 'CORPORATE' ? 10 : 1);
+
+    const plan = await this.prisma.$transaction(async (tx) => {
+      const createdPlan = await tx.membershipPlan.create({
+        data: {
+          organizationId: organization.id,
+          legalEntityId: legalEntity.id,
+          branchId: dto.branchId ?? null,
+          code: dto.code.trim().toUpperCase(),
+          name: dto.name.trim(),
+          planKind: dto.planKind,
+          currentVersion: 1,
+          durationDays: dto.durationDays,
+          durationMonths: dto.durationMonths ?? null,
+          pricePaise,
+          registrationFeePaise: regFeePaise,
+          currency: organization.baseCurrency,
+          taxCodeId: dto.taxCodeId ?? null,
+          taxMode: dto.taxMode ?? TaxMode.NONE,
+          recognitionPolicy: dto.recognitionPolicy,
+          allowPartialActivation: Boolean(dto.allowPartialActivation),
+          freezeAllowed: dto.freezeAllowed ?? true,
+          maxFreezeDaysPerTerm: dto.maxFreezeDaysPerTerm ?? 30,
+          minFreezeDays: dto.minFreezeDays ?? 7,
+          defaultFreezeFeePaise: freezeFeePaise,
+          gracePeriodDays: dto.gracePeriodDays ?? 3,
+          defaultCheckinCooldownMinutes: dto.defaultCheckinCooldownMinutes ?? 15,
+          beneficiaryLimit,
+          description: dto.description?.trim() || null,
+          isActive: true,
+        },
+        include: {
+          branch: { select: { id: true, code: true, name: true } },
+          taxCode: { select: { id: true, code: true, name: true, rateBps: true } },
+        },
+      });
+
+      await tx.membershipPlanVersion.create({
+        data: {
+          organizationId: organization.id,
+          planId: createdPlan.id,
+          versionNumber: 1,
+          name: createdPlan.name,
+          durationDays: createdPlan.durationDays,
+          durationMonths: createdPlan.durationMonths,
+          pricePaise: createdPlan.pricePaise,
+          registrationFeePaise: createdPlan.registrationFeePaise,
+          recognitionPolicy: createdPlan.recognitionPolicy,
+          allowPartialActivation: createdPlan.allowPartialActivation,
+          freezeAllowed: createdPlan.freezeAllowed,
+          maxFreezeDaysPerTerm: createdPlan.maxFreezeDaysPerTerm,
+          minFreezeDays: createdPlan.minFreezeDays,
+          defaultFreezeFeePaise: createdPlan.defaultFreezeFeePaise,
+          gracePeriodDays: createdPlan.gracePeriodDays,
+          defaultCheckinCooldownMinutes: createdPlan.defaultCheckinCooldownMinutes,
+          beneficiaryLimit: createdPlan.beneficiaryLimit,
+          changeSummary: 'Initial plan version v1',
+          createdByUserId: actorUserId,
+        },
+      });
+
+      return createdPlan;
     });
 
     await this.auditService.record({
@@ -787,7 +830,7 @@ export class ClientsPlansService {
       action: 'MEMBERSHIP_PLAN_CREATED',
       resourceType: 'MEMBERSHIP_PLAN',
       resourceId: plan.id,
-      metadata: { code: plan.code, pricePaiseStr: pricePaise.toString() },
+      metadata: { code: plan.code, pricePaiseStr: pricePaise.toString(), version: 1 },
     });
 
     return {
@@ -798,12 +841,18 @@ export class ClientsPlansService {
       code: plan.code,
       name: plan.name,
       planKind: plan.planKind,
+      currentVersion: plan.currentVersion,
       durationDays: plan.durationDays,
       durationMonths: plan.durationMonths,
       taxCodeId: plan.taxCodeId,
       taxMode: plan.taxMode,
       recognitionPolicy: plan.recognitionPolicy,
       allowPartialActivation: plan.allowPartialActivation,
+      freezeAllowed: plan.freezeAllowed,
+      maxFreezeDaysPerTerm: plan.maxFreezeDaysPerTerm,
+      minFreezeDays: plan.minFreezeDays,
+      gracePeriodDays: plan.gracePeriodDays,
+      beneficiaryLimit: plan.beneficiaryLimit,
       description: plan.description,
       isActive: plan.isActive,
       branch: plan.branch,
@@ -811,6 +860,11 @@ export class ClientsPlansService {
       price: toMoney(plan.pricePaise, organization.baseCurrency, organization.currencyExponent),
       registrationFee: toMoney(
         plan.registrationFeePaise,
+        organization.baseCurrency,
+        organization.currencyExponent,
+      ),
+      defaultFreezeFee: toMoney(
+        plan.defaultFreezeFeePaise,
         organization.baseCurrency,
         organization.currencyExponent,
       ),
@@ -923,16 +977,29 @@ export class ClientsPlansService {
           branchId: dto.branchId,
           customerId: customer.id,
           planId: plan.id,
+          versionNumber: plan.currentVersion,
           contractNumber,
           planNameSnapshot: plan.name,
           planKindSnapshot: plan.planKind,
+          isFamilyOrCorporate:
+            plan.planKind === 'FAMILY' ||
+            plan.planKind === 'CORPORATE' ||
+            plan.beneficiaryLimit > 1,
+          seatLimit: plan.beneficiaryLimit,
           priceSnapshotPaise: plan.pricePaise,
           registrationFeeSnapshotPaise: plan.registrationFeePaise,
           recognitionPolicySnapshot: plan.recognitionPolicy,
           allowPartialActivationSnapshot: plan.allowPartialActivation,
+          freezeAllowedSnapshot: plan.freezeAllowed,
+          maxFreezeDaysSnapshot: plan.maxFreezeDaysPerTerm,
+          minFreezeDaysSnapshot: plan.minFreezeDays,
+          defaultFreezeFeeSnapshotPaise: plan.defaultFreezeFeePaise,
+          gracePeriodDaysSnapshot: plan.gracePeriodDays,
           startDate,
           endDate,
+          originalEndDate: endDate,
           status: initialStatus,
+          activatedAt: initialStatus === 'ACTIVE' ? new Date() : null,
           paymentStatusSnapshot:
             plan.pricePaise + plan.registrationFeePaise === 0n ? 'PAID' : 'UNPAID',
           createdByUserId: actorUserId,
@@ -940,6 +1007,30 @@ export class ClientsPlansService {
         include: {
           customer: { select: { id: true, customerCode: true, fullName: true } },
           branch: { select: { id: true, code: true, name: true } },
+        },
+      });
+
+      await tx.membershipBeneficiary.create({
+        data: {
+          organizationId: organization.id,
+          contractId: contract.id,
+          customerId: customer.id,
+          role: 'PRIMARY',
+          status: 'ACTIVE',
+          addedByUserId: actorUserId,
+        },
+      });
+
+      await tx.membershipEvent.create({
+        data: {
+          organizationId: organization.id,
+          contractId: contract.id,
+          eventType: initialStatus === 'ACTIVE' ? 'ACTIVATED' : 'CREATED',
+          fromStatus: null,
+          toStatus: initialStatus,
+          effectiveDate: startDate,
+          description: `Membership contract ${contract.contractNumber} created on plan ${plan.name} (v${plan.currentVersion}).`,
+          actorUserId,
         },
       });
 
@@ -1223,7 +1314,35 @@ export class ClientsPlansService {
         invoices: { where: { status: { not: 'CANCELLED' } } },
       },
     });
-    if (!contract || contract.status === 'CANCELLED') return;
+    if (
+      !contract ||
+      contract.status === 'CANCELLED' ||
+      contract.status === 'FROZEN' ||
+      contract.status === 'SUSPENDED' ||
+      contract.status === 'EXPIRED'
+    ) {
+      if (
+        contract &&
+        (contract.status === 'FROZEN' || contract.status === 'SUSPENDED')
+      ) {
+        const totalBilled = contract.invoices.reduce((a, i) => a + i.grandTotalPaise, 0n);
+        const totalSettled = contract.invoices.reduce(
+          (a, i) => a + i.paidPaise + i.creditedPaise,
+          0n,
+        );
+        const nextPay: InvoicePaymentStatus =
+          totalBilled > 0n && totalSettled >= totalBilled
+            ? 'PAID'
+            : totalSettled > 0n
+              ? 'PARTIALLY_PAID'
+              : 'UNPAID';
+        await tx.membershipContract.update({
+          where: { id: contract.id },
+          data: { paymentStatusSnapshot: nextPay },
+        });
+      }
+      return;
+    }
 
     const totalBilled = contract.invoices.reduce((a, i) => a + i.grandTotalPaise, 0n);
     const totalSettled = contract.invoices.reduce(
@@ -1279,13 +1398,32 @@ export class ClientsPlansService {
       linkedGymMembershipId = gm.id;
     }
 
+    const becameActive =
+      contract.status !== 'ACTIVE' && nextStatus === 'ACTIVE';
+
     await tx.membershipContract.update({
       where: { id: contract.id },
       data: {
         status: nextStatus,
         paymentStatusSnapshot: nextPayStatus,
         linkedGymMembershipId,
+        ...(becameActive && !contract.activatedAt ? { activatedAt: new Date() } : {}),
       },
     });
+
+    if (becameActive) {
+      await tx.membershipEvent.create({
+        data: {
+          organizationId: contract.organizationId,
+          contractId: contract.id,
+          eventType: nextPayStatus === 'PAID' ? 'ACTIVATED' : 'PARTIAL_ACTIVATED',
+          fromStatus: contract.status,
+          toStatus: 'ACTIVE',
+          effectiveDate: new Date(),
+          description: `Contract activated from invoice settlement (${nextPayStatus}).`,
+          actorUserId: contract.createdByUserId,
+        },
+      });
+    }
   }
 }
