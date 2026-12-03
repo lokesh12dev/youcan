@@ -1,21 +1,31 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
+  assertSameOriginAndCsrf,
   buildCookieOptions,
-  getBackendBaseUrl,
   getServerSessionToken,
+  isAllowedProxyMethod,
+  resolveSafeOwnerProxyUrl,
 } from '@/lib/bff';
 
 async function handleProxy(
   req: NextRequest,
   context: { params: Promise<{ path: string[] }> },
 ) {
-  const { path } = await context.params;
-  const joined = path.join('/');
-  if (!joined.startsWith('owner/') && joined !== 'owner') {
+  const method = req.method.toUpperCase();
+  if (!isAllowedProxyMethod(method)) {
     return NextResponse.json(
-      { message: 'Proxy path restricted to Owner OS routes.' },
-      { status: 403 },
+      { message: `HTTP method ${method} is not allowed on Owner proxy.` },
+      { status: 405 },
     );
+  }
+
+  const csrfDenied = assertSameOriginAndCsrf(req);
+  if (csrfDenied) return csrfDenied;
+
+  const { path } = await context.params;
+  const resolved = resolveSafeOwnerProxyUrl(path, req.nextUrl.search);
+  if (!resolved.ok) {
+    return NextResponse.json({ message: resolved.message }, { status: resolved.status });
   }
 
   const token = await getServerSessionToken();
@@ -26,18 +36,30 @@ async function handleProxy(
     );
   }
 
-  const url = `${getBackendBaseUrl()}/${joined}${req.nextUrl.search}`;
-  const method = req.method.toUpperCase();
   const hasBody = method !== 'GET' && method !== 'HEAD';
-  const rawBody = hasBody ? await req.text() : undefined;
+  const incomingContentType = req.headers.get('content-type') || '';
+  const isMultipart = incomingContentType.toLowerCase().includes('multipart/form-data');
 
-  const upstream = await fetch(url, {
+  let bodyPayload: ArrayBuffer | string | undefined;
+  if (hasBody) {
+    bodyPayload = isMultipart ? await req.arrayBuffer() : await req.text();
+  }
+
+  const upstream = await fetch(resolved.url, {
     method,
     headers: {
       Authorization: `Bearer ${token}`,
-      ...(hasBody ? { 'Content-Type': req.headers.get('content-type') || 'application/json' } : {}),
+      ...(hasBody && incomingContentType
+        ? { 'Content-Type': incomingContentType }
+        : hasBody
+          ? { 'Content-Type': 'application/json' }
+          : {}),
     },
-    body: rawBody && rawBody.length > 0 ? rawBody : undefined,
+    body:
+      bodyPayload !== undefined &&
+      (typeof bodyPayload === 'string' ? bodyPayload.length > 0 : bodyPayload.byteLength > 0)
+        ? bodyPayload
+        : undefined,
     cache: 'no-store',
   });
 

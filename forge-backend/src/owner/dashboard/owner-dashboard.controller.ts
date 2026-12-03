@@ -186,6 +186,98 @@ export class OwnerDashboardController {
       return all.find((r) => r.code === code)?.balance.amountDecimal ?? '0.00';
     };
 
+    // Live Phase 3 client/membership & operational action counts (never mocked)
+    const nowUtc = new Date();
+    const todayUtc = new Date(
+      Date.UTC(nowUtc.getUTCFullYear(), nowUtc.getUTCMonth(), nowUtc.getUTCDate()),
+    );
+    const monthStartUtc = new Date(
+      Date.UTC(nowUtc.getUTCFullYear(), nowUtc.getUTCMonth(), 1),
+    );
+    const in14DaysUtc = new Date(todayUtc.getTime() + 14 * 86400000);
+    const branchIdListFilter =
+      params.branchId
+        ? params.branchId
+        : params.allowedBranchIds !== null
+          ? { in: params.allowedBranchIds }
+          : undefined;
+
+    const [
+      customerCount,
+      activeContractsCount,
+      newMembersMonthCount,
+      expiringContractsCount,
+      overdueInvoicesCount,
+      overduePayablesCount,
+      pendingExpensesCount,
+      dueRecognitionsCount,
+    ] = await Promise.all([
+      this.prisma.customer.count({
+        where: {
+          organizationId: org.id,
+          ...(branchIdListFilter ? { homeBranchId: branchIdListFilter } : {}),
+        },
+      }),
+      this.prisma.membershipContract.count({
+        where: {
+          organizationId: org.id,
+          status: 'ACTIVE',
+          ...(branchIdListFilter ? { branchId: branchIdListFilter } : {}),
+        },
+      }),
+      this.prisma.customer.count({
+        where: {
+          organizationId: org.id,
+          joiningDate: { gte: monthStartUtc },
+          ...(branchIdListFilter ? { homeBranchId: branchIdListFilter } : {}),
+        },
+      }),
+      this.prisma.membershipContract.count({
+        where: {
+          organizationId: org.id,
+          status: 'ACTIVE',
+          endDate: { gte: todayUtc, lte: in14DaysUtc },
+          ...(branchIdListFilter ? { branchId: branchIdListFilter } : {}),
+        },
+      }),
+      this.prisma.invoice.count({
+        where: {
+          organizationId: org.id,
+          status: 'POSTED',
+          outstandingPaise: { gt: 0n },
+          dueDate: { lt: todayUtc },
+          ...(branchIdListFilter ? { branchId: branchIdListFilter } : {}),
+        },
+      }),
+      this.prisma.payableDocument.count({
+        where: {
+          organizationId: org.id,
+          status: { in: ['UNPAID', 'PARTIAL'] },
+          outstandingPaise: { gt: 0n },
+          dueDate: { lt: todayUtc },
+          ...(branchIdListFilter ? { branchId: branchIdListFilter } : {}),
+        },
+      }),
+      this.prisma.expense.count({
+        where: {
+          organizationId: org.id,
+          status: { in: ['DRAFT', 'SUBMITTED'] },
+          ...(branchIdListFilter ? { branchId: branchIdListFilter } : {}),
+        },
+      }),
+      this.prisma.revenueRecognitionInstallment.count({
+        where: {
+          status: 'PENDING',
+          recognitionDate: { lte: todayUtc },
+          schedule: {
+            organizationId: org.id,
+            status: 'ACTIVE',
+          },
+        },
+      }),
+    ]);
+    const hasPhase3Members = customerCount > 0 || activeContractsCount > 0;
+
     const kpiSlots: OverviewMetricSlot[] = [
       {
         key: 'cash_available',
@@ -208,7 +300,7 @@ export class OwnerDashboardController {
         value: liveBs ? acctRowVal('1020') : null,
         currency: org.baseCurrency,
         note: liveBs
-          ? 'Live posted 1020 Operating Bank Account balance (bank CSV recon pending Phase 3+).'
+          ? 'Live posted 1020 Operating Bank balance (see Banking for all sub-accounts).'
           : 'Requires Phase 2 Bank Account & Statement Reconciliation.',
       },
       {
@@ -256,7 +348,7 @@ export class OwnerDashboardController {
           : null,
         currency: org.baseCurrency,
         note: liveSummary
-          ? 'Posted 1100 AR ledger balance (Member Debt Center aging workflow coming in Phase 3).'
+          ? 'Live 1100 Accounts Receivable reconciled with Debt Center & Open Member Invoices.'
           : 'Requires Phase 3 Member Invoices & Debt Center.',
       },
       {
@@ -264,39 +356,45 @@ export class OwnerDashboardController {
         label: 'Outstanding Payables',
         category: 'FINANCE',
         status: liveSummary ? 'LIVE' : 'UNCONFIGURED',
-        scheduledPhase: 4,
+        scheduledPhase: 3,
         value: liveSummary ? liveSummary.simpleCards.accountsPayable.amountDecimal : null,
         currency: org.baseCurrency,
         note: liveSummary
-          ? 'Posted 2010 AP ledger balance (Vendor Purchase Bills coming in Phase 4).'
-          : 'Requires Phase 4 Vendor Purchase Bills & AP Ledger.',
+          ? 'Live 2010 Accounts Payable reconciled with Unpaid Expenses & Vendor Bills.'
+          : 'Requires Phase 3 Unpaid Expenses / Vendor Payables.',
       },
       {
         key: 'active_members',
         label: 'Active Members',
         category: 'MEMBERS',
-        status: 'UNCONFIGURED',
+        status: hasPhase3Members ? 'LIVE' : 'UNCONFIGURED',
         scheduledPhase: 3,
-        value: null,
-        note: 'Requires Phase 3 Commercial Membership Subscriptions.',
+        value: hasPhase3Members ? String(activeContractsCount) : null,
+        note: hasPhase3Members
+          ? `${customerCount} client profiles registered; ${activeContractsCount} active membership contracts.`
+          : 'Create Member Profiles & Membership Contracts under Members.',
       },
       {
         key: 'new_members',
         label: 'New Members',
         category: 'MEMBERS',
-        status: 'UNCONFIGURED',
+        status: hasPhase3Members ? 'LIVE' : 'UNCONFIGURED',
         scheduledPhase: 3,
-        value: null,
-        note: 'Requires Phase 3 Membership Lifecycle Activation.',
+        value: hasPhase3Members ? String(newMembersMonthCount) : null,
+        note: hasPhase3Members
+          ? 'New clients registered since the start of the current month.'
+          : 'Requires Phase 3 Client Registration.',
       },
       {
         key: 'memberships_expiring',
         label: 'Memberships Expiring',
         category: 'MEMBERS',
-        status: 'UNCONFIGURED',
+        status: hasPhase3Members ? 'LIVE' : 'UNCONFIGURED',
         scheduledPhase: 3,
-        value: null,
-        note: 'Requires Phase 3 Subscription Renewal Tracking.',
+        value: hasPhase3Members ? String(expiringContractsCount) : null,
+        note: hasPhase3Members
+          ? 'Active membership contracts expiring within the next 14 days.'
+          : 'Requires Phase 3 Subscription Renewal Tracking.',
       },
       {
         key: 'new_leads',
@@ -345,11 +443,48 @@ export class OwnerDashboardController {
       targetRoute: string;
     }> = [];
 
+    if (overdueInvoicesCount > 0) {
+      todaysActions.push({
+        id: 'overdue-receivables',
+        title: `${overdueInvoicesCount} Overdue Member Invoice${overdueInvoicesCount === 1 ? '' : 's'}`,
+        detail: 'Review AR aging buckets, log payment commitments, or record collections.',
+        severity: 'ACTION',
+        targetRoute: '/owner/debt',
+      });
+    }
+    if (overduePayablesCount > 0) {
+      todaysActions.push({
+        id: 'overdue-payables',
+        title: `${overduePayablesCount} Overdue Vendor Payable${overduePayablesCount === 1 ? '' : 's'}`,
+        detail: 'Settle pending landlord/vendor payables to avoid late penalties.',
+        severity: 'ACTION',
+        targetRoute: '/owner/debt',
+      });
+    }
+    if (dueRecognitionsCount > 0) {
+      todaysActions.push({
+        id: 'due-rev-rec',
+        title: `${dueRecognitionsCount} Deferred Revenue Installment${dueRecognitionsCount === 1 ? '' : 's'} Due`,
+        detail: 'Release earned membership revenue from Unearned Revenue (2110) into P&L.',
+        severity: 'ACTION',
+        targetRoute: '/owner/sales',
+      });
+    }
+    if (pendingExpensesCount > 0) {
+      todaysActions.push({
+        id: 'pending-expenses',
+        title: `${pendingExpensesCount} Draft / Pending Expense${pendingExpensesCount === 1 ? '' : 's'}`,
+        detail: 'Review and approve expense entries to post them into the accounting ledger.',
+        severity: 'ACTION',
+        targetRoute: '/owner/expenses',
+      });
+    }
+
     if (!org.taxRegistrationNumber && org.legalEntities.every((e) => !e.taxRegistered)) {
       todaysActions.push({
         id: 'setup-legal-tax',
         title: 'Confirm Legal Entity & Tax Configuration',
-        detail: 'Verify GST registration status and fiscal start month before Phase 2 ledger setup.',
+        detail: 'Verify GST registration status and fiscal start month before filing.',
         severity: 'INFO',
         targetRoute: '/owner/settings',
       });
@@ -365,14 +500,14 @@ export class OwnerDashboardController {
     }
     todaysActions.push({
       id: 'phase1-boundary-check',
-      title: 'OpenWA & Messaging Providers Safe-Paused (Phase 1)',
-      detail: `${messagingConfigs.length} branch channel configs present with live outbound disabled until Phase 6.`,
+      title: 'Live WhatsApp & Gateway Settlement Paused (Phase 6+)',
+      detail: `${messagingConfigs.length} branch channel configs present; invoices support PDF & UPI QR previews safely.`,
       severity: 'INFO',
-      targetRoute: '/owner/settings',
+      targetRoute: '/owner/sales',
     });
 
     return {
-      phase: 1,
+      phase: 3,
       organization: {
         id: org.id,
         name: org.name,

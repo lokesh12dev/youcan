@@ -703,4 +703,213 @@ class ForgeApiClient {
         'from': from,
         'to': to,
       });
+
+  // ==================== OWNER PHASE 3 FINANCE OPS API ====================
+
+  Future<dynamic> _financeGet(
+    String orgId,
+    String subPath, [
+    Map<String, String?>? query,
+  ]) async {
+    final qp = <String, String>{};
+    query?.forEach((k, v) {
+      if (v != null && v.isNotEmpty) qp[k] = v;
+    });
+    final uri = Uri.parse('$baseUrl/owner/organizations/$orgId/finance/$subPath')
+        .replace(queryParameters: qp.isEmpty ? null : qp);
+    final headers = await _headers(authenticated: true);
+    return _send(() => _http.get(uri, headers: headers));
+  }
+
+  Future<Map<String, dynamic>> _financePost(
+    String orgId,
+    String subPath, [
+    Map<String, dynamic>? body,
+  ]) async {
+    final headers = await _headers(authenticated: true);
+    final data = await _send(
+      () => _http.post(
+        Uri.parse('$baseUrl/owner/organizations/$orgId/finance/$subPath'),
+        headers: headers,
+        body: body != null ? jsonEncode(body) : null,
+      ),
+    );
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> fetchBankAccounts(
+    String orgId, {
+    String? legalEntityId,
+    String? branchId,
+  }) async {
+    final data = await _financeGet(orgId, 'banking/accounts', {
+      'legalEntityId': legalEntityId,
+      'branchId': branchId,
+    });
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> createCashTransfer(
+    String orgId,
+    Map<String, dynamic> payload,
+  ) =>
+      _financePost(orgId, 'banking/transfers', payload);
+
+  Future<Map<String, dynamic>> fetchDebtOverview(
+    String orgId, {
+    String? legalEntityId,
+    String? branchId,
+    String? asOf,
+  }) async {
+    final data = await _financeGet(orgId, 'debt/overview', {
+      'legalEntityId': legalEntityId,
+      'branchId': branchId,
+      'asOf': asOf,
+    });
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> fetchProfitTracker(
+    String orgId, {
+    String? legalEntityId,
+    String? branchId,
+  }) async {
+    final data = await _financeGet(orgId, 'performance/profit-tracker', {
+      'legalEntityId': legalEntityId,
+      'branchId': branchId,
+    });
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<List<Map<String, dynamic>>> fetchFinanceCustomers(
+    String orgId, {
+    String? branchId,
+    String? query,
+  }) async {
+    final data = await _financeGet(orgId, 'customers', {
+      'branchId': branchId,
+      'q': query,
+    });
+    return List<Map<String, dynamic>>.from(data as List? ?? const []);
+  }
+
+  Future<Map<String, dynamic>> createFinanceCustomer(
+    String orgId,
+    Map<String, dynamic> payload,
+  ) =>
+      _financePost(orgId, 'customers', payload);
+
+  Future<List<Map<String, dynamic>>> fetchExpenseCategories(
+    String orgId, {
+    String? legalEntityId,
+  }) async {
+    final data = await _financeGet(orgId, 'expenses/categories', {
+      'legalEntityId': legalEntityId,
+    });
+    return List<Map<String, dynamic>>.from(data as List? ?? const []);
+  }
+
+  Future<Map<String, dynamic>> fetchFinanceExpenses(
+    String orgId, {
+    String? legalEntityId,
+    String? branchId,
+  }) async {
+    final data = await _financeGet(orgId, 'expenses', {
+      'legalEntityId': legalEntityId,
+      'branchId': branchId,
+    });
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> createFinanceExpense(
+    String orgId,
+    Map<String, dynamic> payload,
+  ) =>
+      _financePost(orgId, 'expenses', payload);
+
+  Future<Map<String, dynamic>> fetchFinanceInvoices(
+    String orgId, {
+    String? legalEntityId,
+    String? branchId,
+  }) async {
+    final data = await _financeGet(orgId, 'invoices', {
+      'legalEntityId': legalEntityId,
+      'branchId': branchId,
+    });
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> createFinanceInvoice(
+    String orgId,
+    Map<String, dynamic> payload,
+  ) =>
+      _financePost(orgId, 'invoices', payload);
+
+  Future<Map<String, dynamic>> generateInvoiceUpiQr(
+    String orgId,
+    String invoiceId, {
+    String? financialAccountId,
+  }) =>
+      _financePost(orgId, 'invoices/$invoiceId/upi-qr', {
+        'financialAccountId': ?financialAccountId,
+      });
+
+  Future<Uint8List> downloadInvoicePdfBytes(
+    String orgId,
+    String invoiceId,
+  ) async {
+    final headers = await _headers(authenticated: true);
+    final res = await _http
+        .get(
+          Uri.parse('$baseUrl/owner/organizations/$orgId/finance/invoices/$invoiceId/pdf'),
+          headers: headers,
+        )
+        .timeout(const Duration(seconds: 20));
+    if (res.statusCode == 401) {
+      await onUnauthorized?.call();
+      throw UnauthorizedException();
+    }
+    if (res.statusCode >= 400) {
+      throw ApiException(res.statusCode, _extractError(res, 'PDF download failed'));
+    }
+    return res.bodyBytes;
+  }
+
+  Future<Map<String, dynamic>> recordFinancePayment(
+    String orgId,
+    Map<String, dynamic> payload,
+  ) =>
+      _financePost(orgId, 'payments', payload);
+
+  Future<Map<String, dynamic>> uploadFinanceAttachmentBytes(
+    String orgId, {
+    required Uint8List bytes,
+    required String filename,
+    String? legalEntityId,
+  }) async {
+    final uri = Uri.parse('$baseUrl/owner/organizations/$orgId/finance/attachments')
+        .replace(
+      queryParameters: legalEntityId != null && legalEntityId.isNotEmpty
+          ? {'legalEntityId': legalEntityId}
+          : null,
+    );
+    final req = http.MultipartRequest('POST', uri);
+    final authHeaders = await _headers(authenticated: true);
+    if (authHeaders['Authorization'] != null) {
+      req.headers['Authorization'] = authHeaders['Authorization']!;
+    }
+    req.files.add(
+      http.MultipartFile.fromBytes('file', bytes, filename: filename),
+    );
+    final streamed = await _http.send(req).timeout(const Duration(seconds: 25));
+    final res = await http.Response.fromStream(streamed);
+    if (res.statusCode == 401) {
+      await onUnauthorized?.call();
+      throw UnauthorizedException();
+    }
+    if (res.statusCode >= 400) {
+      throw ApiException(res.statusCode, _extractError(res, 'Receipt upload failed'));
+    }
+    return Map<String, dynamic>.from(jsonDecode(res.body) as Map);
+  }
 }

@@ -43,6 +43,8 @@ class OwnerStatusPill extends StatelessWidget {
       ),
       child: Text(
         label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
         style: TextStyle(
           fontSize: 11,
           fontWeight: FontWeight.w700,
@@ -98,7 +100,10 @@ class OwnerKpiTile extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 6),
-                OwnerStatusPill(label: badgeLabel, tone: tone),
+                Flexible(
+                  flex: 0,
+                  child: OwnerStatusPill(label: badgeLabel, tone: tone),
+                ),
               ],
             ),
             const SizedBox(height: 8),

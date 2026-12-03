@@ -10,6 +10,14 @@ import { OpeningBalanceService } from './accounting/opening-balance.service';
 import { OwnerAuditController } from './audit/owner-audit.controller';
 import { OwnerAuditService } from './audit/owner-audit.service';
 import { OwnerDashboardController } from './dashboard/owner-dashboard.controller';
+import { AttachmentsService } from './finance/attachments.service';
+import { BankingService } from './finance/banking.service';
+import { BillingService } from './finance/billing.service';
+import { ClientsPlansService } from './finance/clients-plans.service';
+import { DebtService } from './finance/debt.service';
+import { ExpensesBudgetsService } from './finance/expenses-budgets.service';
+import { FinanceController } from './finance/finance.controller';
+import { PaymentAdapterService } from './finance/payment-adapter.service';
 import { MockMessagingProvider } from './messaging/mock-messaging.provider';
 import { OpenWaProviderAdapter } from './messaging/openwa-provider.adapter';
 import { OwnerMessagingController } from './messaging/owner-messaging.controller';
@@ -26,6 +34,7 @@ import { OwnerRbacGuard } from './rbac/owner-rbac.guard';
     OwnerAuditController,
     OwnerMessagingController,
     AccountingController,
+    FinanceController,
     OwnerController, // legacy /owner/legacy/* preserved for backward reference
   ],
   providers: [
@@ -42,7 +51,23 @@ import { OwnerRbacGuard } from './rbac/owner-rbac.guard';
     OpeningBalanceService,
     AccountingReportsService,
     AccountingDemoSeedService,
+    AttachmentsService,
+    BankingService,
+    DebtService,
+    ExpensesBudgetsService,
+    ClientsPlansService,
+    BillingService,
+    PaymentAdapterService,
   ],
-  exports: [OwnerAuditService, OwnerAccessService, AccountingPostingService],
+  exports: [
+    OwnerAuditService,
+    OwnerAccessService,
+    AccountingPostingService,
+    BankingService,
+    DebtService,
+    ExpensesBudgetsService,
+    ClientsPlansService,
+    BillingService,
+  ],
 })
 export class OwnerModule {}

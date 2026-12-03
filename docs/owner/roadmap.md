@@ -1,23 +1,23 @@
-# FORGE FITNESS Owner OS — Gated Roadmap, Gate Reconciliation & Phase 1 Boundary (Corrected)
+# FORGE FITNESS Owner OS — Authoritative Phased Roadmap (Authoritative Phase 0–11)
 
-> **Authoritative Alignment:** Reconciles all 5 approved/conditional architectural gates (`Gate 1 Postgres`, `Gate 2 Dual UI`, `Gate 3 OpenWA`, `Gate 4 Pilot Coexistence`, `Gate 5 Payments & Instagram`) across Phases 1–11.  
-> **Active Execution Scope:** **Owner Phase 1 ONLY** (`Organization -> LegalEntity -> Branch`, 9-role RBAC + Privacy Firewall, PostgreSQL 16 Docker Compose + `forge_test`, SQLite->Postgres non-destructive migration + verification, Next.js Owner Console foundation, Flutter Pocket Owner 5-tab foundation, OpenWA provider abstraction & mock contract, Audit Log & Owner Dashboard Honest Empty/Unconfigured States).
+> **Pilot Guardrail:** Keep `ENABLE_PHASE2_WORKSPACES=false`, `ENABLE_OWNER_CONSOLE=false`, `ENABLE_OPENWA_LIVE=false`, and `ENABLE_INSTAGRAM_LIVE=false` in default `.env` until pilot promotion.  
+> **Completed Stages:** Owner Phase 0 (Discovery & Architecture), Owner Phase 1 (PostgreSQL 16 + Org/Branch + 9-Role RBAC + Privacy Firewall + Shells), Owner Phase 2 (Double-Entry Accounting Core + Immutability Triggers + BFF HttpOnly Security), Owner Phase 3 (3A Banking & Debt Ops, 3B Clients/Billing/Payments/PDF/UPI QR/RevRec, 3C Unified Console + Pocket Owner + Verification).
 
 ---
 
-## 1. Reconciled Phase Numbering (Payments = Phase 3, Instagram = Phase 6)
+## Authoritative Phase Structure
 
-| Phase | Scope & Module Boundaries | Reconciled Gate Integrations | Exit Criterion |
-| :--- | :--- | :--- | :--- |
-| **Phase 0** | **Discovery, Documentation & Gate Approvals** *(Completed & Corrected)* | Reconciled Gate 1–5 specs, BigInt/Decimal rules, household duplicate rules, legacy audit | Approved to start Phase 1 |
-| **Phase 1** | **Infrastructure, PostgreSQL, Org/Branch, RBAC, Privacy, UI Shells & OpenWA Boundary** *(ACTIVE)* | **Gate 1:** PostgreSQL 16 + `forge_test` + verified SQLite data migration & rollback<br/>**Gate 2:** Next.js Owner Console + Flutter Pocket Owner 5 tabs<br/>**Gate 3:** `OpenWA` provider abstraction + config + mock contract (NO live WhatsApp)<br/>**Gate 4:** `ENABLE_PHASE2_WORKSPACES=false` default preserved | All Phase 1 Acceptance Criteria (`1–17`) pass with screenshots & E2E proof |
-| **Phase 2** | **Double-Entry Accounting Engine Core** | COA seeder, `JournalEntry`/`JournalLine` (`BigInt` + `Decimal`), Period Lock, Trial Balance, P&L, Balance Sheet, Cash Flow, Reversals | Reconciled Accounting Test Suite (`DR == CR`) passes |
-| **Phase 3** | **Memberships, GST Billing, Accruals, Debt Center & Payment Adapters** *(Gate 5 Payments)* | **Gate 5 (Payments):** Cash/Bank/Manual verification + dynamic `upi://pay` QR (never marks paid on QR gen alone!) + **Razorpay-ready webhook adapter & reconciliation**; Deferred Revenue schedules | Exact 9 billing/tax/accrual/refund/partial-pay cases verified |
-| **Phase 4** | **Purchasing, Moving-Avg Inventory & Fixed Equipment** | Vendors, 3-way PO->GRN->Bill, Stock Ledger (`Decimal`), Equipment AMC & Depreciation | Zero negative-stock concurrency + 3-way match E2E pass |
-| **Phase 5** | **CRM Pipeline, Household-Safe Duplicate Resolution & Automation Rules** | Multi-member household phone support + Duplicate Merge workflow, Kanban, Rule/Intent Classifier, SLA schedules | Idempotent lead conversion & merge integrity pass |
-| **Phase 6** | **Live/Sandbox Messaging: OpenWA Adapter, Meta Instagram Graph API & Unified Inbox** *(Gate 3 & Gate 5 IG)* | **Gate 3:** Live OpenWA `wwjs`/configurable provider with consent/`STOP`/breaker/`UNKNOWN_OUTCOME`<br/>**Gate 5 (Instagram):** Official Meta Graph API adapter + Sandbox Simulator (`24h` window) — never via OpenWA | Webhook HMAC + Opt-out + Quiet Hours + Sandbox IG E2E pass |
-| **Phase 7** | **HRMS, Shifts, Attendance, Trainer Commissions & Payroll** | Staff rosters, Attendance punches, Leave ledger, PT Commission & clawback, Payroll JE + Payslip PDF | Payroll posting & commission clawback tests pass |
-| **Phase 8** | **Full Desktop Finance/ERP/HRMS Console Workflows** | Full Account Ledger, Split-pane Bank Recon CSV, Stock grids, Approval Queue, Payroll screens in Next.js | Playwright desktop E2E + responsive checks pass |
-| **Phase 9** | **Full Pocket Owner Floor Workflows (`forge-app/`)** | Mobile check-in scanner, quick POS/expense capture, Kanban swipe, Inbox mobile threads | `390×844` widget & integration suites pass |
-| **Phase 10** | **BI Unit Economics & Competitor Benchmark** | MRR/LTV/CAC/Churn reconciled to GL (`INSUFFICIENT DATA` when invalid) + cited read-only Chennai `GymsController` benchmark | KPI GL reconciliation verified |
-| **Phase 11** | **Controlled Pilot Soak & Hardening** | 1-branch pilot parallel check, OpenWA RAM/resource telemetry check, backup/restore drill | 30-day zero ledger variance soak passes |
+| Phase | Scope & Deliverables | Milestone Gate |
+| :--- | :--- | :--- |
+| **Phase 0** *(Done)* | Discovery and Architecture | Verified |
+| **Phase 1** *(Done)* | Owner Foundation, PostgreSQL 16 Docker & Permissions | Verified |
+| **Phase 2** *(Done + Pre-Flight Hardened)* | Double-Entry Accounting Core (`46` COA accounts, SQL immutability/deferred triggers, Fiscal Periods, Opening Balances, 6 Reports, BFF `HttpOnly` Auth) | Verified |
+| **Phase 3** *(Done)* | Financial Operations, Banking & Split-Pane Recon, Debt Center (`AR`/`AP`/`Loans`), Expenses & Budgets, Profit Tracker, Basic Membership Billing, GST Invoices, Payments, Credit Notes/Refunds, Binary PDFs & UPI Requests | Verified |
+| **Phase 4** *(Active)* | **Advanced Membership Lifecycle, Attendance, Personal Training Operations & Member Membership Portal** (Lifecycle State Machine, Renewals, Freezes/Unfreezes, Extensions, Upgrades/Downgrades, Cancellation, Access Control, Digital Membership Card, QR/Manual Attendance & Honest Occupancy, Trainer Assignment, PT Packages & Auditable Session-Credit Ledger + Accounting, Member Portal & Invitations, Phase 6 Reminder Preparation) | Phase 4 Exit Gate |
+| **Phase 5** | CRM, Leads, Kanban Pipelines, Follow-Ups & Customer Relationship Management | Planned |
+| **Phase 6** | OpenWA, WhatsApp Electronic Invoices, Live Messaging & Automation | Planned |
+| **Phase 7** | Instagram Integration & Unified Business Inbox | Planned |
+| **Phase 8** | Purchasing (`PO -> GRN -> Bill`), Moving-Avg Inventory, Warehouse Management, Equipment Capitalization & Fixed Asset Depreciation | Planned |
+| **Phase 9** | HRMS, Attendance Punches, Payroll & Trainer Commissions Settlement | Planned |
+| **Phase 10** | Advanced Business Intelligence & Competitor Analysis | Planned |
+| **Phase 11** | Production Hardening | Planned |

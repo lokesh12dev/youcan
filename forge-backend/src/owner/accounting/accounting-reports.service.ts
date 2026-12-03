@@ -470,7 +470,19 @@ export class AccountingReportsService {
         AND je."legalEntityId" = ${legalEntityId}
         AND je.status = 'POSTED'
         AND je."postingDate" <= ${toDate}::date
-        AND (${excludeYearEndClose} = false OR je."entryType" <> 'YEAR_END_CLOSE')
+        AND (
+          ${excludeYearEndClose} = false
+          OR (
+            je."entryType" <> 'YEAR_END_CLOSE'
+            AND NOT EXISTS (
+              SELECT 1
+              FROM "JournalReversal" jr
+              JOIN "JournalEntry" orig ON orig.id = jr."originalJournalId"
+              WHERE jr."reversalJournalId" = je.id
+                AND orig."entryType" = 'YEAR_END_CLOSE'
+            )
+          )
+        )
       WHERE a."legalEntityId" = ${legalEntityId}
         AND a."isGroup" = false
       GROUP BY a.id, a.code, a.name, a."accountType", a."subType", a."normalBalance", a."cashFlowCategory", a."isCashAccount", a."isBankAccount", a."isContra", a."displayOrder"
@@ -773,6 +785,13 @@ export class AccountingReportsService {
         WHERE je."legalEntityId" = ${legalEntity.id}
           AND je.status = 'POSTED'
           AND je."entryType" <> 'YEAR_END_CLOSE'
+          AND NOT EXISTS (
+            SELECT 1
+            FROM "JournalReversal" jr
+            JOIN "JournalEntry" orig ON orig.id = jr."originalJournalId"
+            WHERE jr."reversalJournalId" = je.id
+              AND orig."entryType" = 'YEAR_END_CLOSE'
+          )
           AND je."postingDate" >= ${fromDate}::date
           AND je."postingDate" <= ${toDate}::date
           AND (${branchId ?? null}::text IS NULL OR jl."branchId" = ${branchId ?? null})
@@ -883,6 +902,7 @@ export class AccountingReportsService {
     let totalAssets = 0n;
     let totalLiabilities = 0n;
     let totalEquityAccounts = 0n;
+    let unreconciledMigrationOffset = 0n;
     let unclosedCurrentEarnings = 0n;
 
     for (const r of rows) {
@@ -915,9 +935,11 @@ export class AccountingReportsService {
           });
         }
       } else if (r.accountType === 'EQUITY') {
-        // Drawings (3030) carries Debit balance so cr - dr reduces Equity cleanly
+        // 3900 Opening Balance Offset is an explicit reconciliation suspense line, never Genuine Owner Equity
         const eqVal = cr - dr;
-        if (eqVal !== 0n || r.code === '3010' || r.code === '3100') {
+        if (r.code === '3900') {
+          unreconciledMigrationOffset += eqVal;
+        } else if (eqVal !== 0n || r.code === '3010' || r.code === '3100') {
           totalEquityAccounts += eqVal;
           equityRows.push({
             accountId: r.accountId,
@@ -936,8 +958,9 @@ export class AccountingReportsService {
       }
     }
 
-    const totalEquityWithEarnings = totalEquityAccounts + unclosedCurrentEarnings;
-    const totalLiabilitiesAndEquity = totalLiabilities + totalEquityWithEarnings;
+    const genuineOwnerEquity = totalEquityAccounts + unclosedCurrentEarnings;
+    const totalEquityWithOffset = genuineOwnerEquity + unreconciledMigrationOffset;
+    const totalLiabilitiesAndEquity = totalLiabilities + totalEquityWithOffset;
     const diff = totalAssets - totalLiabilitiesAndEquity;
 
     return {
@@ -959,7 +982,10 @@ export class AccountingReportsService {
         rows: equityRows,
         totalAccountEquity: toMoney(totalEquityAccounts, cur, exp),
         unclosedCurrentPeriodEarnings: toMoney(unclosedCurrentEarnings, cur, exp),
-        total: toMoney(totalEquityWithEarnings, cur, exp),
+        genuineOwnerEquity: toMoney(genuineOwnerEquity, cur, exp),
+        unreconciledMigrationOffset: toMoney(unreconciledMigrationOffset, cur, exp),
+        hasUnreconciledOffset: unreconciledMigrationOffset !== 0n,
+        total: toMoney(totalEquityWithOffset, cur, exp),
       },
       totalLiabilitiesAndEquity: toMoney(totalLiabilitiesAndEquity, cur, exp),
       reconciliationDifference: toMoney(diff, cur, exp),
@@ -1252,7 +1278,16 @@ export class AccountingReportsService {
       JOIN "Account" a ON a.id = jl."accountId"
       WHERE je."legalEntityId" = ${legalEntity.id}
         AND je.status = 'POSTED'
-        AND je."entryType" = 'YEAR_END_CLOSE'
+        AND (
+          je."entryType" = 'YEAR_END_CLOSE'
+          OR EXISTS (
+            SELECT 1
+            FROM "JournalReversal" jr
+            JOIN "JournalEntry" orig ON orig.id = jr."originalJournalId"
+            WHERE jr."reversalJournalId" = je.id
+              AND orig."entryType" = 'YEAR_END_CLOSE'
+          )
+        )
         AND je."postingDate" >= ${fromDate}::date
         AND je."postingDate" <= ${toDate}::date
         AND a."accountType" = 'EQUITY'

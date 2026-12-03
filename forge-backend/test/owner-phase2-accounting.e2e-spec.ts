@@ -407,6 +407,129 @@ describe('FORGE Owner OS Phase 2 — Double-Entry Accounting Engine, Triggers, S
         `DELETE FROM "JournalLine" WHERE "journalEntryId" = '${postedId}'`,
       ),
     ).rejects.toThrow();
+
+    // 4. Exhaustive 11-vector raw SQL immutability & cross-entity checks (Section 3.1 Pre-Flight)
+    const draftExtra = await api<{ id: string }>(
+      'POST',
+      `/owner/organizations/${orgAId}/accounting/journals`,
+      {
+        token: accountantAToken,
+        body: {
+          legalEntityId: entityA1Id,
+          postingDate: '2026-04-13',
+          description: 'Draft entry for tamper vectors',
+          lines: [
+            { accountId: cashAcct.id, debitPaiseStr: '2000', creditPaiseStr: '0' },
+            { accountId: bankAcct.id, debitPaiseStr: '0', creditPaiseStr: '2000' },
+          ],
+        },
+      },
+    );
+    expect(draftExtra.status).toBe(201);
+    const draftLine = await prisma.journalLine.findFirstOrThrow({
+      where: { journalEntryId: draftExtra.body.id },
+    });
+    const postedLine = await prisma.journalLine.findFirstOrThrow({
+      where: { journalEntryId: postedId },
+    });
+
+    // 4a. Inserting additional lines into a POSTED journal blocked
+    await expect(
+      prisma.$executeRawUnsafe(`
+        INSERT INTO "JournalLine" (id, "journalEntryId", "lineOrder", "accountId", "debitPaise", "creditPaise")
+        VALUES ('extra-posted-${Date.now()}', '${postedId}', 9, '${cashAcct.id}', 100, 0)
+      `),
+    ).rejects.toThrow();
+
+    // 4b. Moving a DRAFT line INTO a POSTED journal blocked
+    await expect(
+      prisma.$executeRawUnsafe(
+        `UPDATE "JournalLine" SET "journalEntryId" = '${postedId}' WHERE id = '${draftLine.id}'`,
+      ),
+    ).rejects.toThrow();
+
+    // 4c. Moving a POSTED line OUT INTO a DRAFT journal blocked (verifies fixed OLD/NEW line trigger!)
+    await expect(
+      prisma.$executeRawUnsafe(
+        `UPDATE "JournalLine" SET "journalEntryId" = '${draftExtra.body.id}' WHERE id = '${postedLine.id}'`,
+      ),
+    ).rejects.toThrow(/immutable POSTED/i);
+
+    // 4d. Changing account reference or amounts on POSTED line blocked
+    await expect(
+      prisma.$executeRawUnsafe(
+        `UPDATE "JournalLine" SET "accountId" = '${bankAcct.id}' WHERE id = '${postedLine.id}'`,
+      ),
+    ).rejects.toThrow();
+
+    // 4e. Changing totals, legalEntityId, postingDate, fiscalPeriodId, or reverting status to DRAFT blocked
+    for (const badColUpdate of [
+      `UPDATE "JournalEntry" SET "totalDebitPaise" = 999999 WHERE id = '${postedId}'`,
+      `UPDATE "JournalEntry" SET "legalEntityId" = '${entityA2Id}' WHERE id = '${postedId}'`,
+      `UPDATE "JournalEntry" SET "postingDate" = '2026-04-20' WHERE id = '${postedId}'`,
+      `UPDATE "JournalEntry" SET "fiscalPeriodId" = '${fy.periods[1].id}' WHERE id = '${postedId}'`,
+      `UPDATE "JournalEntry" SET status = 'DRAFT' WHERE id = '${postedId}'`,
+    ]) {
+      await expect(prisma.$executeRawUnsafe(badColUpdate)).rejects.toThrow(/immutable/i);
+    }
+
+    // 4f. Header total mismatch with actual line sums rejected at commit
+    const mismatchId = `raw-hdr-mismatch-${Date.now()}`;
+    await expect(
+      prisma.$transaction(async (tx) => {
+        await tx.$executeRawUnsafe(`
+          INSERT INTO "JournalEntry" (id, "organizationId", "legalEntityId", "fiscalYearId", "fiscalPeriodId", status, "draftNumber", "postingDate", description, "totalDebitPaise", "totalCreditPaise", "createdByUserId", "updatedAt")
+          VALUES ('${mismatchId}', '${orgAId}', '${entityA1Id}', '${fy.id}', '${p1.id}', 'DRAFT', 'D-RAW-MISMATCH', '2026-04-14', 'Header Mismatch', 9999, 9999, '${ownerAId}', NOW())
+        `);
+        await tx.$executeRawUnsafe(`
+          INSERT INTO "JournalLine" (id, "journalEntryId", "lineOrder", "accountId", "debitPaise", "creditPaise")
+          VALUES ('jl-m1-${mismatchId}', '${mismatchId}', 1, '${cashAcct.id}', 1000, 0),
+                 ('jl-m2-${mismatchId}', '${mismatchId}', 2, '${bankAcct.id}', 0, 1000)
+        `);
+        await tx.$executeRawUnsafe(
+          `UPDATE "JournalEntry" SET status = 'POSTED', "voucherNumber" = 'RAW-MISMATCH' WHERE id = '${mismatchId}'`,
+        );
+        await tx.$executeRawUnsafe('SET CONSTRAINTS ALL IMMEDIATE');
+      }),
+    ).rejects.toThrow(/do not match line sums/i);
+
+    // 4g. Cross-entity journal account reference rejected at commit
+    const acctB1 = await prisma.account.findFirst({ where: { legalEntityId: entityB1Id } });
+    if (acctB1) {
+      const crossId = `raw-cross-${Date.now()}`;
+      await expect(
+        prisma.$transaction(async (tx) => {
+          await tx.$executeRawUnsafe(`
+            INSERT INTO "JournalEntry" (id, "organizationId", "legalEntityId", "fiscalYearId", "fiscalPeriodId", status, "draftNumber", "postingDate", description, "totalDebitPaise", "totalCreditPaise", "createdByUserId", "updatedAt")
+            VALUES ('${crossId}', '${orgAId}', '${entityA1Id}', '${fy.id}', '${p1.id}', 'DRAFT', 'D-RAW-CROSS', '2026-04-14', 'Cross Entity', 1000, 1000, '${ownerAId}', NOW())
+          `);
+          await tx.$executeRawUnsafe(`
+            INSERT INTO "JournalLine" (id, "journalEntryId", "lineOrder", "accountId", "debitPaise", "creditPaise")
+            VALUES ('jl-c1-${crossId}', '${crossId}', 1, '${cashAcct.id}', 1000, 0),
+                   ('jl-c2-${crossId}', '${crossId}', 2, '${acctB1.id}', 0, 1000)
+          `);
+          await tx.$executeRawUnsafe(
+            `UPDATE "JournalEntry" SET status = 'POSTED', "voucherNumber" = 'RAW-CROSS' WHERE id = '${crossId}'`,
+          );
+          await tx.$executeRawUnsafe('SET CONSTRAINTS ALL IMMEDIATE');
+        }),
+      ).rejects.toThrow(/cross-entity/i);
+    }
+
+    // 4h. Unauthorized/unposted JournalReversal rejected cleanly in SQL
+    await expect(
+      prisma.$executeRawUnsafe(`
+        INSERT INTO "JournalReversal" (id, "organizationId", "legalEntityId", "originalJournalId", "reversalJournalId", reason, "reversedByUserId")
+        VALUES ('bad-rev-${Date.now()}', '${orgAId}', '${entityA1Id}', '${postedId}', '${draftExtra.body.id}', 'Unauthorized fake reversal', '${ownerAId}')
+      `),
+    ).rejects.toThrow(/POSTED/i);
+
+    await expect(
+      prisma.$executeRawUnsafe(`
+        INSERT INTO "JournalReversal" (id, "organizationId", "legalEntityId", "originalJournalId", "reversalJournalId", reason, "reversedByUserId")
+        VALUES ('self-rev-${Date.now()}', '${orgAId}', '${entityA1Id}', '${postedId}', '${postedId}', 'Self reversal', '${ownerAId}')
+      `),
+    ).rejects.toThrow();
   });
 
   it('executes exact ₹6,000 3-month accrual lifecycle on clean entity and verifies all 6 financial reports + formulas + MAX_SAFE_INTEGER + CSV neutralization', async () => {
@@ -979,5 +1102,317 @@ describe('FORGE Owner OS Phase 2 — Double-Entry Accounting Engine, Triggers, S
       { token: ownerAToken },
     );
     expect(crossEntity.status).toBe(404);
+  });
+
+  it('verifies Pre-Flight Sections 3.2 (exact ₹6,000 0% scenario), 3.3 (3900 suspense policy), 3.4 (FY reopen & reclose), 3.5 (single JE latency) & 3.6 (live permission revocation)', async () => {
+    // Section 3.2: Isolated clean entityA3 with 0% tax ₹6,000 membership + ₹2,000 recognition + ₹500 rent
+    const leA3Res = await api<{ id: string }>(
+      'POST',
+      `/owner/organizations/${orgAId}/legal-entities`,
+      {
+        token: ownerAToken,
+        body: { legalName: 'Iron House Entity A3 Clean PreFlight', stateCode: 'TN' },
+      },
+    );
+    expect(leA3Res.status).toBe(201);
+    const entityA3Id = leA3Res.body.id;
+
+    await api('POST', `/owner/organizations/${orgAId}/accounting/initialize`, {
+      token: ownerAToken,
+      body: { legalEntityId: entityA3Id },
+    });
+
+    await postingService.postInternalEvent({
+      organizationId: orgAId,
+      legalEntityId: entityA3Id,
+      actorUserId: ownerAId,
+      sourceModule: 'PREFLIGHT',
+      sourceType: 'MEMBERSHIP_INVOICE',
+      sourceEntityType: 'INV',
+      sourceEntityId: 'pf-inv-1',
+      idempotencyKey: 'pf-inv-1',
+      postingDate: '2026-04-05',
+      description: '3-Month Membership Invoice ₹6,000 (0% tax)',
+      lines: [
+        { accountCode: '1100', debitPaise: 600000n },
+        { accountCode: '2110', creditPaise: 600000n },
+      ],
+    });
+    await postingService.postInternalEvent({
+      organizationId: orgAId,
+      legalEntityId: entityA3Id,
+      actorUserId: ownerAId,
+      sourceModule: 'PREFLIGHT',
+      sourceType: 'PAYMENT_RECEIPT',
+      sourceEntityType: 'PAY',
+      sourceEntityId: 'pf-pay-1',
+      idempotencyKey: 'pf-pay-1',
+      postingDate: '2026-04-06',
+      description: 'Bank Payment Received ₹6,000',
+      lines: [
+        { accountCode: '1020', debitPaise: 600000n },
+        { accountCode: '1100', creditPaise: 600000n },
+      ],
+    });
+    await postingService.postInternalEvent({
+      organizationId: orgAId,
+      legalEntityId: entityA3Id,
+      actorUserId: ownerAId,
+      sourceModule: 'PREFLIGHT',
+      sourceType: 'REVENUE_RECOGNITION',
+      sourceEntityType: 'REC',
+      sourceEntityId: 'pf-rec-1',
+      idempotencyKey: 'pf-rec-1',
+      postingDate: '2026-04-30',
+      description: 'Recognize Month 1 Revenue ₹2,000',
+      lines: [
+        { accountCode: '2110', debitPaise: 200000n },
+        { accountCode: '4010', creditPaise: 200000n },
+      ],
+    });
+    await postingService.postInternalEvent({
+      organizationId: orgAId,
+      legalEntityId: entityA3Id,
+      actorUserId: ownerAId,
+      sourceModule: 'PREFLIGHT',
+      sourceType: 'MANUAL',
+      sourceEntityType: 'RENT',
+      sourceEntityId: 'pf-rent-1',
+      idempotencyKey: 'pf-rent-1',
+      postingDate: '2026-04-30',
+      description: 'Paid Studio Rent ₹500',
+      lines: [
+        { accountCode: '6010', debitPaise: 50000n },
+        { accountCode: '1020', creditPaise: 50000n },
+      ],
+    });
+
+    const [pfTb, pfPnl, pfBs, pfCf] = await Promise.all([
+      api<{ isBalanced: boolean; difference: { amountDecimal: string } }>(
+        'GET',
+        `/owner/organizations/${orgAId}/accounting/reports/trial-balance?legalEntityId=${entityA3Id}&to=2026-04-30`,
+        { token: ownerAToken },
+      ),
+      api<{
+        totals: {
+          totalIncome: { amountDecimal: string };
+          totalAllExpenses: { amountDecimal: string };
+          netProfit: { amountDecimal: string };
+        };
+      }>(
+        'GET',
+        `/owner/organizations/${orgAId}/accounting/reports/profit-and-loss?legalEntityId=${entityA3Id}&from=2026-04-01&to=2026-04-30`,
+        { token: ownerAToken },
+      ),
+      api<{
+        isBalanced: boolean;
+        reconciliationDifference: { amountDecimal: string };
+        assets: { rows: Array<{ code: string; balance: { amountDecimal: string } }>; total: { amountDecimal: string } };
+        liabilities: { rows: Array<{ code: string; balance: { amountDecimal: string } }>; total: { amountDecimal: string } };
+        equity: {
+          genuineOwnerEquity: { amountDecimal: string };
+          hasUnreconciledOffset: boolean;
+          total: { amountDecimal: string };
+        };
+      }>(
+        'GET',
+        `/owner/organizations/${orgAId}/accounting/reports/balance-sheet?legalEntityId=${entityA3Id}&asOf=2026-04-30`,
+        { token: ownerAToken },
+      ),
+      api<{
+        isReconciled: boolean;
+        operating: { total: { amountDecimal: string } };
+        closingCash: { amountDecimal: string };
+      }>(
+        'GET',
+        `/owner/organizations/${orgAId}/accounting/reports/cash-flow?legalEntityId=${entityA3Id}&from=2026-04-01&to=2026-04-30`,
+        { token: ownerAToken },
+      ),
+    ]);
+
+    expect(pfBs.body.assets.rows.find((r) => r.code === '1020')?.balance.amountDecimal).toBe('5500.00');
+    expect(pfBs.body.assets.rows.find((r) => r.code === '1100')?.balance.amountDecimal).toBe('0.00');
+    expect(pfBs.body.liabilities.rows.find((r) => r.code === '2110')?.balance.amountDecimal).toBe('4000.00');
+    expect(pfPnl.body.totals.totalIncome.amountDecimal).toBe('2000.00');
+    expect(pfPnl.body.totals.totalAllExpenses.amountDecimal).toBe('500.00');
+    expect(pfPnl.body.totals.netProfit.amountDecimal).toBe('1500.00');
+    expect(pfBs.body.assets.total.amountDecimal).toBe('5500.00');
+    expect(pfBs.body.liabilities.total.amountDecimal).toBe('4000.00');
+    expect(pfBs.body.equity.genuineOwnerEquity.amountDecimal).toBe('1500.00');
+    expect(pfBs.body.equity.total.amountDecimal).toBe('1500.00');
+    expect(pfCf.body.operating.total.amountDecimal).toBe('5500.00');
+    expect(pfCf.body.closingCash.amountDecimal).toBe('5500.00');
+    expect(pfTb.body.difference.amountDecimal).toBe('0.00');
+    expect(pfBs.body.reconciliationDifference.amountDecimal).toBe('0.00');
+
+    // Section 3.3: Unbalanced opening balance without acknowledgment denied 400; with explicit approval separated from genuine equity
+    const acctsA3 = await api<{ accounts: Array<{ id: string; code: string }> }>(
+      'GET',
+      `/owner/organizations/${orgAId}/accounting/accounts?legalEntityId=${entityA3Id}`,
+      { token: ownerAToken },
+    );
+    const cashA3 = acctsA3.body.accounts.find((a) => a.code === '1010')!;
+    const obDeny = await api(
+      'POST',
+      `/owner/organizations/${orgAId}/accounting/opening-balances`,
+      {
+        token: ownerAToken,
+        body: {
+          legalEntityId: entityA3Id,
+          asOfDate: '2026-04-01',
+          autoBalanceWithOffset: true,
+          lines: [{ accountId: cashA3.id, debitPaiseStr: '200000', creditPaiseStr: '0' }],
+        },
+      },
+    );
+    expect(obDeny.status).toBe(400);
+
+    const obOk = await api(
+      'POST',
+      `/owner/organizations/${orgAId}/accounting/opening-balances`,
+      {
+        token: ownerAToken,
+        body: {
+          legalEntityId: entityA3Id,
+          asOfDate: '2026-04-01',
+          autoBalanceWithOffset: true,
+          acknowledgeUnbalancedOffset: true,
+          offsetApprovalReason: 'Pending legacy vendor invoice schedule verification',
+          lines: [{ accountId: cashA3.id, debitPaiseStr: '200000', creditPaiseStr: '0' }],
+        },
+      },
+    );
+    expect(obOk.status).toBe(201);
+
+    const bsAfterOb = await api<{
+      isBalanced: boolean;
+      equity: {
+        genuineOwnerEquity: { amountDecimal: string };
+        unreconciledMigrationOffset: { amountDecimal: string };
+        hasUnreconciledOffset: boolean;
+        total: { amountDecimal: string };
+      };
+    }>(
+      'GET',
+      `/owner/organizations/${orgAId}/accounting/reports/balance-sheet?legalEntityId=${entityA3Id}&asOf=2026-04-30`,
+      { token: ownerAToken },
+    );
+    expect(bsAfterOb.body.isBalanced).toBe(true);
+    expect(bsAfterOb.body.equity.genuineOwnerEquity.amountDecimal).toBe('1500.00');
+    expect(bsAfterOb.body.equity.unreconciledMigrationOffset.amountDecimal).toBe('2000.00');
+    expect(bsAfterOb.body.equity.hasUnreconciledOffset).toBe(true);
+    expect(bsAfterOb.body.equity.total.amountDecimal).toBe('3500.00');
+
+    // Section 3.4: Reopen closed FY2526 on entityA1, verify no double counting upon adjustment + re-close
+    const fyListA1 = await api<{ fiscalYears: Array<{ id: string; code: string; isClosed: boolean; periods: Array<{ id: string }> }> }>(
+      'GET',
+      `/owner/organizations/${orgAId}/accounting/fiscal-years?legalEntityId=${entityA1Id}`,
+      { token: ownerAToken },
+    );
+    const fy2526 = fyListA1.body.fiscalYears.find((f) => f.code === 'FY2526')!;
+    expect(fy2526.isClosed).toBe(true);
+
+    // Direct period reopen on closed FY blocked 409
+    const directPeriodReopen = await api(
+      'POST',
+      `/owner/organizations/${orgAId}/accounting/fiscal-periods/${fy2526.periods[11].id}/reopen`,
+      { token: ownerAToken, body: { reason: 'Should require closed FY reopen endpoint first' } },
+    );
+    expect(directPeriodReopen.status).toBe(409);
+
+    const reopenFy = await api(
+      'POST',
+      `/owner/organizations/${orgAId}/accounting/fiscal-years/${fy2526.id}/reopen`,
+      { token: ownerAToken, body: { reason: 'Post auditor verified year-end adjusting fee' } },
+    );
+    expect(reopenFy.status).toBe(201);
+
+    await postingService.postInternalEvent({
+      organizationId: orgAId,
+      legalEntityId: entityA1Id,
+      actorUserId: ownerAId,
+      sourceModule: 'FY25_ADJ',
+      sourceType: 'MANUAL',
+      sourceEntityType: 'REV25_ADJ',
+      sourceEntityId: 'r25-adj',
+      idempotencyKey: `r25-adj-${Date.now()}`,
+      postingDate: '2026-03-30',
+      description: 'FY25-26 Late Revenue Adjustment',
+      lines: [
+        { accountCode: '1020', debitPaise: 100000n },
+        { accountCode: '4010', creditPaise: 100000n },
+      ],
+    });
+
+    const reclose = await api<{ netIncomeTransferredPaiseStr: string }>(
+      'POST',
+      `/owner/organizations/${orgAId}/accounting/fiscal-years/${fy2526.id}/close`,
+      { token: ownerAToken },
+    );
+    expect(reclose.status).toBe(201);
+    expect(reclose.body.netIncomeTransferredPaiseStr).toBe('400000');
+
+    const bsReclosed = await api<{
+      isBalanced: boolean;
+      equity: {
+        rows: Array<{ code: string; balance: { amountDecimal: string } }>;
+        unclosedCurrentPeriodEarnings: { amountDecimal: string };
+      };
+    }>(
+      'GET',
+      `/owner/organizations/${orgAId}/accounting/reports/balance-sheet?legalEntityId=${entityA1Id}&asOf=2026-03-31`,
+      { token: ownerAToken },
+    );
+    expect(bsReclosed.body.isBalanced).toBe(true);
+    expect(bsReclosed.body.equity.rows.find((r) => r.code === '3100')?.balance.amountDecimal).toBe('4000.00');
+    expect(bsReclosed.body.equity.unclosedCurrentPeriodEarnings.amountDecimal).toBe('0.00');
+
+    // Section 3.5: Single-journal ordinary latency check (10 sequential internal posts)
+    const singleLatenciesMs: number[] = [];
+    for (let i = 0; i < 10; i++) {
+      const t0 = process.hrtime.bigint();
+      await postingService.postInternalEvent({
+        organizationId: orgAId,
+        legalEntityId: entityA3Id,
+        actorUserId: ownerAId,
+        sourceModule: 'LATENCY_CHECK',
+        sourceType: 'MANUAL',
+        sourceEntityType: 'LAT',
+        sourceEntityId: `lat-${i}`,
+        idempotencyKey: `lat-${Date.now()}-${i}`,
+        postingDate: '2026-04-20',
+        description: `Single JE latency check #${i}`,
+        lines: [
+          { accountCode: '1010', debitPaise: 1000n },
+          { accountCode: '1020', creditPaise: 1000n },
+        ],
+      });
+      singleLatenciesMs.push(Number(process.hrtime.bigint() - t0) / 1e6);
+    }
+    const avgSingleMs =
+      singleLatenciesMs.reduce((a, b) => a + b, 0) / singleLatenciesMs.length;
+    console.log(
+      `SINGLE_JE_LATENCY_MS: avg=${avgSingleMs.toFixed(2)}, max=${Math.max(...singleLatenciesMs).toFixed(2)}`,
+    );
+
+    // Section 3.6: Permission revocation takes immediate effect without waiting for JWT expiry
+    const preRevoke = await api(
+      'GET',
+      `/owner/organizations/${orgAId}/accounting/overview?legalEntityId=${entityA3Id}`,
+      { token: accountantAToken },
+    );
+    expect(preRevoke.status).toBe(200);
+
+    await prisma.orgMembership.updateMany({
+      where: { organizationId: orgAId, role: 'ACCOUNTANT' },
+      data: { isActive: false, revokedAt: new Date() },
+    });
+
+    const postRevoke = await api(
+      'GET',
+      `/owner/organizations/${orgAId}/accounting/overview?legalEntityId=${entityA3Id}`,
+      { token: accountantAToken },
+    );
+    expect(postRevoke.status).toBe(403);
   });
 });

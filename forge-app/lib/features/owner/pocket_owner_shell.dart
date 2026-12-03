@@ -319,7 +319,7 @@ class _PocketOwnerShellState extends State<PocketOwnerShell> {
               style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
             ),
             Text(
-              'Pocket Owner • Phase 1',
+              'Pocket Owner • Finance OS',
               style: TextStyle(
                 fontSize: 11,
                 fontWeight: FontWeight.w600,

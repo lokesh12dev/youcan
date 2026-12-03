@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../services/api_client.dart';
 import '../../theme/forge_theme.dart';
+import 'pocket_finance_ops.dart';
 import 'widgets/owner_components.dart';
 
 /// Lossless BigInt minor-unit parser & formatter supporting values well above JS MAX_SAFE_INTEGER.
@@ -434,11 +435,16 @@ class _PocketFinanceTabState extends State<PocketFinanceTab> {
   Widget build(BuildContext context) {
     final canFull = widget.hasPermission('ACCOUNTING_READ');
     final canPnl = widget.hasPermission('REPORTS_READ');
+    final canOps = widget.hasPermission('TRANSACTIONS_READ') ||
+        widget.hasPermission('DEBT_READ') ||
+        widget.hasPermission('BILLING_READ') ||
+        widget.hasPermission('CUSTOMER_READ') ||
+        widget.hasPermission('EXPENSE_SUBMIT');
     final entities = List<Map<String, dynamic>>.from(
       widget.workspace['legalEntities'] as List? ?? const [],
     );
 
-    if (!canFull && !canPnl) {
+    if (!canFull && !canPnl && !canOps) {
       return ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
         children: [
@@ -447,12 +453,14 @@ class _PocketFinanceTabState extends State<PocketFinanceTab> {
           const OwnerPlannedCard(
             title: 'Accounting Restricted',
             scheduledPhase: 2,
-            description: 'Requires Owner, Accountant, Auditor, or Branch Manager scope.',
+            description: 'Requires Owner, Accountant, Auditor, Sales/Reception, or Branch Manager scope.',
             contracts: [],
           ),
         ],
       );
     }
+
+    final effectiveSubIndex = (!canFull && !canPnl && canOps) ? 4 : _subIndex;
 
     return Column(
       children: [
@@ -463,9 +471,10 @@ class _PocketFinanceTabState extends State<PocketFinanceTab> {
             child: Row(
               children: [
                 if (canFull) _subPill(0, 'Summary'),
+                if (canOps) _subPill(4, 'Operations'),
                 if (canFull) _subPill(1, 'Balances'),
                 if (canFull) _subPill(2, 'Journals'),
-                _subPill(3, 'Statements'),
+                if (canFull || canPnl) _subPill(3, 'Statements'),
               ],
             ),
           ),
@@ -486,12 +495,21 @@ class _PocketFinanceTabState extends State<PocketFinanceTab> {
           ),
         Expanded(
           child: IndexedStack(
-            index: _subIndex,
+            index: effectiveSubIndex,
             children: [
               _buildSummary(entities),
               _buildBalances(),
               _buildJournals(),
               _buildStatements(canFull),
+              PocketFinanceOpsView(
+                api: widget.api,
+                orgId: widget.orgId,
+                workspace: widget.workspace,
+                branchId: widget.branchId,
+                hasPermission: widget.hasPermission,
+                isOffline: _offline,
+                onDataMutated: _loadAccounting,
+              ),
             ],
           ),
         ),

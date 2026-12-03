@@ -315,6 +315,16 @@ export class CreateOpeningBalanceDto {
 
   @IsOptional()
   @IsBoolean()
+  acknowledgeUnbalancedOffset?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @MinLength(10)
+  @MaxLength(300)
+  offsetApprovalReason?: string;
+
+  @IsOptional()
+  @IsBoolean()
   postImmediately?: boolean;
 
   @IsArray()

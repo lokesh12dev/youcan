@@ -125,3 +125,40 @@
    - `flutter test -j 1` → `00:34 +21: All tests passed!`
    - `flutter build apk --debug` → `✓ Built build/app/outputs/flutter-apk/app-debug.apk`
    - `forge_dev` isolation check after all tests → `users=3`, `orgs=1`, `journals=0`, `accounts=0`, `exercises=4501`, `gyms=1713` (untouched).
+
+---
+
+## Owner Phase 3 — Verification Record (2026-12-03)
+
+> Full Phase 3 technical guides and test evidence live under [docs/owner/finance-operations.md](docs/owner/finance-operations.md) and [docs/owner/phase3-test-evidence.md](docs/owner/phase3-test-evidence.md).
+
+### Capabilities Implemented & Verified
+
+| Component | Status | Verification Evidence |
+| :--- | :--- | :--- |
+| Prisma Schema & Migration `0004_owner_phase3_finance_ops` | `IMPLEMENTED AND VERIFIED` | Deployed `35` operational finance models + DB check constraints cleanly to both `forge_dev` and `forge_test`; `pg_advisory_xact_lock` serializes concurrent default bank profile & category seeding. |
+| Banking, Cash Transfers, CSV Statement Import & Split-Pane Reconciliation | `IMPLEMENTED AND VERIFIED` | Sub-10xx GL-linked profiles (`1010`–`1040` + custom), internal transfers (`0` profit impact), Money In/Out cash events, occurrence-indexed SHA-256 CSV dedup, 1-to-many/partial matching, audited unmatch, period finalize (`banking.service.ts`). |
+| Debt Center, Historical Aging (`?asOf`), Expenses, Loans, Budgets & Profit Tracker | `IMPLEMENTED AND VERIFIED` | AR/AP `?asOf` reconstruction + AP settlements, `1100`/`2010`/`2510` GL control reconciliation, 15 categories w/ `CAPITAL_BLOCKED`/`LOAN_BLOCKED`/`STOCK_BLOCKED` rejection, `reverseJournalInTx` expense reversals, `FIXED_FLAT`/`REDUCING_BALANCE`/`MANUAL` loans splitting `2510` Principal vs `6090` Interest, read-only Budgets, accrual Profit Tracker (`debt.service.ts`, `expenses-budgets.service.ts`). |
+| Clients, Household Phone Warnings, Plans, Contracts & GST Invoice/Payment Engine | `IMPLEMENTED AND VERIFIED` | Non-unique composite phone warnings without merge, `Client 360` with Member Privacy Firewall (`linkedUserId` never exposes fitness telemetry), snapshotted `MembershipPlan`/`MembershipContract`, GST Inclusive/Exclusive/None math, `FOR UPDATE` row-locked concurrent payment allocation, `2120` Advances, `RevenueRecognitionSchedule`, `CreditNote`, `Refund`, `%PDF-1.4` Invoice/Receipt PDFs, ISO 18004 `upi://pay` QR (`notice`, non-settling), private `.private_uploads/` attachments (`magic-byte` verified). |
+| Payment Gateway Sandbox & Messaging Boundary | `IMPLEMENTED AND VERIFIED` | `PaymentAdapterService` enforces Razorpay Sandbox HMAC-SHA256 verification and rejects `RAZORPAY_LIVE` / `PRODUCTION` (`400`); `MockMessagingProvider` keeps WhatsApp/Instagram live sends disabled (`ENABLE_OPENWA_LIVE=false`, `ENABLE_INSTAGRAM_LIVE=false`). |
+| Next.js Desktop Finance Console (`forge-owner-web/`) | `IMPLEMENTED AND VERIFIED` | Added live Overview KPIs + `transactions`, `banking`, `debt`, `expenses`, `members`, `sales`, `performance` pages behind BFF `HttpOnly` cookie proxy & `X-Forge-CSRF` protection, Simple/Accountant mode toggle, Light/Dark themes, and `390×844` responsive grid (`PHASE3_PLAYWRIGHT_PASS`). |
+| Flutter Pocket Owner Phase 3 Operations & Android Emulator (`forge-app/`) | `IMPLEMENTED AND VERIFIED` | Added `PocketFinanceOpsView` (`Operations` pill under Finance: `Add Client`, `Create Invoice` + `QrMatrixPainter` + PDF verification, `Record Payment`, `Add Expense + Receipt` upload, offline write blocker). Verified `22/22` `flutter test -j 1`, `flutter build apk --debug`, and live `Pixel_8` Android Emulator (`emulator-5554`) against `forge_test`. |
+| Native iOS `.ipa` Build | `INTENTIONALLY DEFERRED` | Blocked on current macOS host (`CommandLineTools` only; Xcode & CocoaPods not installed). |
+| Phases 4–7 Purchasing, Moving-Avg Inventory, CRM Kanban, Live Messaging & HRMS | `INTENTIONALLY DEFERRED` | Scheduled for Phases 4–7; default `.env` keeps `ENABLE_PHASE2_WORKSPACES=false` and `ENABLE_OWNER_CONSOLE=false`. |
+
+### Latest Exact Command Outputs (2026-12-03)
+
+1. Backend (`forge-backend/`):
+   - `./node_modules/.bin/tsc --noEmit && npm run build` → Exit `0`
+   - `npm test` → `2 passed, 9 passed` (`money.helper.spec.ts`, `owner-phase1.spec.ts`)
+   - `npm run test:e2e` (`DATABASE_URL=.../forge_test`) → `Test Suites: 5 passed, 5 total`, `Tests: 19 passed, 19 total` (`50.768 s`, including `owner-phase3-finance.e2e-spec.ts` `3/3 PASS`)
+2. Web (`forge-owner-web/`):
+   - `./node_modules/.bin/tsc --noEmit && npm run lint && npm run build` → Exit `0` (`0` errors)
+   - Chromium Playwright `verify_phase3_web.mjs` (`1440×920` + `390×844` + Dark mode + `%PDF-` + CSRF `403`) → `PHASE3_PLAYWRIGHT_PASS`
+3. Flutter & Android (`forge-app/`):
+   - `flutter analyze` → `No issues found! (3.2s)`
+   - `flutter test -j 1` → `00:38 +22: All tests passed!`
+   - `flutter build apk --debug` → `✓ Built build/app/outputs/flutter-apk/app-debug.apk` & live `Pixel_8` emulator (`emulator-5554`) login + Pocket Owner Finance Ops + Member Mode switch verified.
+4. Database & Pilot Guardrail Check:
+   - `forge_dev` counts → `users=3`, `orgs=1`, `exercises=4501`, `gyms=1713`, `journals=0`, `invoices=0`, `customers=0`, `bank_profiles=0` (completely clean).
+   - Default `forge-backend/.env` flags confirmed: `ENABLE_PHASE2_WORKSPACES="false"`, `ENABLE_OWNER_CONSOLE="false"`, `ENABLE_OPENWA_LIVE="false"`.

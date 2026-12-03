@@ -840,123 +840,10 @@ export class JournalEngineService {
     const org = await this.prisma.organization.findUniqueOrThrow({
       where: { id: organizationId },
     });
-    const reversalDate = parseIsoDateStrict(dto.reversalDate);
 
-    const reversalResult = await this.prisma.$transaction(async (tx) => {
-      const original = await tx.journalEntry.findFirst({
-        where: { id: journalId, organizationId },
-        include: {
-          lines: { orderBy: { lineOrder: 'asc' } },
-          reversedBy: true,
-        },
-      });
-      if (!original) {
-        throw new NotFoundException('Original journal entry not found.');
-      }
-      if (original.status !== 'POSTED') {
-        throw new BadRequestException('Only POSTED journals can be reversed.');
-      }
-      if (original.reversedBy) {
-        throw new ConflictException(
-          `Journal ${original.voucherNumber} has already been reversed by entry ${original.reversedBy.reversalJournalId}.`,
-        );
-      }
-
-      const { fiscalYear, fiscalPeriod } =
-        await this.fiscalPeriodService.resolvePeriodForPostingTx(
-          tx,
-          original.legalEntityId,
-          reversalDate,
-          { allowSoftClosedOverride: false },
-        );
-
-      const revVoucher = await this.allocateVoucherNumberTx(
-        tx,
-        organizationId,
-        original.legalEntityId,
-        fiscalYear.id,
-        fiscalYear.code,
-        'REVERSAL',
-      );
-
-      const draft = await tx.journalEntry.create({
-        data: {
-          organizationId,
-          legalEntityId: original.legalEntityId,
-          fiscalYearId: fiscalYear.id,
-          fiscalPeriodId: fiscalPeriod.id,
-          branchId: original.branchId,
-          entryType: 'REVERSAL',
-          status: 'DRAFT',
-          draftNumber: `DRAFT-${revVoucher}`,
-          postingDate: reversalDate,
-          description: `Reversal of ${original.voucherNumber}: ${dto.reason.trim()}`,
-          referenceNumber: original.voucherNumber,
-          sourceType: 'REVERSAL',
-          sourceDocumentId: original.id,
-          isDemoData: original.isDemoData,
-          totalDebitPaise: original.totalCreditPaise,
-          totalCreditPaise: original.totalDebitPaise,
-          currency: original.currency,
-          createdByUserId: actorUserId,
-        },
-      });
-
-      await tx.journalLine.createMany({
-        data: original.lines.map((l, idx) => ({
-          journalEntryId: draft.id,
-          lineOrder: idx + 1,
-          accountId: l.accountId,
-          branchId: l.branchId,
-          costCenterId: l.costCenterId,
-          taxCodeId: l.taxCodeId,
-          description: l.description
-            ? `[REVERSAL] ${l.description}`
-            : `Reversal line ${idx + 1}`,
-          debitPaise: l.creditPaise,
-          creditPaise: l.debitPaise,
-          taxableBasePaise: l.taxableBasePaise,
-          taxPaise: l.taxPaise,
-        })),
-      });
-
-      const postedRev = await tx.journalEntry.update({
-        where: { id: draft.id },
-        data: {
-          status: 'POSTED',
-          voucherNumber: revVoucher,
-          approvedByUserId: actorUserId,
-          approvedAt: new Date(),
-          postedByUserId: actorUserId,
-          postedAt: new Date(),
-        },
-        include: {
-          lines: {
-            orderBy: { lineOrder: 'asc' },
-            include: {
-              account: { select: { id: true, code: true, name: true, accountType: true, normalBalance: true } },
-              branch: { select: { id: true, code: true, name: true } },
-              taxCode: { select: { id: true, code: true, name: true } },
-            },
-          },
-          fiscalPeriod: { select: { id: true, code: true, name: true, status: true } },
-        },
-      });
-
-      const link = await tx.journalReversal.create({
-        data: {
-          organizationId,
-          legalEntityId: original.legalEntityId,
-          originalJournalId: original.id,
-          reversalJournalId: postedRev.id,
-          reason: dto.reason.trim(),
-          reversedByUserId: actorUserId,
-        },
-      });
-
-      await tx.$executeRawUnsafe('SET CONSTRAINTS ALL IMMEDIATE');
-      return { postedRev, link };
-    });
+    const reversalResult = await this.prisma.$transaction((tx) =>
+      this.reverseJournalInTx(tx, organizationId, actorUserId, journalId, dto),
+    );
 
     await this.auditService.record({
       organizationId,
@@ -978,6 +865,137 @@ export class JournalEngineService {
         org.currencyExponent,
       ),
     };
+  }
+
+  /**
+   * Reverses a posted journal inside an existing Prisma transaction (`tx`).
+   */
+  async reverseJournalInTx(
+    tx: Prisma.TransactionClient,
+    organizationId: string,
+    actorUserId: string,
+    journalId: string,
+    dto: ReverseJournalDto,
+  ) {
+    const reversalDate = parseIsoDateStrict(dto.reversalDate);
+    const original = await tx.journalEntry.findFirst({
+      where: { id: journalId, organizationId },
+      include: {
+        lines: { orderBy: { lineOrder: 'asc' } },
+        reversedBy: true,
+      },
+    });
+    if (!original) {
+      throw new NotFoundException('Original journal entry not found.');
+    }
+    if (original.status !== 'POSTED') {
+      throw new BadRequestException('Only POSTED journals can be reversed.');
+    }
+    if (original.entryType === 'YEAR_END_CLOSE') {
+      throw new ConflictException(
+        'YEAR_END_CLOSE journals must be reversed via the audited Reopen Fiscal Year workflow.',
+      );
+    }
+    if (original.reversedBy) {
+      throw new ConflictException(
+        `Journal ${original.voucherNumber} has already been reversed by entry ${original.reversedBy.reversalJournalId}.`,
+      );
+    }
+
+    const { fiscalYear, fiscalPeriod } =
+      await this.fiscalPeriodService.resolvePeriodForPostingTx(
+        tx,
+        original.legalEntityId,
+        reversalDate,
+        { allowSoftClosedOverride: false },
+      );
+
+    const revVoucher = await this.allocateVoucherNumberTx(
+      tx,
+      organizationId,
+      original.legalEntityId,
+      fiscalYear.id,
+      fiscalYear.code,
+      'REVERSAL',
+    );
+
+    const draft = await tx.journalEntry.create({
+      data: {
+        organizationId,
+        legalEntityId: original.legalEntityId,
+        fiscalYearId: fiscalYear.id,
+        fiscalPeriodId: fiscalPeriod.id,
+        branchId: original.branchId,
+        entryType: 'REVERSAL',
+        status: 'DRAFT',
+        draftNumber: `DRAFT-${revVoucher}`,
+        postingDate: reversalDate,
+        description: `Reversal of ${original.voucherNumber}: ${dto.reason.trim()}`,
+        referenceNumber: original.voucherNumber,
+        sourceType: 'REVERSAL',
+        sourceDocumentId: original.id,
+        isDemoData: original.isDemoData,
+        totalDebitPaise: original.totalCreditPaise,
+        totalCreditPaise: original.totalDebitPaise,
+        currency: original.currency,
+        createdByUserId: actorUserId,
+      },
+    });
+
+    await tx.journalLine.createMany({
+      data: original.lines.map((l, idx) => ({
+        journalEntryId: draft.id,
+        lineOrder: idx + 1,
+        accountId: l.accountId,
+        branchId: l.branchId,
+        costCenterId: l.costCenterId,
+        taxCodeId: l.taxCodeId,
+        description: l.description
+          ? `[REVERSAL] ${l.description}`
+          : `Reversal line ${idx + 1}`,
+        debitPaise: l.creditPaise,
+        creditPaise: l.debitPaise,
+        taxableBasePaise: l.taxableBasePaise,
+        taxPaise: l.taxPaise,
+      })),
+    });
+
+    const postedRev = await tx.journalEntry.update({
+      where: { id: draft.id },
+      data: {
+        status: 'POSTED',
+        voucherNumber: revVoucher,
+        approvedByUserId: actorUserId,
+        approvedAt: new Date(),
+        postedByUserId: actorUserId,
+        postedAt: new Date(),
+      },
+      include: {
+        lines: {
+          orderBy: { lineOrder: 'asc' },
+          include: {
+            account: { select: { id: true, code: true, name: true, accountType: true, normalBalance: true } },
+            branch: { select: { id: true, code: true, name: true } },
+            taxCode: { select: { id: true, code: true, name: true } },
+          },
+        },
+        fiscalPeriod: { select: { id: true, code: true, name: true, status: true } },
+      },
+    });
+
+    const link = await tx.journalReversal.create({
+      data: {
+        organizationId,
+        legalEntityId: original.legalEntityId,
+        originalJournalId: original.id,
+        reversalJournalId: postedRev.id,
+        reason: dto.reason.trim(),
+        reversedByUserId: actorUserId,
+      },
+    });
+
+    await tx.$executeRawUnsafe('SET CONSTRAINTS ALL IMMEDIATE');
+    return { postedRev, link };
   }
 
   async listJournals(

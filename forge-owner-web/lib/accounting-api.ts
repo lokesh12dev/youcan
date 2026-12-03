@@ -524,6 +524,9 @@ export const accountingApi = {
         rows: Array<{ accountId: string; code: string; name: string; isContra: boolean; balance: LosslessMoneyValue }>;
         totalAccountEquity: LosslessMoneyValue;
         unclosedCurrentPeriodEarnings: LosslessMoneyValue;
+        genuineOwnerEquity: LosslessMoneyValue;
+        unreconciledMigrationOffset: LosslessMoneyValue;
+        hasUnreconciledOffset: boolean;
         total: LosslessMoneyValue;
       };
       totalLiabilitiesAndEquity: LosslessMoneyValue;

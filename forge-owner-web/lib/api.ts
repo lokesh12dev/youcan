@@ -188,6 +188,7 @@ export async function bffRequest<T>(
     method: options.method ?? 'GET',
     credentials: 'same-origin',
     headers: {
+      'X-Forge-CSRF': '1',
       ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
     },
     body: options.body !== undefined ? JSON.stringify(options.body) : undefined,

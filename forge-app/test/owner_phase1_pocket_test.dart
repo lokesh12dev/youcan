@@ -318,7 +318,7 @@ void main() {
       await _signInOwner(tester);
 
       expect(ownerContextHit, isTrue);
-      expect(find.text('Pocket Owner • Phase 1'), findsOneWidget);
+      expect(find.text('Pocket Owner • Finance OS'), findsOneWidget);
       expect(find.text('Overview'), findsOneWidget);
       expect(find.text('Finance'), findsOneWidget);
       expect(find.text('CRM'), findsOneWidget);

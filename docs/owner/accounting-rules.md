@@ -119,3 +119,26 @@
 - **Gross Margin %:** `null` (displayed as `Not Applicable` / `—`) when `Revenue == 0`, otherwise `(GrossProfit / Revenue) * 100` with explicit fixed precision.
 - **Trial Balance:** $\sum \text{Debit Balances} = \sum \text{Credit Balances}$ across all accounts (`Difference = ₹0.00`).
 - **Balance Sheet Verification:** $\text{Assets} - (\text{Liabilities} + \text{Equity 3xxx} + \text{Current Unclosed Earnings}) = \text{₹0.00}$.
+
+---
+
+## 4. Phase 3 Automatic Subledger-to-GL Posting Matrix
+
+Every operational event posts through `AccountingPostingService` into the single Phase 2 ledger (`0` second ledger):
+
+| Operational Event | Debit Account(s) | Credit Account(s) | Profit Impact |
+| :--- | :--- | :--- | :--- |
+| Invoice Post (Upfront Revenue) | `1100` Accounts Receivable | `4010..4050` Revenue + `2210/2220/2230` Output GST | Increases Revenue |
+| Invoice Post (Deferred Plan) | `1100` Accounts Receivable | `2110` Unearned Revenue + `2210/2220/2230` Output GST | Zero until recognized |
+| Monthly Revenue Recognition | `2110` Unearned Revenue | `4010/4020/...` Revenue | Increases Earned Revenue |
+| Verified Payment (Allocated to Invoice) | `1010/1020/1030/1040` Bank/Cash | `1100` Accounts Receivable | Zero (AR settlement) |
+| Verified Payment (Advance Prepayment) | `1010/1020/1030/1040` Bank/Cash | `2120` Customer Advances | Zero (Liability) |
+| Advance Allocation to Invoice | `2120` Customer Advances | `1100` Accounts Receivable | Zero |
+| Credit Note Post | `40xx` / `2110` + `2210..2230` GST | `1100` Accounts Receivable | Reduces Revenue/Deferred |
+| Customer Advance Refund | `2120` Customer Advances | `1010/1020/1040` Bank/Cash | Zero |
+| Paid Operating Expense | `6xxx` OpEx / `5xxx` COGS (+ Input GST) | `1010/1020/1040` Bank/Cash | Increases Expense / COGS |
+| Unpaid Expense (Vendor Bill) | `6xxx` OpEx / `5xxx` COGS (+ Input GST) | `2010` Accounts Payable | Increases Expense (accrual) |
+| Payable Settlement | `2010` Accounts Payable | `1010/1020/1040` Bank/Cash | Zero |
+| Internal Cash/Bank Transfer | `10xx` Destination Bank/Cash | `10xx` Source Bank/Cash | Zero |
+| Loan Disbursement | `1020` / `1010` Bank/Cash | `2510` Equipment Loan Payable | Zero |
+| Loan Repayment | `2510` Principal + `6090` Interest + `6080` Fees | `1020` / `1010` Bank/Cash | Only `6090`/`6080` affects Net Profit |

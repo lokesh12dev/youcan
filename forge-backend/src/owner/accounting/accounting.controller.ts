@@ -261,6 +261,22 @@ export class AccountingController {
     return this.fiscalService.closeFiscalYear(orgId, user.userId, fiscalYearId);
   }
 
+  @Post('fiscal-years/:fiscalYearId/reopen')
+  @RequireOwnerPermissions('FISCAL_PERIOD_REOPEN', 'JOURNAL_REVERSE')
+  reopenClosedFiscalYear(
+    @Param('orgId') orgId: string,
+    @Param('fiscalYearId') fiscalYearId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: PeriodActionReasonDto,
+  ) {
+    return this.fiscalService.reopenClosedFiscalYear(
+      orgId,
+      user.userId,
+      fiscalYearId,
+      dto.reason,
+    );
+  }
+
   @Get('journals')
   @RequireOwnerPermissions('ACCOUNTING_READ')
   listJournals(

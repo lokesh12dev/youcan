@@ -18,19 +18,26 @@
   - `MessagingChannelConfig` (Phase 1 OpenWA/Instagram provider configuration boundary & emergency pause switch — credentials encrypted / server-env referenced)
 - **Existing Legacy Prototype Tables (Preserved During Migration Verification, Formally Marked Deprecated — NEVER auto-posted to Accounting Journals):** `CrmLead`, `EquipmentItem`, `ErpTransaction`.
 
-**Phase 2 Implemented (Double-Entry Accounting Engine Core):**
+- **Phase 2 Implemented (Double-Entry Accounting Engine Core):**
 - **Chart of Accounts:** `AccountGroup`, `Account` (entity-scoped, parent hierarchy, `normalBalance`, `cashFlowCategory`, `isCashAccount`, `isBankAccount`, `isContra`, `isGroup`, `isSystem`).
 - **Fiscal Calendar & Sequences:** `FiscalYear`, `FiscalPeriod` (`OPEN | SOFT_CLOSED | LOCKED`), `DocumentSequence` (`FOR UPDATE` row-locked sequential numbering).
 - **Double-Entry Ledger:** `JournalEntry`, `JournalLine` (`BigInt debitPaise/creditPaise` + CHECK & PostgreSQL deferred constraint trigger + immutability trigger), `JournalReversal` (external immutable reversal linkage).
 - **Configuration & Integration Foundations:** `AccountingSettings`, `TaxCode`, `CostCenter`, `FinancialDocumentReference`, `PostingRule` (`20` seeded internal automation templates for Phases 3–7), `OpeningBalanceBatch` (`3900` clearing support).
 
-**Phases 3–7 Will Add Cleanly via Modular Prisma Migrations:**
-- **Phase 2 (Accounting Core):** `Account`, `FiscalPeriod`, `DocumentSequence`, `JournalEntry` (`BigInt` `debitPaise`/`creditPaise` + `Prisma.Decimal` tax/unit fields), `JournalLine`, `BankAccount`, `BankStatementLine`, `LoanAccount`.
-- **Phase 3 (Memberships, POS & Billing):** `MemberProfile`, `MembershipPlan`, `MemberSubscription`, `SubscriptionFreeze`, `RevenueSchedule`, `Invoice`, `InvoiceLine`, `Payment`, `PaymentAllocation`, `CreditNote`.
-- **Phase 4 (Purchasing, Inventory & Equipment):** `Vendor`, `PurchaseOrder`, `GoodsReceipt`, `PurchaseBill`, `ProductItem`, `WarehouseStock` (`Decimal(12,3)` qty, `Decimal(18,4)` moving avg unit cost), `StockLedgerEntry`, `EquipmentAsset`, `MaintenanceTicket`, `DepreciationEntry`.
-- **Phase 5 (CRM & Workflows):** Next-gen `CrmLead`, `DuplicateCandidate`, `MemberMergeLog`, `AutomationWorkflow`, `WorkflowRunLog`.
-- **Phase 6 (Inbox, OpenWA & Instagram):** `WhatsappChannel`, `InstagramChannel`, `InboxThread`, `InboxMessage`, `MessageConsentLog`.
-- **Phase 7 (HRMS & Payroll):** `StaffProfile`, `ShiftSchedule`, `AttendancePunch`, `LeaveRequest`, `CommissionLedger`, `PayrollRun`, `SalarySlip`.
+- **Phase 3 Implemented (`0004_owner_phase3_finance_ops` — 35 Operational Finance Models):**
+  - **Sequences & Attachments:** `OperationalSequence`, `FinancialAttachment` (private disk storage `.private_uploads/` + SHA-256).
+  - **Banking & Recon:** `BankAccountProfile`, `CashTransfer`, `BankStatementImportBatch`, `BankStatementLine` (SHA-256 `rowFingerprint` + intra-batch `occurrenceIndex`), `BankReconciliation`, `ReconciliationMatch`.
+  - **Clients & Memberships:** `Customer` (household-safe non-unique `[organizationId, phoneNormalized]` index + optional `linkedUserId`), `CustomerCommitment`, `MembershipPlan`, `MembershipContract`.
+  - **Billing, Payments & Credits:** `Invoice`, `InvoiceLine`, `RevenueRecognitionSchedule`, `RevenueRecognitionInstallment`, `Payment`, `PaymentAllocation`, `PaymentReceipt`, `PaymentProviderConfig`, `PaymentProviderEvent`, `CreditNote`, `CreditNoteAllocation`, `Refund`.
+  - **Expenses, AP, Loans & Budgets:** `SupplierContact`, `ExpenseCategory` (with `OPERATING`, `DIRECT_COGS`, `CAPITAL_BLOCKED`, `LOAN_BLOCKED`, `STOCK_BLOCKED`), `Expense`, `RecurringExpenseTemplate`, `PayableDocument`, `PayableSettlement`, `Loan`, `LoanInstallment`, `LoanRepayment`, `Budget`, `BudgetLine`.
+
+**Phases 4–9 Will Add Cleanly via Modular Prisma Migrations:**
+- **Phase 4 (Advanced Membership Lifecycle, Attendance, Personal Training & Member Portal):** `MembershipPlanVersion`, `MembershipEvent`, `MembershipRenewal`, `MembershipFreeze`, `MembershipExtension`, `MembershipPlanChange`, `MembershipCancellation`, `MembershipBranchEntitlement`, `MembershipInvitation`, `MembershipAccessToken`, `MemberAttendanceCheckin`, `AttendanceCorrection`, `TrainerAssignment`, `TrainerAvailability`, `PtPackageLedger`, `TrainingAppointment`, `ReminderRule`, `ReminderIntent`, `ReminderExecution`.
+- **Phase 5 (CRM & Pipeline):** `CrmLead`, `DuplicateCandidate`, `MemberMergeLog`, CRM deals/pipeline stages & follow-up tasks.
+- **Phase 6 (OpenWA Messaging & Automation):** `WhatsappChannel`, `WhatsappTemplate`, live `OpenWA` invoice/reminder automation workflows.
+- **Phase 7 (Instagram & Unified Inbox):** `InstagramChannel`, `InboxThread`, `InboxMessage`, `MessageConsentLog`.
+- **Phase 8 (Purchasing, Inventory & Fixed Assets):** `Vendor`, `PurchaseOrder`, `GoodsReceipt`, `PurchaseBill`, `ProductItem`, `WarehouseStock` (`Decimal(12,3)` qty, `Decimal(18,4)` moving avg unit cost), `StockLedgerEntry`, `EquipmentAsset`, `MaintenanceTicket`, `DepreciationEntry`.
+- **Phase 9 (HRMS, Attendance Punches & Payroll):** `StaffProfile`, `ShiftSchedule`, `AttendancePunch`, `LeaveRequest`, `CommissionLedger`, `PayrollRun`, `SalarySlip`.
 
 ---
 

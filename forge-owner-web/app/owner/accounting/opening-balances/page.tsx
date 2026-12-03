@@ -26,6 +26,8 @@ export default function OpeningBalancesPage() {
   const [asOfDate, setAsOfDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [notes, setNotes] = useState('Go-live Opening Balances');
   const [autoOffset, setAutoOffset] = useState(true);
+  const [acknowledgeOffset, setAcknowledgeOffset] = useState(false);
+  const [offsetApprovalReason, setOffsetApprovalReason] = useState('');
   const [rows, setRows] = useState<ObRow[]>([
     { key: '1', accountId: '', debitInput: '', creditInput: '' },
     { key: '2', accountId: '', debitInput: '', creditInput: '' },
@@ -76,6 +78,11 @@ export default function OpeningBalancesPage() {
         asOfDate,
         notes: notes.trim() || undefined,
         autoBalanceWithOffset: autoOffset,
+        acknowledgeUnbalancedOffset: autoOffset ? acknowledgeOffset : undefined,
+        offsetApprovalReason:
+          autoOffset && acknowledgeOffset && offsetApprovalReason.trim()
+            ? offsetApprovalReason.trim()
+            : undefined,
         postImmediately: true,
         lines,
       });
@@ -167,9 +174,28 @@ export default function OpeningBalancesPage() {
                   </button>
                   <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
                     <input type="checkbox" checked={autoOffset} onChange={(e) => setAutoOffset(e.target.checked)} />
-                    Auto-balance residual with 3900 Opening Balance Offset
+                    Auto-balance residual with 3900 Opening Balance Offset (Suspense)
                   </label>
                 </div>
+
+                {autoOffset ? (
+                  <div style={{ width: '100%', padding: 12, borderRadius: 12, border: '1px solid var(--forge-warning)', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, fontWeight: 700 }}>
+                      <input
+                        type="checkbox"
+                        checked={acknowledgeOffset}
+                        onChange={(e) => setAcknowledgeOffset(e.target.checked)}
+                      />
+                      I acknowledge any unbalanced residual is temporary migration suspense (3900) and NOT genuine owner equity
+                    </label>
+                    <input
+                      className="forge-input"
+                      value={offsetApprovalReason}
+                      onChange={(e) => setOffsetApprovalReason(e.target.value)}
+                      placeholder="Migration reconciliation reason (min 10 chars if unbalanced)..."
+                    />
+                  </div>
+                ) : null}
 
                 <button type="submit" disabled={busy} className="forge-btn-primary">
                   {busy ? 'Posting...' : 'Post Opening Balances'}

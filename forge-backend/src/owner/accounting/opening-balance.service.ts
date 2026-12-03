@@ -154,10 +154,16 @@ export class OpeningBalanceService {
       });
     }
 
+    let offsetAmountPaise = 0n;
     if (totalDebit !== totalCredit) {
       if (!dto.autoBalanceWithOffset) {
         throw new BadRequestException(
           `Opening balance is unbalanced (Debit=${totalDebit}, Credit=${totalCredit}). Balance the lines or enable 3900 Opening Balance Offset.`,
+        );
+      }
+      if (!dto.acknowledgeUnbalancedOffset || !dto.offsetApprovalReason || dto.offsetApprovalReason.trim().length < 10) {
+        throw new BadRequestException(
+          'Unbalanced opening balances routed to 3900 Opening Balance Offset require explicit acknowledgeUnbalancedOffset=true and an approval reason (min 10 characters). Unexplained balancing plugs cannot silently represent owner equity.',
         );
       }
       const offsetAcct = await this.prisma.account.findFirst({
@@ -167,13 +173,14 @@ export class OpeningBalanceService {
         throw new BadRequestException('3900 Opening Balance Offset account missing.');
       }
       const diff = totalDebit - totalCredit;
+      offsetAmountPaise = diff;
       if (diff > 0n) {
         preparedLines.push({
           accountId: offsetAcct.id,
           accountCode: offsetAcct.code,
           accountName: offsetAcct.name,
           branchId: null,
-          description: 'Auto-balance via 3900 Opening Balance Offset',
+          description: `Approved temporary migration suspense (3900): ${dto.offsetApprovalReason.trim()}`,
           debitPaise: 0n,
           creditPaise: diff,
         });
@@ -185,7 +192,7 @@ export class OpeningBalanceService {
           accountCode: offsetAcct.code,
           accountName: offsetAcct.name,
           branchId: null,
-          description: 'Auto-balance via 3900 Opening Balance Offset',
+          description: `Approved temporary migration suspense (3900): ${dto.offsetApprovalReason.trim()}`,
           debitPaise: absDiff,
           creditPaise: 0n,
         });
@@ -312,9 +319,19 @@ export class OpeningBalanceService {
     await this.auditService.record({
       organizationId,
       actorUserId,
-      action: result.postedJournal ? 'OPENING_BALANCE_POSTED' : 'OPENING_BALANCE_DRAFTED',
+      action:
+        offsetAmountPaise !== 0n
+          ? 'OPENING_BALANCE_UNEXPLAINED_OFFSET_APPROVED'
+          : result.postedJournal
+            ? 'OPENING_BALANCE_POSTED'
+            : 'OPENING_BALANCE_DRAFTED',
       resourceType: 'OPENING_BALANCE_BATCH',
       resourceId: result.batchId,
+      reason: dto.offsetApprovalReason?.trim(),
+      metadata:
+        offsetAmountPaise !== 0n
+          ? { offsetAmountPaiseStr: offsetAmountPaise.toString() }
+          : undefined,
     });
 
     return {

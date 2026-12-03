@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { ArrowRight, RefreshCw } from 'lucide-react';
+import { formatMinorUnits } from '@/lib/money';
 import { ApiClientError, ownerApi, OwnerOverviewResponse } from '@/lib/api';
 import { useOwnerApp } from '@/components/owner-provider';
 import { OwnerShell } from '@/components/shell/OwnerShell';
@@ -120,10 +121,10 @@ export default function OverviewPage() {
           >
             <div>
               <div style={{ fontSize: 14, fontWeight: 800 }}>
-                Phase 1 Foundation Ready — Zero Fabricated Financial Metrics
+                FORGE Finance &amp; Business OS — Live PostgreSQL Ledger
               </div>
               <div style={{ fontSize: 12, color: 'var(--forge-ink-muted)', marginTop: 3 }}>
-                Showing authentic PostgreSQL foundation counts alongside unconfigured Phase 2–7 metric placeholders ({data.organization.baseCurrency}, FY starts month {data.organization.fiscalYearStartMonth}).
+                Phase 1–3 Accounting, Banking, Debt, Billing &amp; Members show live PostgreSQL balances; unbuilt Phase 4–7 slots remain honestly unconfigured ({data.organization.baseCurrency}, FY starts month {data.organization.fiscalYearStartMonth}).
               </div>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
@@ -214,15 +215,29 @@ export default function OverviewPage() {
                 gap: 14,
               }}
             >
-              {filteredKpis.map((slot) => (
-                <KpiCard
-                  key={slot.key}
-                  label={slot.label}
-                  value="Not configured"
-                  subtext={slot.note}
-                  badge={<StatusBadge status="UNCONFIGURED" label={`Phase ${slot.scheduledPhase}`} />}
-                />
-              ))}
+              {filteredKpis.map((slot) => {
+                const isLive = slot.status === 'LIVE' && slot.value !== null;
+                const displayVal = isLive
+                  ? slot.currency
+                    ? formatMinorUnits(String(slot.value), '0.00', slot.currency)
+                    : String(slot.value)
+                  : 'Not configured';
+                return (
+                  <KpiCard
+                    key={slot.key}
+                    label={slot.label}
+                    value={displayVal}
+                    subtext={slot.note}
+                    badge={
+                      isLive ? (
+                        <StatusBadge status="ACTIVE" label="Live" />
+                      ) : (
+                        <StatusBadge status="UNCONFIGURED" label={`Phase ${slot.scheduledPhase}`} />
+                      )
+                    }
+                  />
+                );
+              })}
             </div>
           </section>
 

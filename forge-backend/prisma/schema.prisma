@@ -137,6 +137,176 @@ enum JournalSourceType {
   PAYROLL_RUN
   DEPRECIATION
   DEMO_SEED
+  BANK_TRANSFER
+  EXPENSE_POST
+  LOAN_DISBURSEMENT
+  LOAN_REPAYMENT
+  PAYABLE_SETTLEMENT
+  PAYMENT_ALLOCATION
+}
+
+enum FinancialAccountKind {
+  CURRENT
+  SAVINGS
+  CASH_COUNTER
+  PETTY_CASH
+  UPI_CLEARING
+  CARD_CLEARING
+  GATEWAY_CLEARING
+}
+
+enum CashTransferStatus {
+  POSTED
+  REVERSED
+}
+
+enum BankMatchType {
+  EXACT
+  ONE_TO_MANY
+  MANY_TO_ONE
+  PARTIAL
+  MANUAL
+}
+
+enum BankMatchStatus {
+  ACTIVE
+  UNMATCHED
+}
+
+enum CustomerStatus {
+  ACTIVE
+  ARCHIVED
+}
+
+enum PreferredContactChannel {
+  NONE
+  SMS
+  WHATSAPP
+  EMAIL
+}
+
+enum MembershipPlanKind {
+  DAY_PASS
+  MONTHLY
+  QUARTERLY
+  HALF_YEARLY
+  ANNUAL
+  CUSTOM
+  PT_PACKAGE
+  GROUP_CLASS
+}
+
+enum RevenueRecognitionPolicy {
+  IMMEDIATE
+  MONTHLY_PRORATED
+  DAILY_PRORATED
+}
+
+enum MembershipContractStatus {
+  DRAFT
+  PENDING_PAYMENT
+  ACTIVE
+  EXPIRED
+  CANCELLED
+}
+
+enum InvoiceType {
+  MEMBERSHIP
+  PERSONAL_TRAINING
+  GROUP_CLASS
+  REGISTRATION
+  CUSTOM_SERVICE
+}
+
+enum InvoiceStatus {
+  DRAFT
+  APPROVED
+  POSTED
+  CANCELLED
+}
+
+enum InvoicePaymentStatus {
+  UNPAID
+  PARTIALLY_PAID
+  PAID
+  VOID
+}
+
+enum PaymentMethodType {
+  CASH
+  UPI
+  BANK_TRANSFER
+  CARD
+  CHEQUE
+  OTHER
+}
+
+enum PaymentLifecycleStatus {
+  PENDING
+  VERIFIED
+  POSTED
+  FAILED
+  REVERSED
+}
+
+enum PaymentVerificationStatus {
+  UNVERIFIED
+  VERIFIED
+  FAILED
+}
+
+enum ExpenseStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  POSTED
+  REJECTED
+  REVERSED
+}
+
+enum ExpenseCategoryClass {
+  OPERATING
+  DIRECT_COGS
+  CAPITAL_BLOCKED
+  LOAN_BLOCKED
+  STOCK_BLOCKED
+}
+
+enum LoanMethod {
+  FIXED_FLAT
+  REDUCING_BALANCE
+  MANUAL
+}
+
+enum LoanStatus {
+  ACTIVE
+  CLOSED
+  DEFAULTED
+}
+
+enum BudgetPeriodType {
+  MONTHLY
+  QUARTERLY
+  ANNUAL
+}
+
+enum CreditNoteStatus {
+  DRAFT
+  APPROVED
+  POSTED
+  CANCELLED
+}
+
+enum RefundStatus {
+  DRAFT
+  APPROVED
+  POSTED
+  FAILED
+}
+
+enum PaymentProviderKind {
+  MOCK
+  RAZORPAY_SANDBOX
 }
 
 model User {
@@ -177,6 +347,11 @@ model User {
   reversalsExecuted      JournalReversal[]  @relation("JournalReverser")
   createdOpeningBatches  OpeningBalanceBatch[] @relation("OpeningBatchCreator")
   postedOpeningBatches   OpeningBalanceBatch[] @relation("OpeningBatchPoster")
+  linkedCustomers        Customer[]            @relation("CustomerLinkedUser")
+  assignedTrainerCustomers Customer[]          @relation("CustomerAssignedTrainer")
+  createdCustomers       Customer[]            @relation("CustomerCreator")
+  customerCommitments    CustomerCommitment[]  @relation("CommitmentEmployee")
+  uploadedAttachments    FinancialAttachment[] @relation("AttachmentUploader")
 }
 
 model OtpCode {
@@ -240,6 +415,7 @@ model GymMembership {
   user    User  @relation("ClientMemberships", fields: [userId], references: [id], onDelete: Cascade)
   gym     Gym   @relation(fields: [gymId], references: [id], onDelete: Cascade)
   trainer User? @relation("TrainerClients", fields: [trainerId], references: [id])
+  contracts MembershipContract[]
 
   @@unique([userId, gymId])
 }
@@ -281,6 +457,34 @@ model Organization {
   docReferences    FinancialDocumentReference[]
   journalEntries   JournalEntry[]
   journalReversals JournalReversal[]
+  operationalSeqs  OperationalSequence[]
+  attachments      FinancialAttachment[]
+  bankAccounts     BankAccountProfile[]
+  cashTransfers    CashTransfer[]
+  bankBatches      BankStatementImportBatch[]
+  bankStatementLines BankStatementLine[]
+  bankReconciliations BankReconciliation[]
+  reconciliationMatches ReconciliationMatch[]
+  customers        Customer[]
+  membershipPlans  MembershipPlan[]
+  membershipContracts MembershipContract[]
+  invoices         Invoice[]
+  revSchedules     RevenueRecognitionSchedule[]
+  payments         Payment[]
+  paymentAllocations PaymentAllocation[]
+  paymentReceipts  PaymentReceipt[]
+  paymentConfigs   PaymentProviderConfig[]
+  creditNotes      CreditNote[]
+  refunds          Refund[]
+  suppliers        SupplierContact[]
+  expenseCategories ExpenseCategory[]
+  expenses         Expense[]
+  recurringExpenses RecurringExpenseTemplate[]
+  payables         PayableDocument[]
+  payableSettlements PayableSettlement[]
+  loans            Loan[]
+  loanRepayments   LoanRepayment[]
+  budgets          Budget[]
 
   @@index([ownerUserId])
 }
@@ -315,6 +519,33 @@ model LegalEntity {
   docReferences  FinancialDocumentReference[]
   journalEntries JournalEntry[]
   journalReversals JournalReversal[]
+  operationalSeqs  OperationalSequence[]
+  attachments      FinancialAttachment[]
+  bankAccounts     BankAccountProfile[]
+  cashTransfers    CashTransfer[]
+  bankBatches      BankStatementImportBatch[]
+  bankStatementLines BankStatementLine[]
+  bankReconciliations BankReconciliation[]
+  reconciliationMatches ReconciliationMatch[]
+  membershipPlans  MembershipPlan[]
+  membershipContracts MembershipContract[]
+  invoices         Invoice[]
+  revSchedules     RevenueRecognitionSchedule[]
+  payments         Payment[]
+  paymentAllocations PaymentAllocation[]
+  paymentReceipts  PaymentReceipt[]
+  paymentConfigs   PaymentProviderConfig[]
+  creditNotes      CreditNote[]
+  refunds          Refund[]
+  suppliers        SupplierContact[]
+  expenseCategories ExpenseCategory[]
+  expenses         Expense[]
+  recurringExpenses RecurringExpenseTemplate[]
+  payables         PayableDocument[]
+  payableSettlements PayableSettlement[]
+  loans            Loan[]
+  loanRepayments   LoanRepayment[]
+  budgets          Budget[]
 
   @@index([organizationId])
 }
@@ -347,6 +578,19 @@ model Branch {
   costCenters      CostCenter[]
   journalEntries   JournalEntry[]
   journalLines     JournalLine[]
+  bankAccounts     BankAccountProfile[]
+  customers        Customer[]
+  membershipPlans  MembershipPlan[]
+  membershipContracts MembershipContract[]
+  invoices         Invoice[]
+  payments         Payment[]
+  creditNotes      CreditNote[]
+  refunds          Refund[]
+  expenses         Expense[]
+  recurringExpenses RecurringExpenseTemplate[]
+  payables         PayableDocument[]
+  loans            Loan[]
+  budgetLines      BudgetLine[]
 
   @@unique([organizationId, code])
   @@index([organizationId, status])
@@ -764,6 +1008,14 @@ model Account {
   parentAccount Account?      @relation("AccountHierarchy", fields: [parentAccountId], references: [id], onDelete: Restrict)
   subAccounts   Account[]     @relation("AccountHierarchy")
   journalLines  JournalLine[]
+  bankAccounts  BankAccountProfile[]
+  invoiceLines  InvoiceLine[]
+  deferredSchedules RevenueRecognitionSchedule[] @relation("ScheduleDeferredAcct")
+  revenueSchedules  RevenueRecognitionSchedule[] @relation("ScheduleRevenueAcct")
+  expenseCategories ExpenseCategory[]
+  expenses      Expense[]
+  recurringExpenses RecurringExpenseTemplate[]
+  budgetLines   BudgetLine[]
 
   @@unique([legalEntityId, code])
   @@index([legalEntityId, accountType, isActive])
@@ -887,6 +1139,9 @@ model TaxCode {
   organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   legalEntity  LegalEntity   @relation(fields: [legalEntityId], references: [id], onDelete: Cascade)
   journalLines JournalLine[]
+  membershipPlans MembershipPlan[]
+  invoiceLines InvoiceLine[]
+  expenses     Expense[]
 
   @@unique([legalEntityId, code])
   @@index([legalEntityId, isActive])
@@ -1029,6 +1284,17 @@ model JournalEntry {
   openingBatch  OpeningBalanceBatch?        @relation("OpeningBatchJournal")
   reversedBy    JournalReversal?            @relation("OriginalReversedJournal")
   reversesEntry JournalReversal?            @relation("CompensatingReversalJournal")
+  cashTransferPostings CashTransfer[]
+  invoicePostings      Invoice[]
+  revInstallmentPostings RevenueRecognitionInstallment[]
+  paymentPostings      Payment[]
+  allocationPostings   PaymentAllocation[]
+  creditNotePostings   CreditNote[]
+  refundPostings       Refund[]
+  expensePostings      Expense[]
+  payableSettlements   PayableSettlement[]
+  loanDisbursements    Loan[]
+  loanRepayments       LoanRepayment[]
 
   @@unique([legalEntityId, voucherNumber])
   @@unique([legalEntityId, idempotencyKey])
@@ -1058,6 +1324,7 @@ model JournalLine {
   branch       Branch?      @relation(fields: [branchId], references: [id], onDelete: SetNull)
   costCenter   CostCenter?  @relation(fields: [costCenterId], references: [id], onDelete: SetNull)
   taxCode      TaxCode?     @relation(fields: [taxCodeId], references: [id], onDelete: SetNull)
+  reconciliationMatches ReconciliationMatch[]
 
   @@unique([journalEntryId, lineOrder])
   @@index([accountId, journalEntryId])
@@ -1082,4 +1349,1023 @@ model JournalReversal {
   reversedBy      User         @relation("JournalReverser", fields: [reversedByUserId], references: [id], onDelete: Restrict)
 
   @@index([legalEntityId, reversedAt])
+}
+
+// ============================================================================
+// OWNER PHASE 3 — FINANCE OPS, BANKING, DEBT CENTER, CLIENTS & BILLING
+// ============================================================================
+
+model OperationalSequence {
+  id             String   @id @default(cuid())
+  organizationId String
+  legalEntityId  String
+  seqKey         String   // e.g. INV-FY2627, RCP-FY2627, EXP-FY2627, CUST
+  prefix         String
+  lastNumber     Int      @default(0)
+  padding        Int      @default(6)
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  legalEntity  LegalEntity  @relation(fields: [legalEntityId], references: [id], onDelete: Cascade)
+
+  @@unique([legalEntityId, seqKey])
+}
+
+model FinancialAttachment {
+  id               String   @id @default(cuid())
+  organizationId   String
+  legalEntityId    String?
+  storageKey       String   @unique
+  originalFileName String
+  mimeType         String
+  sizeBytes        Int
+  sha256Hex        String
+  ocrSuggestionJson String? // Optional editable draft OCR suggestions only
+  uploadedByUserId String
+  createdAt        DateTime @default(now())
+
+  organization     Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  legalEntity      LegalEntity? @relation(fields: [legalEntityId], references: [id], onDelete: SetNull)
+  uploadedBy       User         @relation("AttachmentUploader", fields: [uploadedByUserId], references: [id], onDelete: Restrict)
+  customerPhotos   Customer[]   @relation("CustomerPhotoAttachment")
+  expenses         Expense[]    @relation("ExpenseReceiptAttachment")
+  payments         Payment[]    @relation("PaymentAttachment")
+  payables         PayableDocument[] @relation("PayableAttachment")
+
+  @@index([organizationId, createdAt])
+}
+
+model BankAccountProfile {
+  id                         String               @id @default(cuid())
+  organizationId             String
+  legalEntityId              String
+  branchId                   String?
+  accountId                  String               // Mapped GL 10xx Asset Account
+  name                       String
+  bankName                   String?
+  maskedAccountNumber        String?
+  ifscCode                   String?
+  upiId                      String?
+  upiPayeeName               String?
+  kind                       FinancialAccountKind @default(CURRENT)
+  currency                   String               @default("INR")
+  isActive                   Boolean              @default(true)
+  isDefaultForReceipts       Boolean              @default(false)
+  lastReconciledDate         DateTime?            @db.Date
+  lastReconciledBalancePaise BigInt?              @db.BigInt
+  createdAt                  DateTime             @default(now())
+  updatedAt                  DateTime             @updatedAt
+
+  organization        Organization               @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  legalEntity         LegalEntity                @relation(fields: [legalEntityId], references: [id], onDelete: Cascade)
+  branch              Branch?                    @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  glAccount           Account                    @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  transfersOut        CashTransfer[]             @relation("TransferFromAccount")
+  transfersIn         CashTransfer[]             @relation("TransferToAccount")
+  statementBatches    BankStatementImportBatch[]
+  statementLines      BankStatementLine[]
+  reconciliations     BankReconciliation[]
+  reconciliationMatches ReconciliationMatch[]
+  paymentsReceived    Payment[]
+  refundsPaid         Refund[]
+  expensesPaid        Expense[]
+  payableSettlements  PayableSettlement[]
+  loansDisbursed      Loan[]                     @relation("LoanDisbursementAccount")
+  loanRepayments      LoanRepayment[]
+
+  @@index([legalEntityId, kind, isActive])
+  @@index([organizationId, accountId])
+}
+
+model CashTransfer {
+  id               String             @id @default(cuid())
+  organizationId   String
+  legalEntityId    String
+  transferNumber   String
+  fromAccountId    String
+  toAccountId      String
+  amountPaise      BigInt             @db.BigInt
+  transferDate     DateTime           @db.Date
+  referenceNumber  String?
+  notes            String?
+  status           CashTransferStatus @default(POSTED)
+  idempotencyKey   String
+  journalEntryId   String?            @unique
+  reversalJournalId String?
+  createdByUserId  String
+  createdAt        DateTime           @default(now())
+
+  organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  legalEntity  LegalEntity        @relation(fields: [legalEntityId], references: [id], onDelete: Restrict)
+  fromAccount  BankAccountProfile @relation("TransferFromAccount", fields: [fromAccountId], references: [id], onDelete: Restrict)
+  toAccount    BankAccountProfile @relation("TransferToAccount", fields: [toAccountId], references: [id], onDelete: Restrict)
+  journalEntry JournalEntry?      @relation(fields: [journalEntryId], references: [id], onDelete: Restrict)
+
+  @@unique([legalEntityId, transferNumber])
+  @@unique([legalEntityId, idempotencyKey])
+  @@index([legalEntityId, transferDate])
+}
+
+model BankStatementImportBatch {
+  id                           String    @id @default(cuid())
+  organizationId               String
+  legalEntityId                String
+  financialAccountId           String
+  fileName                     String
+  fileSha256                    String
+  dateFormat                   String    @default("YYYY-MM-DD")
+  columnMappingJson            String
+  rawCsvContent                String
+  importedCount                Int       @default(0)
+  duplicateSkippedCount        Int       @default(0)
+  invalidSkippedCount          Int       @default(0)
+  openingStatementBalancePaise BigInt?   @db.BigInt
+  closingStatementBalancePaise BigInt?   @db.BigInt
+  importedByUserId             String
+  createdAt                    DateTime  @default(now())
+
+  organization     Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  legalEntity      LegalEntity        @relation(fields: [legalEntityId], references: [id], onDelete: Cascade)
+  financialAccount BankAccountProfile @relation(fields: [financialAccountId], references: [id], onDelete: Cascade)
+  lines            BankStatementLine[]
+
+  @@index([financialAccountId, fileSha256])
+}
+
+model BankStatementLine {
+  id                  String    @id @default(cuid())
+  organizationId      String
+  legalEntityId       String
+  importBatchId       String
+  financialAccountId  String
+  rowNumber           Int
+  txnDate             DateTime  @db.Date
+  valueDate           DateTime? @db.Date
+  description         String
+  referenceNumber     String?
+  debitPaise          BigInt    @default(0) @db.BigInt
+  creditPaise         BigInt    @default(0) @db.BigInt
+  signedAmountPaise   BigInt    @db.BigInt // Positive = inflow credit to bank account; Negative = outflow debit
+  runningBalancePaise BigInt?   @db.BigInt
+  dedupKey            String
+  createdAt           DateTime  @default(now())
+
+  organization     Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  legalEntity      LegalEntity              @relation(fields: [legalEntityId], references: [id], onDelete: Cascade)
+  importBatch      BankStatementImportBatch @relation(fields: [importBatchId], references: [id], onDelete: Cascade)
+  financialAccount BankAccountProfile       @relation(fields: [financialAccountId], references: [id], onDelete: Cascade)
+  matches          ReconciliationMatch[]
+
+  @@unique([financialAccountId, dedupKey])
+  @@index([financialAccountId, txnDate])
+}
+
+model BankReconciliation {
+  id                           String    @id @default(cuid())
+  organizationId               String
+  legalEntityId                String
+  financialAccountId           String
+  statementStartDate           DateTime  @db.Date
+  statementEndDate             DateTime  @db.Date
+  statementClosingBalancePaise BigInt    @db.BigInt
+  ledgerClosingBalancePaise    BigInt    @db.BigInt
+  differencePaise              BigInt    @db.BigInt
+  status                       String    @default("IN_PROGRESS") // IN_PROGRESS | FINALIZED
+  finalizedByUserId            String?
+  finalizedAt                  DateTime?
+  createdByUserId              String
+  createdAt                    DateTime  @default(now())
+
+  organization     Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  legalEntity      LegalEntity           @relation(fields: [legalEntityId], references: [id], onDelete: Cascade)
+  financialAccount BankAccountProfile    @relation(fields: [financialAccountId], references: [id], onDelete: Cascade)
+  matches          ReconciliationMatch[]
+
+  @@index([financialAccountId, statementEndDate])
+}
+
+model ReconciliationMatch {
+  id                 String          @id @default(cuid())
+  organizationId     String
+  legalEntityId      String
+  financialAccountId String
+  reconciliationId   String?
+  statementLineId    String
+  journalLineId      String
+  matchedAmountPaise BigInt          @db.BigInt
+  matchType          BankMatchType   @default(EXACT)
+  matchReason        String?
+  status             BankMatchStatus @default(ACTIVE)
+  matchedByUserId    String
+  matchedAt          DateTime        @default(now())
+  unmatchedByUserId  String?
+  unmatchedAt        DateTime?
+  unmatchReason      String?
+
+  organization     Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  legalEntity      LegalEntity         @relation(fields: [legalEntityId], references: [id], onDelete: Cascade)
+  financialAccount BankAccountProfile  @relation(fields: [financialAccountId], references: [id], onDelete: Cascade)
+  reconciliation   BankReconciliation? @relation(fields: [reconciliationId], references: [id], onDelete: SetNull)
+  statementLine    BankStatementLine   @relation(fields: [statementLineId], references: [id], onDelete: Cascade)
+  journalLine      JournalLine         @relation(fields: [journalLineId], references: [id], onDelete: Restrict)
+
+  @@index([statementLineId, status])
+  @@index([journalLineId, status])
+  @@index([financialAccountId, status])
+}
+
+model Customer {
+  id                    String                  @id @default(cuid())
+  organizationId        String
+  homeBranchId          String?
+  customerCode          String
+  fullName              String
+  phone                 String?
+  normalizedPhone       String?
+  email                 String?
+  photoAttachmentId     String?
+  joiningDate           DateTime                @db.Date
+  membershipInterest    String?
+  assignedTrainerUserId String?
+  preferredContact      PreferredContactChannel @default(NONE)
+  communicationConsent  Boolean                 @default(false)
+  notes                 String?
+  status                CustomerStatus          @default(ACTIVE)
+  linkedUserId          String?                 // Explicit authorized FORGE app User link only
+  createdByUserId       String
+  createdAt             DateTime                @default(now())
+  updatedAt             DateTime                @updatedAt
+
+  organization        Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  homeBranch          Branch?              @relation(fields: [homeBranchId], references: [id], onDelete: SetNull)
+  photoAttachment     FinancialAttachment? @relation("CustomerPhotoAttachment", fields: [photoAttachmentId], references: [id], onDelete: SetNull)
+  assignedTrainer     User?                @relation("CustomerAssignedTrainer", fields: [assignedTrainerUserId], references: [id], onDelete: SetNull)
+  linkedUser          User?                @relation("CustomerLinkedUser", fields: [linkedUserId], references: [id], onDelete: SetNull)
+  createdBy           User                 @relation("CustomerCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  contracts           MembershipContract[]
+  invoices            Invoice[]
+  payments            Payment[]
+  creditNotes         CreditNote[]
+  refunds             Refund[]
+  commitments         CustomerCommitment[]
+
+  @@unique([organizationId, customerCode])
+  @@unique([organizationId, linkedUserId])
+  @@index([organizationId, normalizedPhone])
+  @@index([organizationId, status, fullName])
+  @@index([homeBranchId])
+}
+
+model CustomerCommitment {
+  id                 String   @id @default(cuid())
+  organizationId     String
+  customerId         String
+  invoiceId          String?
+  assignedEmployeeId String?
+  promisedDate       DateTime @db.Date
+  promisedAmountPaise BigInt  @db.BigInt
+  note               String
+  status             String   @default("OPEN") // OPEN | KEPT | BROKEN | CANCELLED
+  createdByUserId    String
+  createdAt          DateTime @default(now())
+
+  customer         Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  invoice          Invoice? @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  assignedEmployee User?    @relation("CommitmentEmployee", fields: [assignedEmployeeId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, customerId, promisedDate])
+}
+
+model MembershipPlan {
+  id                     String                   @id @default(cuid())
+  organizationId         String
+  legalEntityId          String
+  branchId               String?
+  code                   String
+  name                   String
+  planKind               MembershipPlanKind
+  durationDays           Int
+  durationMonths         Int?
+  pricePaise             BigInt                   @db.BigInt
+  registrationFeePaise   BigInt                   @default(0) @db.BigInt
+  currency               String                   @default("INR")
+  taxCodeId              String?
+  taxMode                TaxMode                  @default(NONE)
+  recognitionPolicy      RevenueRecognitionPolicy @default(MONTHLY_PRORATED)
+  allowPartialActivation Boolean                  @default(false)
+  description            String?
+  isActive               Boolean                  @default(true)
+  createdAt              DateTime                 @default(now())
+  updatedAt              DateTime                 @updatedAt
+
+  organization Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  legalEntity  LegalEntity          @relation(fields: [legalEntityId], references: [id], onDelete: Cascade)
+  branch       Branch?              @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  taxCode      TaxCode?             @relation(fields: [taxCodeId], references: [id], onDelete: SetNull)
+  contracts    MembershipContract[]
+
+  @@unique([legalEntityId, code])
+  @@index([organizationId, isActive])
+}
+
+model MembershipContract {
+  id                             String                   @id @default(cuid())
+  organizationId                 String
+  legalEntityId                  String
+  branchId                       String
+  customerId                     String
+  planId                         String
+  contractNumber                 String
+  planNameSnapshot               String
+  planKindSnapshot               MembershipPlanKind
+  priceSnapshotPaise             BigInt                   @db.BigInt
+  registrationFeeSnapshotPaise   BigInt                   @default(0) @db.BigInt
+  recognitionPolicySnapshot      RevenueRecognitionPolicy
+  allowPartialActivationSnapshot Boolean                  @default(false)
+  startDate                      DateTime                 @db.Date
+  endDate                        DateTime                 @db.Date
+  status                         MembershipContractStatus @default(PENDING_PAYMENT)
+  paymentStatusSnapshot          InvoicePaymentStatus     @default(UNPAID)
+  linkedGymMembershipId          String?
+  createdByUserId                String
+  cancelledAt                    DateTime?
+  cancellationReason             String?
+  createdAt                      DateTime                 @default(now())
+  updatedAt                      DateTime                 @updatedAt
+
+  organization        Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  legalEntity         LegalEntity    @relation(fields: [legalEntityId], references: [id], onDelete: Cascade)
+  branch              Branch         @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  customer            Customer       @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  plan                MembershipPlan @relation(fields: [planId], references: [id], onDelete: Restrict)
+  linkedGymMembership GymMembership? @relation(fields: [linkedGymMembershipId], references: [id], onDelete: SetNull)
+  invoices            Invoice[]
+
+  @@unique([legalEntityId, contractNumber])
+  @@index([customerId, status])
+  @@index([branchId, status, endDate])
+}
+
+model Invoice {
+  id                   String               @id @default(cuid())
+  organizationId       String
+  legalEntityId        String
+  branchId             String
+  customerId           String
+  membershipContractId String?
+  invoiceType          InvoiceType          @default(MEMBERSHIP)
+  draftNumber          String
+  invoiceNumber        String?
+  status               InvoiceStatus        @default(DRAFT)
+  paymentStatus        InvoicePaymentStatus @default(UNPAID)
+  issueDate            DateTime             @db.Date
+  serviceStartDate     DateTime?            @db.Date
+  serviceEndDate       DateTime?            @db.Date
+  dueDate              DateTime             @db.Date
+  currency             String               @default("INR")
+  subtotalPaise        BigInt               @db.BigInt
+  discountPaise        BigInt               @default(0) @db.BigInt
+  taxTotalPaise        BigInt               @default(0) @db.BigInt
+  grandTotalPaise      BigInt               @db.BigInt
+  paidPaise            BigInt               @default(0) @db.BigInt
+  creditedPaise        BigInt               @default(0) @db.BigInt
+  outstandingPaise     BigInt               @db.BigInt
+  notes                String?
+  paymentTerms         String?
+  upiUriSnapshot       String?
+  idempotencyKey       String?
+  journalEntryId       String?              @unique
+  reversalJournalId    String?
+  createdByUserId      String
+  approvedByUserId     String?
+  postedByUserId       String?
+  postedAt             DateTime?
+  cancelledAt          DateTime?
+  cancellationReason   String?
+  createdAt            DateTime             @default(now())
+  updatedAt            DateTime             @updatedAt
+
+  organization       Organization                 @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  legalEntity        LegalEntity                  @relation(fields: [legalEntityId], references: [id], onDelete: Restrict)
+  branch             Branch                       @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  customer           Customer                     @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  membershipContract MembershipContract?          @relation(fields: [membershipContractId], references: [id], onDelete: SetNull)
+  journalEntry       JournalEntry?                @relation(fields: [journalEntryId], references: [id], onDelete: Restrict)
+  lines              InvoiceLine[]
+  revSchedules       RevenueRecognitionSchedule[]
+  allocations        PaymentAllocation[]
+  creditNotes        CreditNote[]                 @relation("CreditNoteSourceInvoice")
+  creditNoteAllocations CreditNoteAllocation[]
+  commitments        CustomerCommitment[]
+
+  @@unique([legalEntityId, invoiceNumber])
+  @@unique([legalEntityId, idempotencyKey])
+  @@index([legalEntityId, status, paymentStatus, dueDate])
+  @@index([customerId, issueDate])
+  @@index([branchId, issueDate])
+}
+
+model InvoiceLine {
+  id              String   @id @default(cuid())
+  invoiceId       String
+  lineOrder       Int
+  description     String
+  accountId       String   // Revenue account (or primary account when deferred)
+  deferRevenue    Boolean  @default(false)
+  deferralMonths  Int?
+  quantity        Decimal  @default(1) @db.Decimal(18, 4)
+  unitPricePaise  BigInt   @db.BigInt
+  discountPaise   BigInt   @default(0) @db.BigInt
+  taxCodeId       String?
+  taxMode         TaxMode  @default(NONE)
+  taxableBasePaise BigInt  @db.BigInt
+  cgstPaise       BigInt   @default(0) @db.BigInt
+  sgstPaise       BigInt   @default(0) @db.BigInt
+  igstPaise       BigInt   @default(0) @db.BigInt
+  taxPaise        BigInt   @default(0) @db.BigInt
+  lineTotalPaise  BigInt   @db.BigInt
+
+  invoice      Invoice                      @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  account      Account                      @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  taxCode      TaxCode?                     @relation(fields: [taxCodeId], references: [id], onDelete: SetNull)
+  revSchedules RevenueRecognitionSchedule[]
+
+  @@unique([invoiceId, lineOrder])
+}
+
+model RevenueRecognitionSchedule {
+  id                      String                   @id @default(cuid())
+  organizationId          String
+  legalEntityId           String
+  invoiceId               String
+  invoiceLineId           String?
+  startDate               DateTime                 @db.Date
+  endDate                 DateTime                 @db.Date
+  method                  RevenueRecognitionPolicy @default(MONTHLY_PRORATED)
+  totalRecognizablePaise  BigInt                   @db.BigInt
+  recognizedPaise         BigInt                   @default(0) @db.BigInt
+  remainingDeferredPaise  BigInt                   @db.BigInt
+  deferredAccountId       String
+  revenueAccountId        String
+  status                  String                   @default("ACTIVE") // ACTIVE | COMPLETED | CANCELLED
+  createdAt               DateTime                 @default(now())
+  updatedAt               DateTime                 @updatedAt
+
+  organization    Organization                   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  legalEntity     LegalEntity                    @relation(fields: [legalEntityId], references: [id], onDelete: Cascade)
+  invoice         Invoice                        @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  invoiceLine     InvoiceLine?                   @relation(fields: [invoiceLineId], references: [id], onDelete: SetNull)
+  deferredAccount Account                        @relation("ScheduleDeferredAcct", fields: [deferredAccountId], references: [id], onDelete: Restrict)
+  revenueAccount  Account                        @relation("ScheduleRevenueAcct", fields: [revenueAccountId], references: [id], onDelete: Restrict)
+  installments    RevenueRecognitionInstallment[]
+
+  @@index([legalEntityId, status])
+  @@index([invoiceId])
+}
+
+model RevenueRecognitionInstallment {
+  id              String    @id @default(cuid())
+  scheduleId      String
+  periodNumber    Int
+  recognitionDate DateTime  @db.Date
+  amountPaise     BigInt    @db.BigInt
+  status          String    @default("PENDING") // PENDING | RECOGNIZED | CANCELLED
+  journalEntryId  String?
+  recognizedAt    DateTime?
+
+  schedule     RevenueRecognitionSchedule @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+  journalEntry JournalEntry?              @relation(fields: [journalEntryId], references: [id], onDelete: Restrict)
+
+  @@unique([scheduleId, periodNumber])
+  @@index([recognitionDate, status])
+}
+
+model Payment {
+  id                      String                    @id @default(cuid())
+  organizationId          String
+  legalEntityId           String
+  branchId                String
+  customerId              String
+  financialAccountId      String
+  paymentNumber           String?
+  status                  PaymentLifecycleStatus    @default(PENDING)
+  paymentMethod           PaymentMethodType
+  paymentDate             DateTime                  @db.Date
+  amountPaise             BigInt                    @db.BigInt
+  allocatedPaise          BigInt                    @default(0) @db.BigInt
+  refundedPaise           BigInt                    @default(0) @db.BigInt
+  unallocatedAdvancePaise BigInt                    @db.BigInt
+  currency                String                    @default("INR")
+  transactionReference    String?
+  verificationStatus      PaymentVerificationStatus @default(UNVERIFIED)
+  verificationMethod      String?
+  verifiedByUserId        String?
+  verifiedAt              DateTime?
+  notes                   String?
+  attachmentId            String?
+  upiRequestUri           String?
+  idempotencyKey          String?
+  journalEntryId          String?                   @unique
+  reversalJournalId       String?
+  createdByUserId         String
+  createdAt               DateTime                  @default(now())
+  updatedAt               DateTime                  @updatedAt
+
+  organization     Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  legalEntity      LegalEntity          @relation(fields: [legalEntityId], references: [id], onDelete: Restrict)
+  branch           Branch               @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  customer         Customer             @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  financialAccount BankAccountProfile   @relation(fields: [financialAccountId], references: [id], onDelete: Restrict)
+  attachment       FinancialAttachment? @relation("PaymentAttachment", fields: [attachmentId], references: [id], onDelete: SetNull)
+  journalEntry     JournalEntry?        @relation(fields: [journalEntryId], references: [id], onDelete: Restrict)
+  allocations      PaymentAllocation[]
+  receipt          PaymentReceipt?
+  refunds          Refund[]
+
+  @@unique([legalEntityId, paymentNumber])
+  @@unique([legalEntityId, idempotencyKey])
+  @@index([legalEntityId, status, paymentDate])
+  @@index([customerId, paymentDate])
+  @@index([legalEntityId, transactionReference])
+}
+
+model PaymentAllocation {
+  id               String   @id @default(cuid())
+  organizationId   String
+  legalEntityId    String
+  paymentId        String
+  invoiceId        String
+  amountPaise      BigInt   @db.BigInt
+  status           String   @default("ACTIVE") // ACTIVE | REVERSED
+  journalEntryId   String?  // Set when unallocated advance is allocated post-verification
+  allocatedByUserId String
+  allocatedAt      DateTime @default(now())
+
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  legalEntity  LegalEntity   @relation(fields: [legalEntityId], references: [id], onDelete: Cascade)
+  payment      Payment       @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  invoice      Invoice       @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  journalEntry JournalEntry? @relation(fields: [journalEntryId], references: [id], onDelete: Restrict)
+
+  @@index([paymentId, status])
+  @@index([invoiceId, status])
+}
+
+model PaymentReceipt {
+  id             String   @id @default(cuid())
+  organizationId String
+  legalEntityId  String
+  paymentId      String   @unique
+  receiptNumber  String
+  issuedDate     DateTime @db.Date
+  amountPaise    BigInt   @db.BigInt
+  issuedByUserId String
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  legalEntity  LegalEntity  @relation(fields: [legalEntityId], references: [id], onDelete: Cascade)
+  payment      Payment      @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+
+  @@unique([legalEntityId, receiptNumber])
+}
+
+model PaymentProviderConfig {
+  id                   String              @id @default(cuid())
+  organizationId       String
+  legalEntityId        String
+  provider             PaymentProviderKind @default(MOCK)
+  mode                 String              @default("SANDBOX_DISABLED") // SANDBOX_DISABLED | SANDBOX_TEST
+  liveEnabled          Boolean             @default(false)
+  defaultUpiId         String?
+  defaultPayeeName     String?
+  merchantKeyId        String?
+  webhookSecretHash    String?
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  legalEntity  LegalEntity  @relation(fields: [legalEntityId], references: [id], onDelete: Cascade)
+  events       PaymentProviderEvent[]
+
+  @@unique([legalEntityId, provider])
+}
+
+model PaymentProviderEvent {
+  id               String   @id @default(cuid())
+  configId         String
+  providerEventId  String
+  eventType        String
+  payloadJson      String
+  signatureValid   Boolean
+  processed        Boolean  @default(false)
+  paymentId        String?
+  receivedAt       DateTime @default(now())
+
+  config PaymentProviderConfig @relation(fields: [configId], references: [id], onDelete: Cascade)
+
+  @@unique([configId, providerEventId])
+}
+
+model CreditNote {
+  id                             String           @id @default(cuid())
+  organizationId                 String
+  legalEntityId                  String
+  branchId                       String
+  customerId                     String
+  invoiceId                      String?
+  creditNoteNumber               String?
+  status                         CreditNoteStatus @default(DRAFT)
+  issueDate                      DateTime         @db.Date
+  reason                         String
+  subtotalReversalPaise          BigInt           @db.BigInt
+  taxReversalPaise               BigInt           @default(0) @db.BigInt
+  totalAmountPaise               BigInt           @db.BigInt
+  appliedPaise                   BigInt           @default(0) @db.BigInt
+  refundedPaise                  BigInt           @default(0) @db.BigInt
+  adjustsDeferredRevenuePaise    BigInt           @default(0) @db.BigInt
+  adjustsRecognizedRevenuePaise  BigInt           @default(0) @db.BigInt
+  idempotencyKey                 String?
+  journalEntryId                 String?          @unique
+  createdByUserId                String
+  approvedByUserId               String?
+  postedAt                       DateTime?
+  createdAt                      DateTime         @default(now())
+  updatedAt                      DateTime         @updatedAt
+
+  organization Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  legalEntity  LegalEntity            @relation(fields: [legalEntityId], references: [id], onDelete: Restrict)
+  branch       Branch                 @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  customer     Customer               @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  invoice      Invoice?               @relation("CreditNoteSourceInvoice", fields: [invoiceId], references: [id], onDelete: Restrict)
+  journalEntry JournalEntry?          @relation(fields: [journalEntryId], references: [id], onDelete: Restrict)
+  allocations  CreditNoteAllocation[]
+  refunds      Refund[]
+
+  @@unique([legalEntityId, creditNoteNumber])
+  @@unique([legalEntityId, idempotencyKey])
+  @@index([customerId, status])
+}
+
+model CreditNoteAllocation {
+  id           String   @id @default(cuid())
+  creditNoteId String
+  invoiceId    String
+  amountPaise  BigInt   @db.BigInt
+  allocatedAt  DateTime @default(now())
+
+  creditNote CreditNote @relation(fields: [creditNoteId], references: [id], onDelete: Cascade)
+  invoice    Invoice    @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+}
+
+model Refund {
+  id                 String            @id @default(cuid())
+  organizationId     String
+  legalEntityId      String
+  branchId           String
+  customerId         String
+  paymentId          String?
+  creditNoteId       String?
+  financialAccountId String
+  refundNumber       String?
+  status             RefundStatus      @default(DRAFT)
+  refundDate         DateTime          @db.Date
+  amountPaise        BigInt            @db.BigInt
+  method             PaymentMethodType
+  referenceNumber    String?
+  reason             String
+  idempotencyKey     String?
+  journalEntryId     String?           @unique
+  createdByUserId    String
+  approvedByUserId   String?
+  postedAt           DateTime?
+  createdAt          DateTime          @default(now())
+
+  organization     Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  legalEntity      LegalEntity        @relation(fields: [legalEntityId], references: [id], onDelete: Restrict)
+  branch           Branch             @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  customer         Customer           @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  payment          Payment?           @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  creditNote       CreditNote?        @relation(fields: [creditNoteId], references: [id], onDelete: Restrict)
+  financialAccount BankAccountProfile @relation(fields: [financialAccountId], references: [id], onDelete: Restrict)
+  journalEntry     JournalEntry?      @relation(fields: [journalEntryId], references: [id], onDelete: Restrict)
+
+  @@unique([legalEntityId, refundNumber])
+  @@unique([legalEntityId, idempotencyKey])
+  @@index([customerId, refundDate])
+}
+
+model SupplierContact {
+  id             String   @id @default(cuid())
+  organizationId String
+  legalEntityId  String
+  name           String
+  category       String   // LANDLORD | UTILITY | CLEANING | EQUIPMENT | GENERAL
+  phone          String?
+  email          String?
+  gstin          String?
+  notes          String?
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization      Organization               @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  legalEntity       LegalEntity                @relation(fields: [legalEntityId], references: [id], onDelete: Cascade)
+  expenses          Expense[]
+  recurringExpenses RecurringExpenseTemplate[]
+  payables          PayableDocument[]
+
+  @@index([legalEntityId, isActive, name])
+}
+
+model ExpenseCategory {
+  id                String               @id @default(cuid())
+  organizationId    String
+  legalEntityId     String
+  code              String
+  name              String
+  classification    ExpenseCategoryClass @default(OPERATING)
+  isFixed           Boolean              @default(false)
+  defaultAccountId  String
+  isSystem          Boolean              @default(true)
+  isActive          Boolean              @default(true)
+  createdAt         DateTime             @default(now())
+
+  organization      Organization               @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  legalEntity       LegalEntity                @relation(fields: [legalEntityId], references: [id], onDelete: Cascade)
+  defaultAccount    Account                    @relation(fields: [defaultAccountId], references: [id], onDelete: Restrict)
+  expenses          Expense[]
+  recurringExpenses RecurringExpenseTemplate[]
+  budgetLines       BudgetLine[]
+
+  @@unique([legalEntityId, code])
+}
+
+model Expense {
+  id                   String        @id @default(cuid())
+  organizationId       String
+  legalEntityId        String
+  branchId             String
+  categoryId           String
+  accountId            String
+  supplierId           String?
+  payeeName            String
+  expenseNumber        String?
+  draftNumber          String
+  status               ExpenseStatus @default(DRAFT)
+  isPaid               Boolean       @default(true)
+  financialAccountId   String?
+  paymentMethod        PaymentMethodType?
+  expenseDate          DateTime      @db.Date
+  postingDate          DateTime      @db.Date
+  dueDate              DateTime?     @db.Date
+  description          String
+  subtotalPaise        BigInt        @db.BigInt
+  taxCodeId            String?
+  taxMode              TaxMode       @default(NONE)
+  taxPaise             BigInt        @default(0) @db.BigInt
+  totalAmountPaise     BigInt        @db.BigInt
+  attachmentId         String?
+  notes                String?
+  recurringTemplateId  String?
+  idempotencyKey       String?
+  journalEntryId       String?       @unique
+  reversalJournalId    String?
+  createdByUserId      String
+  approvedByUserId     String?
+  postedByUserId       String?
+  postedAt             DateTime?
+  rejectedReason       String?
+  createdAt            DateTime      @default(now())
+  updatedAt            DateTime      @updatedAt
+
+  organization     Organization              @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  legalEntity      LegalEntity               @relation(fields: [legalEntityId], references: [id], onDelete: Restrict)
+  branch           Branch                    @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  category         ExpenseCategory           @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  account          Account                   @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  supplier         SupplierContact?          @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  financialAccount BankAccountProfile?       @relation(fields: [financialAccountId], references: [id], onDelete: Restrict)
+  taxCode          TaxCode?                  @relation(fields: [taxCodeId], references: [id], onDelete: SetNull)
+  attachment       FinancialAttachment?      @relation("ExpenseReceiptAttachment", fields: [attachmentId], references: [id], onDelete: SetNull)
+  recurringTemplate RecurringExpenseTemplate? @relation(fields: [recurringTemplateId], references: [id], onDelete: SetNull)
+  journalEntry     JournalEntry?             @relation(fields: [journalEntryId], references: [id], onDelete: Restrict)
+  payableDocument  PayableDocument?
+
+  @@unique([legalEntityId, expenseNumber])
+  @@unique([legalEntityId, idempotencyKey])
+  @@index([legalEntityId, status, postingDate])
+  @@index([branchId, postingDate])
+}
+
+model RecurringExpenseTemplate {
+  id               String   @id @default(cuid())
+  organizationId   String
+  legalEntityId    String
+  branchId         String
+  categoryId       String
+  accountId        String
+  supplierId       String?
+  payeeName        String
+  description      String
+  amountPaise      BigInt   @db.BigInt
+  frequency        String   @default("MONTHLY") // MONTHLY | QUARTERLY | ANNUAL
+  nextDueDate      DateTime @db.Date
+  isPaidByDefault  Boolean  @default(false)
+  isActive         Boolean  @default(true)
+  createdByUserId  String
+  createdAt        DateTime @default(now())
+
+  organization Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  legalEntity  LegalEntity      @relation(fields: [legalEntityId], references: [id], onDelete: Cascade)
+  branch       Branch           @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  category     ExpenseCategory  @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  account      Account          @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  supplier     SupplierContact? @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  expenses     Expense[]
+
+  @@index([legalEntityId, isActive, nextDueDate])
+}
+
+model PayableDocument {
+  id               String    @id @default(cuid())
+  organizationId   String
+  legalEntityId    String
+  branchId         String
+  supplierId       String?
+  expenseId        String?   @unique
+  vendorName       String
+  vendorType       String    @default("VENDOR") // LANDLORD | EQUIPMENT | UTILITY | CLEANING | VENDOR | EMPLOYEE_TRAINER
+  documentNumber   String
+  issueDate        DateTime  @db.Date
+  dueDate          DateTime  @db.Date
+  totalPaise       BigInt    @db.BigInt
+  paidPaise        BigInt    @default(0) @db.BigInt
+  outstandingPaise BigInt    @db.BigInt
+  status           String    @default("UNPAID") // UNPAID | PARTIAL | PAID | CANCELLED
+  attachmentId     String?
+  notes            String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  organization Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  legalEntity  LegalEntity          @relation(fields: [legalEntityId], references: [id], onDelete: Restrict)
+  branch       Branch               @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  supplier     SupplierContact?     @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  expense      Expense?             @relation(fields: [expenseId], references: [id], onDelete: Restrict)
+  attachment   FinancialAttachment? @relation("PayableAttachment", fields: [attachmentId], references: [id], onDelete: SetNull)
+  settlements  PayableSettlement[]
+
+  @@unique([legalEntityId, documentNumber])
+  @@index([legalEntityId, status, dueDate])
+}
+
+model PayableSettlement {
+  id                 String            @id @default(cuid())
+  organizationId     String
+  legalEntityId      String
+  payableId          String
+  financialAccountId String
+  settlementNumber   String
+  paymentDate        DateTime          @db.Date
+  amountPaise        BigInt            @db.BigInt
+  method             PaymentMethodType
+  referenceNumber    String?
+  notes              String?
+  idempotencyKey     String?
+  journalEntryId     String?           @unique
+  createdByUserId    String
+  createdAt          DateTime          @default(now())
+
+  organization     Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  legalEntity      LegalEntity        @relation(fields: [legalEntityId], references: [id], onDelete: Cascade)
+  payable          PayableDocument    @relation(fields: [payableId], references: [id], onDelete: Restrict)
+  financialAccount BankAccountProfile @relation(fields: [financialAccountId], references: [id], onDelete: Restrict)
+  journalEntry     JournalEntry?      @relation(fields: [journalEntryId], references: [id], onDelete: Restrict)
+
+  @@unique([legalEntityId, settlementNumber])
+  @@unique([legalEntityId, idempotencyKey])
+}
+
+model Loan {
+  id                      String     @id @default(cuid())
+  organizationId          String
+  legalEntityId           String
+  branchId                String?
+  disbursementAccountId   String
+  loanNumber              String
+  lenderName              String
+  purpose                 String?
+  method                  LoanMethod @default(REDUCING_BALANCE)
+  repaymentFrequency      String     @default("MONTHLY") // MONTHLY | QUARTERLY | MANUAL
+  principalPaise          BigInt     @db.BigInt
+  interestRateBps         Int        @default(0) // 1200 = 12.00% p.a.
+  termMonths              Int        @default(12)
+  startDate               DateTime   @db.Date
+  principalPaidPaise      BigInt     @default(0) @db.BigInt
+  interestPaidPaise       BigInt     @default(0) @db.BigInt
+  outstandingPrincipalPaise BigInt   @db.BigInt
+  status                  LoanStatus @default(ACTIVE)
+  idempotencyKey          String?
+  disbursementJournalId   String?    @unique
+  createdByUserId         String
+  createdAt               DateTime   @default(now())
+  updatedAt               DateTime   @updatedAt
+
+  organization        Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  legalEntity         LegalEntity        @relation(fields: [legalEntityId], references: [id], onDelete: Restrict)
+  branch              Branch?            @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  disbursementAccount BankAccountProfile @relation("LoanDisbursementAccount", fields: [disbursementAccountId], references: [id], onDelete: Restrict)
+  disbursementJournal JournalEntry?      @relation(fields: [disbursementJournalId], references: [id], onDelete: Restrict)
+  installments        LoanInstallment[]
+  repayments          LoanRepayment[]
+
+  @@unique([legalEntityId, loanNumber])
+  @@unique([legalEntityId, idempotencyKey])
+  @@index([legalEntityId, status])
+}
+
+model LoanInstallment {
+  id                  String    @id @default(cuid())
+  loanId              String
+  installmentNumber   Int
+  dueDate             DateTime  @db.Date
+  principalDuePaise   BigInt    @db.BigInt
+  interestDuePaise    BigInt    @db.BigInt
+  principalPaidPaise  BigInt    @default(0) @db.BigInt
+  interestPaidPaise   BigInt    @default(0) @db.BigInt
+  status              String    @default("PENDING") // PENDING | PARTIAL | PAID
+
+  loan       Loan            @relation(fields: [loanId], references: [id], onDelete: Cascade)
+  repayments LoanRepayment[]
+
+  @@unique([loanId, installmentNumber])
+  @@index([dueDate, status])
+}
+
+model LoanRepayment {
+  id                 String            @id @default(cuid())
+  organizationId     String
+  legalEntityId      String
+  loanId             String
+  installmentId      String?
+  financialAccountId String
+  repaymentNumber    String
+  paymentDate        DateTime          @db.Date
+  principalPaise     BigInt            @db.BigInt
+  interestPaise      BigInt            @default(0) @db.BigInt
+  feesPaise          BigInt            @default(0) @db.BigInt
+  totalPaise         BigInt            @db.BigInt
+  method             PaymentMethodType @default(BANK_TRANSFER)
+  referenceNumber    String?
+  notes              String?
+  idempotencyKey     String?
+  journalEntryId     String?           @unique
+  createdByUserId    String
+  createdAt          DateTime          @default(now())
+
+  organization     Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  legalEntity      LegalEntity        @relation(fields: [legalEntityId], references: [id], onDelete: Restrict)
+  loan             Loan               @relation(fields: [loanId], references: [id], onDelete: Restrict)
+  installment      LoanInstallment?   @relation(fields: [installmentId], references: [id], onDelete: SetNull)
+  financialAccount BankAccountProfile @relation(fields: [financialAccountId], references: [id], onDelete: Restrict)
+  journalEntry     JournalEntry?      @relation(fields: [journalEntryId], references: [id], onDelete: Restrict)
+
+  @@unique([legalEntityId, repaymentNumber])
+  @@unique([legalEntityId, idempotencyKey])
+}
+
+model Budget {
+  id              String           @id @default(cuid())
+  organizationId  String
+  legalEntityId   String
+  name            String
+  periodType      BudgetPeriodType @default(MONTHLY)
+  startDate       DateTime         @db.Date
+  endDate         DateTime         @db.Date
+  notes           String?
+  createdByUserId String
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  legalEntity  LegalEntity  @relation(fields: [legalEntityId], references: [id], onDelete: Cascade)
+  lines        BudgetLine[]
+
+  @@index([legalEntityId, startDate, endDate])
+}
+
+model BudgetLine {
+  id                String  @id @default(cuid())
+  budgetId          String
+  categoryId        String?
+  accountId         String?
+  branchId          String?
+  budgetAmountPaise BigInt  @db.BigInt
+
+  budget   Budget           @relation(fields: [budgetId], references: [id], onDelete: Cascade)
+  category ExpenseCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  account  Account?         @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  branch   Branch?          @relation(fields: [branchId], references: [id], onDelete: SetNull)
+
+  @@index([budgetId])
 }

@@ -1,11 +1,15 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import {
+  assertSameOriginAndCsrf,
   buildCookieOptions,
   getBackendBaseUrl,
   getServerSessionToken,
 } from '@/lib/bff';
 
-export async function POST() {
+export async function POST(req: NextRequest) {
+  const csrfDenied = assertSameOriginAndCsrf(req);
+  if (csrfDenied) return csrfDenied;
+
   const token = await getServerSessionToken();
   if (token) {
     try {

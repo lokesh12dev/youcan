@@ -132,7 +132,23 @@ export default function BalanceSheetPage() {
                       <td className="tabular-nums" style={{ padding: '8px 4px', textAlign: 'right', fontWeight: 700 }}>{formatMinorUnits(data.equity.unclosedCurrentPeriodEarnings)}</td>
                     </tr>
                     <tr style={{ fontWeight: 800, backgroundColor: 'var(--forge-surface-muted)' }}>
-                      <td style={{ padding: '9px 6px' }}>Total Equity</td>
+                      <td style={{ padding: '9px 6px' }}>Genuine Owner Equity</td>
+                      <td className="tabular-nums" style={{ padding: '9px 6px', textAlign: 'right' }}>{formatMinorUnits(data.equity.genuineOwnerEquity)}</td>
+                    </tr>
+                    {data.equity.hasUnreconciledOffset ? (
+                      <tr style={{ borderBottom: '1px solid var(--forge-border)', fontSize: 13, color: 'var(--forge-warning)' }}>
+                        <td style={{ padding: '8px 4px', fontWeight: 700 }}>
+                          3900 — Unreconciled Migration Offset (Suspense — Not Genuine Equity)
+                        </td>
+                        <td className="tabular-nums" style={{ padding: '8px 4px', textAlign: 'right', fontWeight: 800 }}>
+                          {formatMinorUnits(data.equity.unreconciledMigrationOffset)}
+                        </td>
+                      </tr>
+                    ) : null}
+                    <tr style={{ fontWeight: 800, backgroundColor: 'var(--forge-surface-muted)' }}>
+                      <td style={{ padding: '9px 6px' }}>
+                        {data.equity.hasUnreconciledOffset ? 'Total Reconciliation Equity (Incl. 3900 Offset)' : 'Total Equity'}
+                      </td>
                       <td className="tabular-nums" style={{ padding: '9px 6px', textAlign: 'right' }}>{formatMinorUnits(data.equity.total)}</td>
                     </tr>
                     <tr style={{ fontWeight: 900, fontSize: 15, borderTop: '2px solid var(--forge-border)' }}>

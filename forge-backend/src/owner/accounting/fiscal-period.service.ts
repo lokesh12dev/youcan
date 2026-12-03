@@ -186,6 +186,12 @@ export class FiscalPeriodService {
       throw new NotFoundException('Fiscal period not found inside this organization.');
     }
 
+    if (period.fiscalYear.isClosed && params.targetStatus !== 'LOCKED') {
+      throw new ConflictException(
+        `Fiscal year ${period.fiscalYear.code} is closed. Use the audited Fiscal Year Reopen workflow (reversing YEAR_END_CLOSE first) before reopening individual periods.`,
+      );
+    }
+
     if (period.status === 'LOCKED' && params.targetStatus !== 'LOCKED') {
       if (!params.permissions.includes('FISCAL_PERIOD_REOPEN')) {
         throw new ForbiddenException(
@@ -355,7 +361,6 @@ export class FiscalPeriodService {
           AND je.status = 'POSTED'
           AND je."postingDate" >= ${fy.startDate}::date
           AND je."postingDate" <= ${fy.endDate}::date
-          AND je."entryType" <> 'YEAR_END_CLOSE'
           AND a."accountType" IN ('INCOME', 'COGS', 'EXPENSE')
         GROUP BY a.id, a.code, a."accountType"
         ORDER BY a.code ASC
@@ -486,18 +491,7 @@ export class FiscalPeriodService {
         closingJournalId = draft.id;
       }
 
-      return {
-        fiscalYearId: fy.id,
-        code: fy.code,
-        closingJournalId,
-        closingVoucherNumber: closingVoucher,
-        netIncomeTransferredPaiseStr: netIncome.toString(),
-      };
-    });
-
-    // Lock all periods in the closed fiscal year AFTER closing journal commits so deferred
-    // PostgreSQL posting-period trigger validates the closing entry against the unlocked period
-    await this.prisma.$transaction(async (tx) => {
+      // Lock all periods and mark FiscalYear closed inside the SAME atomic transaction after deferred trigger passes
       await tx.fiscalPeriod.updateMany({
         where: { fiscalYearId: fy.id },
         data: {
@@ -514,9 +508,17 @@ export class FiscalPeriodService {
           isClosed: true,
           closedAt: new Date(),
           closedByUserId: actorUserId,
-          closingJournalId: closingResult.closingJournalId,
+          closingJournalId,
         },
       });
+
+      return {
+        fiscalYearId: fy.id,
+        code: fy.code,
+        closingJournalId,
+        closingVoucherNumber: closingVoucher,
+        netIncomeTransferredPaiseStr: netIncome.toString(),
+      };
     });
 
     const result = closingResult;
@@ -531,5 +533,178 @@ export class FiscalPeriodService {
     });
 
     return result;
+  }
+
+  /**
+   * Explicit Audited Fiscal Year Reopen Policy (Section 3.4):
+   * Atomically unlocks final period, reverses any prior YEAR_END_CLOSE journal cleanly
+   * so P&L accounts and 3100 Retained Earnings never double-count upon re-closing.
+   */
+  async reopenClosedFiscalYear(
+    organizationId: string,
+    actorUserId: string,
+    fiscalYearId: string,
+    reason: string,
+  ) {
+    const cleanReason = reason?.trim() ?? '';
+    if (cleanReason.length < 10) {
+      throw new BadRequestException(
+        'Reopening a closed fiscal year requires an audit reason (min 10 characters).',
+      );
+    }
+
+    const fy = await this.prisma.fiscalYear.findFirst({
+      where: { id: fiscalYearId, organizationId },
+      include: { periods: { orderBy: { periodNumber: 'desc' } } },
+    });
+    if (!fy) {
+      throw new NotFoundException('Fiscal year not found.');
+    }
+    if (!fy.isClosed) {
+      throw new ConflictException(`Fiscal year ${fy.code} is not closed.`);
+    }
+    const lastPeriod = fy.periods[0];
+    if (!lastPeriod) {
+      throw new BadRequestException('Fiscal year has no fiscal periods.');
+    }
+
+    const res = await this.prisma.$transaction(async (tx) => {
+      // Unlock final period so reversal of closing entry can post legitimately on fy.endDate
+      await tx.fiscalPeriod.update({
+        where: { id: lastPeriod.id },
+        data: {
+          status: 'OPEN',
+          reopenedAt: new Date(),
+          reopenedByUserId: actorUserId,
+          lastReason: `Year reopen: ${cleanReason}`,
+        },
+      });
+
+      let reversalJournalId: string | null = null;
+      let reversalVoucher: string | null = null;
+
+      if (fy.closingJournalId) {
+        const orig = await tx.journalEntry.findUnique({
+          where: { id: fy.closingJournalId },
+          include: {
+            lines: { orderBy: { lineOrder: 'asc' } },
+            reversedBy: true,
+          },
+        });
+        if (orig && orig.status === 'POSTED' && !orig.reversedBy) {
+          const seqRows = await tx.$queryRaw<
+            Array<{ id: string; prefix: string; lastNumber: number; padding: number }>
+          >`
+            SELECT id, prefix, "lastNumber", padding
+            FROM "DocumentSequence"
+            WHERE "legalEntityId" = ${fy.legalEntityId}
+              AND "fiscalYearId" = ${fy.id}
+              AND "docType" = 'REVERSAL'
+            FOR UPDATE
+          `;
+          const seq = seqRows[0];
+          if (!seq) {
+            throw new BadRequestException('REVERSAL document sequence missing for FY.');
+          }
+          const nextNum = seq.lastNumber + 1;
+          await tx.documentSequence.update({
+            where: { id: seq.id },
+            data: { lastNumber: nextNum },
+          });
+          reversalVoucher = `${seq.prefix}-${String(nextNum).padStart(seq.padding, '0')}`;
+
+          const revDraft = await tx.journalEntry.create({
+            data: {
+              organizationId: fy.organizationId,
+              legalEntityId: fy.legalEntityId,
+              fiscalYearId: fy.id,
+              fiscalPeriodId: lastPeriod.id,
+              entryType: 'REVERSAL',
+              status: 'DRAFT',
+              draftNumber: `DRAFT-${reversalVoucher}`,
+              postingDate: fy.endDate,
+              description: `Audited Reopen Reversal of ${orig.voucherNumber}: ${cleanReason}`,
+              referenceNumber: orig.voucherNumber,
+              sourceType: 'REVERSAL',
+              sourceDocumentId: orig.id,
+              totalDebitPaise: orig.totalCreditPaise,
+              totalCreditPaise: orig.totalDebitPaise,
+              currency: orig.currency,
+              createdByUserId: actorUserId,
+            },
+          });
+
+          await tx.journalLine.createMany({
+            data: orig.lines.map((l, idx) => ({
+              journalEntryId: revDraft.id,
+              lineOrder: idx + 1,
+              accountId: l.accountId,
+              branchId: l.branchId,
+              costCenterId: l.costCenterId,
+              taxCodeId: l.taxCodeId,
+              description: `[FY REOPEN REVERSAL] ${l.description ?? ''}`,
+              debitPaise: l.creditPaise,
+              creditPaise: l.debitPaise,
+            })),
+          });
+
+          const postedRev = await tx.journalEntry.update({
+            where: { id: revDraft.id },
+            data: {
+              status: 'POSTED',
+              voucherNumber: reversalVoucher,
+              approvedByUserId: actorUserId,
+              approvedAt: new Date(),
+              postedByUserId: actorUserId,
+              postedAt: new Date(),
+            },
+          });
+
+          await tx.journalReversal.create({
+            data: {
+              organizationId: fy.organizationId,
+              legalEntityId: fy.legalEntityId,
+              originalJournalId: orig.id,
+              reversalJournalId: postedRev.id,
+              reason: cleanReason,
+              reversedByUserId: actorUserId,
+            },
+          });
+
+          await tx.$executeRawUnsafe('SET CONSTRAINTS ALL IMMEDIATE');
+          reversalJournalId = postedRev.id;
+        }
+      }
+
+      await tx.fiscalYear.update({
+        where: { id: fy.id },
+        data: {
+          isClosed: false,
+          closedAt: null,
+          closedByUserId: null,
+          closingJournalId: null,
+        },
+      });
+
+      return {
+        fiscalYearId: fy.id,
+        code: fy.code,
+        reopenedPeriodCode: lastPeriod.code,
+        reversalJournalId,
+        reversalVoucherNumber: reversalVoucher,
+      };
+    });
+
+    await this.auditService.record({
+      organizationId,
+      actorUserId,
+      action: 'FISCAL_YEAR_REOPENED',
+      resourceType: 'FISCAL_YEAR',
+      resourceId: fy.id,
+      reason: cleanReason,
+      metadata: res,
+    });
+
+    return res;
   }
 }

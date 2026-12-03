@@ -1,10 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
+  assertSameOriginAndCsrf,
   buildCookieOptions,
   getBackendBaseUrl,
 } from '@/lib/bff';
 
 export async function POST(req: NextRequest) {
+  const csrfDenied = assertSameOriginAndCsrf(req);
+  if (csrfDenied) return csrfDenied;
+
   let body: unknown;
   try {
     body = await req.json();
