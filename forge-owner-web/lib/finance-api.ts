@@ -334,9 +334,12 @@ export interface BudgetDto {
   id: string;
   name: string;
   periodType: string;
+  status: 'ACTIVE' | 'ARCHIVED';
+  branch: { id: string; code: string; name: string } | null;
   startDate: string;
   endDate: string;
   notes: string | null;
+  archivedAt: string | null;
   totalBudget: MoneyValue;
   totalActual: MoneyValue;
   totalVariance: MoneyValue;
@@ -751,15 +754,27 @@ export const financeApi = {
       { method: 'POST' },
     );
   },
-  listBudgets(orgId: string, legalEntityId?: string) {
+  listBudgets(orgId: string, legalEntityId?: string, status?: string) {
     return bffRequest<{ budgets: BudgetDto[] }>(
-      `/owner/organizations/${orgId}/finance/budgets${buildQs({ legalEntityId })}`,
+      `/owner/organizations/${orgId}/finance/budgets${buildQs({ legalEntityId, status })}`,
     );
   },
   createBudget(orgId: string, body: Record<string, unknown>) {
     return bffRequest<BudgetDto>(
       `/owner/organizations/${orgId}/finance/budgets`,
       { method: 'POST', body },
+    );
+  },
+  updateBudget(orgId: string, budgetId: string, body: Record<string, unknown>) {
+    return bffRequest<BudgetDto>(
+      `/owner/organizations/${orgId}/finance/budgets/${budgetId}`,
+      { method: 'PATCH', body },
+    );
+  },
+  archiveBudget(orgId: string, budgetId: string, reason?: string) {
+    return bffRequest<BudgetDto>(
+      `/owner/organizations/${orgId}/finance/budgets/${budgetId}/archive`,
+      { method: 'POST', body: reason ? { reason } : {} },
     );
   },
   getProfitTracker(

@@ -58,6 +58,7 @@ import {
   ReasonOnlyDto,
   RecognizeRevenueDto,
   RecordBankCashEventDto,
+  UpdateBudgetDto,
   RecordLoanRepaymentDto,
   RecordPaymentDto,
   ReversalWithDateDto,
@@ -647,9 +648,11 @@ export class FinanceController {
   @RequireOwnerPermissions('DEBT_READ')
   listBudgets(
     @Param('orgId') orgId: string,
+    @OwnerContext() ctx: OwnerResolvedContext,
     @Query('legalEntityId') legalEntityId?: string,
+    @Query('status') status?: string,
   ) {
-    return this.expensesService.listBudgets(orgId, legalEntityId);
+    return this.expensesService.listBudgets(orgId, legalEntityId, status, ctx);
   }
 
   @Post('budgets')
@@ -660,6 +663,33 @@ export class FinanceController {
     @Body() dto: CreateBudgetDto,
   ) {
     return this.expensesService.createBudget(orgId, user.userId, dto);
+  }
+
+  @Patch('budgets/:budgetId')
+  @RequireOwnerPermissions('BUDGET_MANAGE')
+  updateBudget(
+    @Param('orgId') orgId: string,
+    @Param('budgetId') budgetId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: UpdateBudgetDto,
+  ) {
+    return this.expensesService.updateBudget(orgId, user.userId, budgetId, dto);
+  }
+
+  @Post('budgets/:budgetId/archive')
+  @RequireOwnerPermissions('BUDGET_MANAGE')
+  archiveBudget(
+    @Param('orgId') orgId: string,
+    @Param('budgetId') budgetId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body?: { reason?: string },
+  ) {
+    return this.expensesService.archiveBudget(
+      orgId,
+      user.userId,
+      budgetId,
+      body?.reason,
+    );
   }
 
   @Get('budgets/:budgetId/variance')

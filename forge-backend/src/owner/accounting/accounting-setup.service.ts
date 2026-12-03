@@ -720,11 +720,88 @@ export class AccountingSetupService {
     return { deleted: true, accountId: account.id };
   }
 
+  async ensurePostingRulesSeededTx(
+    tx: Prisma.TransactionClient,
+    organizationId: string,
+    legalEntityId: string,
+  ) {
+    for (const rule of POSTING_RULE_TEMPLATES) {
+      await tx.postingRule.upsert({
+        where: {
+          legalEntityId_ruleCode: {
+            legalEntityId,
+            ruleCode: rule.ruleCode,
+          },
+        },
+        update: {},
+        create: {
+          organizationId,
+          legalEntityId,
+          ruleCode: rule.ruleCode,
+          name: rule.name,
+          description: rule.description,
+          modulePhase: rule.modulePhase,
+          triggerEvent: rule.triggerEvent,
+          debitAccountCode: rule.debitAccountCode,
+          creditAccountCode: rule.creditAccountCode,
+          taxAccountCodesJson: rule.taxAccountCodes
+            ? JSON.stringify(rule.taxAccountCodes)
+            : null,
+          isSystem: true,
+        },
+      });
+    }
+  }
+
+  async resolvePostingAccountCodeTx(
+    tx: Prisma.TransactionClient,
+    organizationId: string,
+    legalEntityId: string,
+    ruleCode: string,
+    side: 'DEBIT' | 'CREDIT',
+    fallbackCode: string,
+  ): Promise<string> {
+    let rule = await tx.postingRule.findUnique({
+      where: {
+        legalEntityId_ruleCode: { legalEntityId, ruleCode },
+      },
+    });
+    if (!rule) {
+      await this.ensurePostingRulesSeededTx(tx, organizationId, legalEntityId);
+      rule = await tx.postingRule.findUnique({
+        where: {
+          legalEntityId_ruleCode: { legalEntityId, ruleCode },
+        },
+      });
+    }
+    const candidate =
+      side === 'DEBIT'
+        ? rule?.debitAccountCode ?? fallbackCode
+        : rule?.creditAccountCode ?? fallbackCode;
+    const acct = await tx.account.findFirst({
+      where: {
+        legalEntityId,
+        code: candidate,
+        isActive: true,
+        isGroup: false,
+      },
+    });
+    return acct ? acct.code : fallbackCode;
+  }
+
   async getSettingsAndMetadata(organizationId: string, legalEntityId?: string) {
     const { legalEntity, organization } = await this.resolveEntity(
       organizationId,
       legalEntityId,
     );
+    const existingRulesCount = await this.prisma.postingRule.count({
+      where: { legalEntityId: legalEntity.id },
+    });
+    if (existingRulesCount < POSTING_RULE_TEMPLATES.length) {
+      await this.prisma.$transaction((tx) =>
+        this.ensurePostingRulesSeededTx(tx, organization.id, legalEntity.id),
+      );
+    }
     const [settings, taxCodes, costCenters, postingRules] = await Promise.all([
       this.prisma.accountingSettings.findUnique({
         where: { legalEntityId: legalEntity.id },

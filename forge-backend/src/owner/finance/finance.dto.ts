@@ -1109,6 +1109,10 @@ export class CreateBudgetDto {
   @IsString()
   legalEntityId!: string;
 
+  @IsOptional()
+  @IsString()
+  branchId?: string;
+
   @IsString()
   @MinLength(2)
   @MaxLength(120)
@@ -1135,6 +1139,44 @@ export class CreateBudgetDto {
   @ValidateNested({ each: true })
   @Type(() => BudgetLineInputDto)
   lines!: BudgetLineInputDto[];
+}
+
+export class UpdateBudgetDto {
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  @MaxLength(120)
+  name?: string;
+
+  @IsOptional()
+  @IsEnum(BudgetPeriodType)
+  periodType?: BudgetPeriodType;
+
+  @IsOptional()
+  @IsString()
+  branchId?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @Matches(ISO_DATE_REGEX)
+  startDate?: string;
+
+  @IsOptional()
+  @IsString()
+  @Matches(ISO_DATE_REGEX)
+  endDate?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  notes?: string | null;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ValidateNested({ each: true })
+  @Type(() => BudgetLineInputDto)
+  lines?: BudgetLineInputDto[];
 }
 
 export class ReasonOnlyDto {

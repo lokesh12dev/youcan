@@ -290,6 +290,11 @@ enum BudgetPeriodType {
   ANNUAL
 }
 
+enum BudgetStatus {
+  ACTIVE
+  ARCHIVED
+}
+
 enum CreditNoteStatus {
   DRAFT
   APPROVED
@@ -590,6 +595,7 @@ model Branch {
   recurringExpenses RecurringExpenseTemplate[]
   payables         PayableDocument[]
   loans            Loan[]
+  budgets          Budget[]
   budgetLines      BudgetLine[]
 
   @@unique([organizationId, code])
@@ -2335,23 +2341,29 @@ model LoanRepayment {
 }
 
 model Budget {
-  id              String           @id @default(cuid())
-  organizationId  String
-  legalEntityId   String
-  name            String
-  periodType      BudgetPeriodType @default(MONTHLY)
-  startDate       DateTime         @db.Date
-  endDate         DateTime         @db.Date
-  notes           String?
-  createdByUserId String
-  createdAt       DateTime         @default(now())
-  updatedAt       DateTime         @updatedAt
+  id               String           @id @default(cuid())
+  organizationId   String
+  legalEntityId    String
+  branchId         String?
+  name             String
+  periodType       BudgetPeriodType @default(MONTHLY)
+  status           BudgetStatus     @default(ACTIVE)
+  startDate        DateTime         @db.Date
+  endDate          DateTime         @db.Date
+  notes            String?
+  createdByUserId  String
+  archivedAt       DateTime?
+  archivedByUserId String?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   legalEntity  LegalEntity  @relation(fields: [legalEntityId], references: [id], onDelete: Cascade)
+  branch       Branch?      @relation(fields: [branchId], references: [id], onDelete: SetNull)
   lines        BudgetLine[]
 
   @@index([legalEntityId, startDate, endDate])
+  @@index([legalEntityId, status, startDate, endDate])
 }
 
 model BudgetLine {

@@ -647,7 +647,11 @@ export class AccountingReportsService {
       } else if (r.accountType === 'EXPENSE') {
         const amt = r.periodDebit - r.periodCredit;
         if (amt !== 0n) {
-          const isDeprOrInt = r.code === '6090' || r.code === '6100';
+          const isDeprOrInt =
+            r.subType === 'FINANCE_COST' ||
+            r.subType === 'DEPRECIATION' ||
+            r.code === '6090' ||
+            r.code === '6100';
           if (isDeprOrInt) {
             totalNonOperatingExpenses += amt;
             nonOperatingExpenseRows.push({ accountId: r.accountId, code: r.code, name: r.name, amount: toMoney(amt, cur, exp), amountPaise: amt });

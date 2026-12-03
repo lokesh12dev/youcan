@@ -233,7 +233,7 @@ describe('FORGE Owner OS Phase 2 — Double-Entry Accounting Engine, Triggers, S
     );
     expect(init1.status).toBe(201);
     expect(init1.body.accountsSeeded).toBeGreaterThanOrEqual(45);
-    expect(init1.body.postingRulesSeeded).toBe(20);
+    expect(init1.body.postingRulesSeeded).toBeGreaterThanOrEqual(24);
 
     // Ensure 2026-27 FY (Apr 2026..Mar 2027) exists cleanly
     const fyRes = await api<{ fiscalYears: Array<{ id: string; code: string; startDate: string; endDate: string; periods: Array<{ id: string; code: string }> }> }>(

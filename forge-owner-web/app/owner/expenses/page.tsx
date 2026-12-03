@@ -62,14 +62,17 @@ export default function ExpensesBudgetsPage() {
   const [expPostNow, setExpPostNow] = useState(true);
   const [expBusy, setExpBusy] = useState(false);
 
-  // Create Budget Modal
+  // Create / Edit Budget Modal
   const [budOpen, setBudOpen] = useState(false);
+  const [editingBudgetId, setEditingBudgetId] = useState<string | null>(null);
   const [budName, setBudName] = useState('');
   const [budPeriod, setBudPeriod] = useState<'MONTHLY' | 'QUARTERLY' | 'ANNUAL'>('MONTHLY');
+  const [budBranchId, setBudBranchId] = useState('');
   const [budStart, setBudStart] = useState('2026-04-01');
   const [budEnd, setBudEnd] = useState('2026-04-30');
   const [budCatId, setBudCatId] = useState('');
   const [budAmt, setBudAmt] = useState('');
+  const [budShowArchived, setBudShowArchived] = useState(false);
   const [budBusy, setBudBusy] = useState(false);
 
   // Add Supplier Modal
@@ -217,22 +220,52 @@ export default function ExpensesBudgetsPage() {
     }
   };
 
-  const handleCreateBudget = async (e: React.FormEvent) => {
+  const openNewBudgetModal = () => {
+    setEditingBudgetId(null);
+    setBudName('');
+    setBudPeriod('MONTHLY');
+    setBudBranchId('');
+    setBudAmt('');
+    setBudOpen(true);
+  };
+
+  const openEditBudgetModal = (b: BudgetDto) => {
+    setEditingBudgetId(b.id);
+    setBudName(b.name);
+    setBudPeriod((b.periodType as typeof budPeriod) || 'MONTHLY');
+    setBudBranchId(b.branch?.id ?? '');
+    setBudStart(b.startDate);
+    setBudEnd(b.endDate);
+    const firstLine = b.lines[0];
+    if (firstLine?.category?.id) setBudCatId(firstLine.category.id);
+    setBudAmt(firstLine ? firstLine.budgetAmount.amountDecimal : '');
+    setBudOpen(true);
+  };
+
+  const handleSaveBudget = async (e: React.FormEvent) => {
     e.preventDefault();
     const entityId = resolvedEntityId || activeLegalEntityId || activeWorkspace?.legalEntities[0]?.id;
     if (!entityId) return;
     setBudBusy(true);
     try {
-      await financeApi.createBudget(activeOrgId, {
-        legalEntityId: entityId,
+      const payload = {
+        ...(editingBudgetId ? {} : { legalEntityId: entityId }),
         name: budName,
         periodType: budPeriod,
+        branchId: budBranchId || null,
         startDate: budStart,
         endDate: budEnd,
         lines: [{ categoryId: budCatId, budgetAmountPaiseStr: decimalToPaiseStr(budAmt) }],
-      });
-      pushToast('Budget saved (read-only vs GL actuals).', 'success');
+      };
+      if (editingBudgetId) {
+        await financeApi.updateBudget(activeOrgId, editingBudgetId, payload);
+        pushToast('Budget updated (read-only vs GL actuals).', 'success');
+      } else {
+        await financeApi.createBudget(activeOrgId, payload);
+        pushToast('Budget saved (read-only vs GL actuals).', 'success');
+      }
       setBudOpen(false);
+      setEditingBudgetId(null);
       setBudName('');
       setBudAmt('');
       loadAll();
@@ -240,6 +273,16 @@ export default function ExpensesBudgetsPage() {
       pushToast(err instanceof ApiClientError ? err.message : (err as Error).message, 'error');
     } finally {
       setBudBusy(false);
+    }
+  };
+
+  const handleArchiveBudget = async (b: BudgetDto) => {
+    try {
+      await financeApi.archiveBudget(activeOrgId, b.id, 'Archived by owner from Expenses & Budgets console');
+      pushToast(`Budget "${b.name}" archived.`, 'success');
+      loadAll();
+    } catch (err: unknown) {
+      pushToast(err instanceof ApiClientError ? err.message : 'Failed to archive budget.', 'error');
     }
   };
 
@@ -365,7 +408,7 @@ export default function ExpensesBudgetsPage() {
                 type="button"
                 className="forge-btn-secondary"
                 style={{ fontSize: 12, padding: '7px 12px' }}
-                onClick={() => setBudOpen(true)}
+                onClick={openNewBudgetModal}
               >
                 + New Budget
               </button>
@@ -414,21 +457,48 @@ export default function ExpensesBudgetsPage() {
 
           {tab === 'BUDGETS' ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-              {budgets.length === 0 ? (
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <span style={{ fontSize: 12, color: 'var(--forge-ink-muted)' }}>
+                  Read-only limits compared live against posted GL expense actuals.
+                </span>
+                <label style={{ fontSize: 12, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <input type="checkbox" checked={budShowArchived} onChange={(e) => setBudShowArchived(e.target.checked)} />
+                  Show archived budgets
+                </label>
+              </div>
+              {budgets.filter((b) => budShowArchived || b.status !== 'ARCHIVED').length === 0 ? (
                 <div className="forge-card" style={{ padding: 24, color: 'var(--forge-ink-muted)', fontSize: 13 }}>
-                  No budgets created yet. Budgets never post accounting entries and track live variance vs GL actuals.
+                  No {budShowArchived ? '' : 'active '}budgets created yet. Budgets never post accounting entries and track live variance vs GL actuals.
                 </div>
               ) : (
-                budgets.map((b) => (
+                budgets
+                  .filter((b) => budShowArchived || b.status !== 'ARCHIVED')
+                  .map((b) => (
                   <div key={b.id} className="forge-card" style={{ padding: 18 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, flexWrap: 'wrap', gap: 8 }}>
                       <div>
                         <strong style={{ fontSize: 15 }}>{b.name}</strong>
                         <div style={{ fontSize: 12, color: 'var(--forge-ink-muted)' }}>
-                          {b.periodType} • {b.startDate} to {b.endDate}
+                          {b.periodType} • {b.startDate} to {b.endDate} {b.branch ? `• ${b.branch.name}` : '• All Branches'}
                         </div>
                       </div>
-                      <StatusBadge status={b.overBudget ? 'INACTIVE' : 'ACTIVE'} label={b.overBudget ? 'Over Budget' : `${b.utilizationPct ?? '0'}% Utilized`} />
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                        {b.status === 'ARCHIVED' ? (
+                          <StatusBadge status="INACTIVE" label="Archived" />
+                        ) : (
+                          <StatusBadge status={b.overBudget ? 'INACTIVE' : 'ACTIVE'} label={b.overBudget ? 'Over Budget' : `${b.utilizationPct ?? '0'}% Utilized`} />
+                        )}
+                        {hasPermission('BUDGET_MANAGE') && b.status === 'ACTIVE' ? (
+                          <>
+                            <button type="button" className="forge-btn-secondary" style={{ fontSize: 11, padding: '5px 10px' }} onClick={() => openEditBudgetModal(b)}>
+                              Edit
+                            </button>
+                            <button type="button" className="forge-btn-secondary" style={{ fontSize: 11, padding: '5px 10px' }} onClick={() => handleArchiveBudget(b)}>
+                              Archive
+                            </button>
+                          </>
+                        ) : null}
+                      </div>
                     </div>
                     <div style={{ fontSize: 13, marginBottom: 10 }}>
                       Budget: <strong>{formatMinorUnits(b.totalBudget)}</strong> • Actual GL: <strong>{formatMinorUnits(b.totalActual)}</strong> • Remaining Variance: <strong>{formatMinorUnits(b.totalVariance)}</strong>
@@ -588,8 +658,8 @@ export default function ExpensesBudgetsPage() {
         </form>
       </Modal>
 
-      <Modal open={budOpen} title="Create Read-Only Expense Budget" onClose={() => setBudOpen(false)}>
-        <form onSubmit={handleCreateBudget} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <Modal open={budOpen} title={editingBudgetId ? 'Edit Read-Only Expense Budget' : 'Create Read-Only Expense Budget'} onClose={() => { setBudOpen(false); setEditingBudgetId(null); }}>
+        <form onSubmit={handleSaveBudget} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <label style={{ fontSize: 12, fontWeight: 700 }}>Budget Name<input className="forge-input" style={{ marginTop: 4 }} value={budName} onChange={(e) => setBudName(e.target.value)} placeholder="April 2026 Floor Rent Budget" required /></label>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8 }}>
             <label style={{ fontSize: 12, fontWeight: 700 }}>
@@ -604,6 +674,15 @@ export default function ExpensesBudgetsPage() {
             <label style={{ fontSize: 12, fontWeight: 700 }}>End<input type="date" className="forge-input" style={{ marginTop: 4 }} value={budEnd} onChange={(e) => setBudEnd(e.target.value)} required /></label>
           </div>
           <label style={{ fontSize: 12, fontWeight: 700 }}>
+            Branch Scope (Optional)
+            <select className="forge-select" style={{ marginTop: 4 }} value={budBranchId} onChange={(e) => setBudBranchId(e.target.value)}>
+              <option value="">All Branches</option>
+              {branches.map((br) => (
+                <option key={br.id} value={br.id}>{br.name}</option>
+              ))}
+            </select>
+          </label>
+          <label style={{ fontSize: 12, fontWeight: 700 }}>
             Category
             <select className="forge-select" style={{ marginTop: 4 }} value={budCatId} onChange={(e) => setBudCatId(e.target.value)} required>
               {categories.filter((c) => !c.classification.endsWith('BLOCKED')).map((c) => (
@@ -613,8 +692,8 @@ export default function ExpensesBudgetsPage() {
           </label>
           <label style={{ fontSize: 12, fontWeight: 700 }}>Budget Limit (INR)<input className="forge-input" style={{ marginTop: 4 }} value={budAmt} onChange={(e) => setBudAmt(e.target.value)} placeholder="25000.00" required /></label>
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
-            <button type="button" className="forge-btn-secondary" onClick={() => setBudOpen(false)}>Cancel</button>
-            <button type="submit" className="forge-btn-primary" disabled={budBusy}>{budBusy ? 'Saving...' : 'Create Budget'}</button>
+            <button type="button" className="forge-btn-secondary" onClick={() => { setBudOpen(false); setEditingBudgetId(null); }}>Cancel</button>
+            <button type="submit" className="forge-btn-primary" disabled={budBusy}>{budBusy ? 'Saving...' : editingBudgetId ? 'Update Budget' : 'Create Budget'}</button>
           </div>
         </form>
       </Modal>

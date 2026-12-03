@@ -19,9 +19,11 @@ import { OwnerAuditService } from '../audit/owner-audit.service';
 import { OwnerResolvedContext } from '../rbac/owner-rbac.decorator';
 import { AttachmentsService } from './attachments.service';
 import {
+  BudgetLineInputDto,
   CreateBudgetDto,
   CreateExpenseDto,
   CreateSupplierDto,
+  UpdateBudgetDto,
 } from './finance.dto';
 import {
   allocateOperationalNumberTx,
@@ -931,6 +933,73 @@ export class ExpensesBudgetsService {
     };
   }
 
+  private async prepareBudgetLines(
+    organizationId: string,
+    legalEntityId: string,
+    defaultBranchId: string | null,
+    lines: BudgetLineInputDto[],
+  ): Promise<
+    Array<{
+      categoryId: string | null;
+      accountId: string | null;
+      branchId: string | null;
+      budgetAmountPaise: bigint;
+    }>
+  > {
+    if (defaultBranchId) {
+      await this.prisma.$transaction((tx) =>
+        assertBranchInEntityTx(tx, organizationId, legalEntityId, defaultBranchId),
+      );
+    }
+
+    const preparedLines: Array<{
+      categoryId: string | null;
+      accountId: string | null;
+      branchId: string | null;
+      budgetAmountPaise: bigint;
+    }> = [];
+
+    for (const line of lines) {
+      let accountId = line.accountId ?? null;
+      const categoryId = line.categoryId ?? null;
+      if (!accountId && !categoryId) {
+        throw new BadRequestException(
+          'Each budget line requires either categoryId or accountId.',
+        );
+      }
+      if (categoryId) {
+        const cat = await this.prisma.expenseCategory.findFirst({
+          where: { id: categoryId, legalEntityId },
+        });
+        if (!cat) throw new NotFoundException(`Expense category ${categoryId} not found.`);
+        if (!accountId) accountId = cat.defaultAccountId;
+      }
+      if (accountId) {
+        const acct = await this.prisma.account.findFirst({
+          where: { id: accountId, legalEntityId, isGroup: false },
+        });
+        if (!acct) throw new NotFoundException(`Account ${accountId} not found.`);
+      }
+      const effLineBranch = line.branchId ?? defaultBranchId ?? null;
+      if (line.branchId) {
+        await this.prisma.$transaction((tx) =>
+          assertBranchInEntityTx(tx, organizationId, legalEntityId, line.branchId!),
+        );
+      }
+      const amt = MoneyHelper.parseMinorUnitsInput(line.budgetAmountPaiseStr);
+      if (amt <= 0n) {
+        throw new BadRequestException('Budget line amount must be > 0.');
+      }
+      preparedLines.push({
+        categoryId,
+        accountId,
+        branchId: effLineBranch,
+        budgetAmountPaise: amt,
+      });
+    }
+    return preparedLines;
+  }
+
   async createBudget(
     organizationId: string,
     actorUserId: string,
@@ -946,53 +1015,21 @@ export class ExpensesBudgetsService {
       throw new BadRequestException('Budget endDate must be >= startDate.');
     }
 
-    const preparedLines: Array<{
-      categoryId: string | null;
-      accountId: string | null;
-      branchId: string | null;
-      budgetAmountPaise: bigint;
-    }> = [];
-
-    for (const line of dto.lines) {
-      let accountId = line.accountId ?? null;
-      const categoryId = line.categoryId ?? null;
-      if (!accountId && !categoryId) {
-        throw new BadRequestException(
-          'Each budget line requires either categoryId or accountId.',
-        );
-      }
-      if (categoryId) {
-        const cat = await this.prisma.expenseCategory.findFirst({
-          where: { id: categoryId, legalEntityId: legalEntity.id },
-        });
-        if (!cat) throw new NotFoundException(`Expense category ${categoryId} not found.`);
-        if (!accountId) accountId = cat.defaultAccountId;
-      }
-      if (accountId) {
-        const acct = await this.prisma.account.findFirst({
-          where: { id: accountId, legalEntityId: legalEntity.id, isGroup: false },
-        });
-        if (!acct) throw new NotFoundException(`Account ${accountId} not found.`);
-      }
-      if (line.branchId) {
-        await this.prisma.$transaction((tx) =>
-          assertBranchInEntityTx(tx, organization.id, legalEntity.id, line.branchId!),
-        );
-      }
-      preparedLines.push({
-        categoryId,
-        accountId,
-        branchId: line.branchId ?? null,
-        budgetAmountPaise: MoneyHelper.parseMinorUnitsInput(line.budgetAmountPaiseStr),
-      });
-    }
+    const preparedLines = await this.prepareBudgetLines(
+      organization.id,
+      legalEntity.id,
+      dto.branchId ?? null,
+      dto.lines,
+    );
 
     const budget = await this.prisma.budget.create({
       data: {
         organizationId: organization.id,
         legalEntityId: legalEntity.id,
+        branchId: dto.branchId ?? null,
         name: dto.name.trim(),
         periodType: dto.periodType,
+        status: 'ACTIVE',
         startDate,
         endDate,
         notes: dto.notes?.trim() || null,
@@ -1000,6 +1037,7 @@ export class ExpensesBudgetsService {
         lines: { create: preparedLines },
       },
       include: {
+        branch: { select: { id: true, code: true, name: true } },
         lines: {
           include: {
             category: { select: { id: true, code: true, name: true } },
@@ -1012,6 +1050,7 @@ export class ExpensesBudgetsService {
 
     await this.auditService.record({
       organizationId: organization.id,
+      branchId: budget.branchId ?? undefined,
       actorUserId,
       action: 'BUDGET_CREATED',
       resourceType: 'BUDGET',
@@ -1019,6 +1058,7 @@ export class ExpensesBudgetsService {
       metadata: {
         name: budget.name,
         periodType: budget.periodType,
+        branchId: budget.branchId,
         affectsAccountingGl: false,
       },
     });
@@ -1026,14 +1066,151 @@ export class ExpensesBudgetsService {
     return this.getBudgetVariance(organizationId, budget.id);
   }
 
-  async listBudgets(organizationId: string, legalEntityId?: string) {
+  async updateBudget(
+    organizationId: string,
+    actorUserId: string,
+    budgetId: string,
+    dto: UpdateBudgetDto,
+  ) {
+    const existing = await this.prisma.budget.findFirst({
+      where: { id: budgetId, organizationId },
+    });
+    if (!existing) throw new NotFoundException('Budget not found.');
+    if (existing.status === 'ARCHIVED') {
+      throw new BadRequestException('Archived budgets cannot be edited.');
+    }
+
+    const startDate = dto.startDate
+      ? parseIsoDateStrict(dto.startDate)
+      : existing.startDate;
+    const endDate = dto.endDate
+      ? parseIsoDateStrict(dto.endDate)
+      : existing.endDate;
+    if (endDate < startDate) {
+      throw new BadRequestException('Budget endDate must be >= startDate.');
+    }
+
+    const nextBranchId =
+      dto.branchId !== undefined ? dto.branchId : existing.branchId;
+    const preparedLines = dto.lines
+      ? await this.prepareBudgetLines(
+          organizationId,
+          existing.legalEntityId,
+          nextBranchId,
+          dto.lines,
+        )
+      : null;
+
+    if (!preparedLines && dto.branchId !== undefined && nextBranchId) {
+      await this.prisma.$transaction((tx) =>
+        assertBranchInEntityTx(tx, organizationId, existing.legalEntityId, nextBranchId),
+      );
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.budget.update({
+        where: { id: existing.id },
+        data: {
+          ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
+          ...(dto.periodType !== undefined ? { periodType: dto.periodType } : {}),
+          ...(dto.branchId !== undefined ? { branchId: nextBranchId } : {}),
+          ...(dto.startDate !== undefined ? { startDate } : {}),
+          ...(dto.endDate !== undefined ? { endDate } : {}),
+          ...(dto.notes !== undefined
+            ? { notes: dto.notes?.trim() || null }
+            : {}),
+        },
+      });
+      if (preparedLines) {
+        await tx.budgetLine.deleteMany({ where: { budgetId: existing.id } });
+        await tx.budgetLine.createMany({
+          data: preparedLines.map((l) => ({
+            budgetId: existing.id,
+            categoryId: l.categoryId,
+            accountId: l.accountId,
+            branchId: l.branchId,
+            budgetAmountPaise: l.budgetAmountPaise,
+          })),
+        });
+      }
+    });
+
+    await this.auditService.record({
+      organizationId,
+      branchId: nextBranchId ?? undefined,
+      actorUserId,
+      action: 'BUDGET_UPDATED',
+      resourceType: 'BUDGET',
+      resourceId: existing.id,
+      metadata: {
+        name: dto.name ?? existing.name,
+        periodType: dto.periodType ?? existing.periodType,
+        linesReplaced: Boolean(preparedLines),
+        affectsAccountingGl: false,
+      },
+    });
+
+    return this.getBudgetVariance(organizationId, existing.id);
+  }
+
+  async archiveBudget(
+    organizationId: string,
+    actorUserId: string,
+    budgetId: string,
+    reason?: string,
+  ) {
+    const existing = await this.prisma.budget.findFirst({
+      where: { id: budgetId, organizationId },
+    });
+    if (!existing) throw new NotFoundException('Budget not found.');
+    if (existing.status !== 'ARCHIVED') {
+      await this.prisma.budget.update({
+        where: { id: existing.id },
+        data: {
+          status: 'ARCHIVED',
+          archivedAt: new Date(),
+          archivedByUserId: actorUserId,
+        },
+      });
+      await this.auditService.record({
+        organizationId,
+        branchId: existing.branchId ?? undefined,
+        actorUserId,
+        action: 'BUDGET_ARCHIVED',
+        resourceType: 'BUDGET',
+        resourceId: existing.id,
+        metadata: { reason: reason?.trim() || 'Archived by owner', affectsAccountingGl: false },
+      });
+    }
+    return this.getBudgetVariance(organizationId, existing.id);
+  }
+
+  async listBudgets(
+    organizationId: string,
+    legalEntityId?: string,
+    status?: string,
+    ownerCtx?: OwnerResolvedContext,
+  ) {
     const { organization, legalEntity } = await this.ensureDefaultCategories(
       organizationId,
       legalEntityId,
     );
+    const normalizedStatus =
+      status === 'ACTIVE' || status === 'ARCHIVED' ? status : undefined;
     const budgets = await this.prisma.budget.findMany({
-      where: { legalEntityId: legalEntity.id },
-      orderBy: [{ startDate: 'desc' }, { createdAt: 'desc' }],
+      where: {
+        legalEntityId: legalEntity.id,
+        ...(normalizedStatus ? { status: normalizedStatus } : {}),
+        ...(ownerCtx && !ownerCtx.hasAllBranchAccess
+          ? {
+              OR: [
+                { branchId: null },
+                { branchId: { in: ownerCtx.allowedBranchIds } },
+              ],
+            }
+          : {}),
+      },
+      orderBy: [{ status: 'asc' }, { startDate: 'desc' }, { createdAt: 'desc' }],
     });
     const evaluated = await Promise.all(
       budgets.map((b) => this.getBudgetVariance(organization.id, b.id)),
@@ -1046,6 +1223,7 @@ export class ExpensesBudgetsService {
       where: { id: budgetId, organizationId },
       include: {
         organization: true,
+        branch: { select: { id: true, code: true, name: true } },
         lines: {
           include: {
             category: { select: { id: true, code: true, name: true, defaultAccountId: true } },
@@ -1085,10 +1263,11 @@ export class ExpensesBudgetsService {
 
     const evaluatedLines = budget.lines.map((line) => {
       const targetAccountId = line.accountId ?? line.category?.defaultAccountId;
+      const scopeBranchId = line.branchId ?? budget.branchId;
       let actualPaise = 0n;
       for (const r of actualRows) {
         if (r.accountId !== targetAccountId) continue;
-        if (line.branchId && r.branchId !== line.branchId) continue;
+        if (scopeBranchId && r.branchId !== scopeBranchId) continue;
         actualPaise += BigInt(r.netExpensePaise);
       }
       const variancePaise = line.budgetAmountPaise - actualPaise;
@@ -1116,9 +1295,12 @@ export class ExpensesBudgetsService {
       id: budget.id,
       name: budget.name,
       periodType: budget.periodType,
+      status: budget.status,
+      branch: budget.branch,
       startDate: formatDateIso(budget.startDate),
       endDate: formatDateIso(budget.endDate),
       notes: budget.notes,
+      archivedAt: budget.archivedAt?.toISOString() ?? null,
       totalBudget: toMoney(totalBudget, cur, exp),
       totalActual: toMoney(totalActual, cur, exp),
       totalVariance: toMoney(totalVariance, cur, exp),
@@ -1158,9 +1340,9 @@ export class ExpensesBudgetsService {
 
     const computeRange = async (f: Date, t: Date, bId?: string) => {
       const rows = await this.prisma.$queryRaw<
-        Array<{ code: string; name: string; accountType: string; netCreditMinusDebit: bigint }>
+        Array<{ code: string; name: string; accountType: string; subType: string; netCreditMinusDebit: bigint }>
       >`
-        SELECT a.code, a.name, a."accountType",
+        SELECT a.code, a.name, a."accountType", a."subType",
                COALESCE(SUM(jl."creditPaise" - jl."debitPaise"), 0)::bigint AS "netCreditMinusDebit"
         FROM "JournalLine" jl
         JOIN "JournalEntry" je ON je.id = jl."journalEntryId"
@@ -1177,7 +1359,7 @@ export class ExpensesBudgetsService {
           AND je."postingDate" <= ${t}::date
           AND (${bId ?? null}::text IS NULL OR jl."branchId" = ${bId ?? null})
           AND a."accountType" IN ('INCOME', 'COGS', 'EXPENSE')
-        GROUP BY a.code, a.name, a."accountType"
+        GROUP BY a.code, a.name, a."accountType", a."subType"
       `;
 
       let revenue = 0n;
@@ -1192,7 +1374,12 @@ export class ExpensesBudgetsService {
         } else if (r.accountType === 'COGS') {
           cogs += -crMinusDr;
         } else if (r.accountType === 'EXPENSE') {
-          if (r.code === '6090' || r.code === '6100') {
+          if (
+            r.subType === 'FINANCE_COST' ||
+            r.subType === 'DEPRECIATION' ||
+            r.code === '6090' ||
+            r.code === '6100'
+          ) {
             nonOperatingExp += -crMinusDr;
           } else {
             operatingExp += -crMinusDr;

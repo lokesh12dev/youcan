@@ -2406,7 +2406,7 @@ export class BillingService {
       `${inv.currency} ${MoneyHelper.paiseToDecimalString(p, exp)}`;
     const docNum = inv.invoiceNumber ?? inv.draftNumber;
 
-    const buffer = buildBrandedFinancialPdf({
+    const buffer = await buildBrandedFinancialPdf({
       documentKind: 'INVOICE',
       documentNumber: docNum,
       statusLabel: `${inv.status} / ${inv.paymentStatus}`,
@@ -2488,7 +2488,7 @@ export class BillingService {
       });
     }
 
-    const buffer = buildBrandedFinancialPdf({
+    const buffer = await buildBrandedFinancialPdf({
       documentKind: 'PAYMENT RECEIPT',
       documentNumber: pay.receipt.receiptNumber,
       statusLabel: `${pay.status} (${pay.paymentMethod})`,
