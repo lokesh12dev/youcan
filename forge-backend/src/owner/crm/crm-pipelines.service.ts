@@ -708,7 +708,36 @@ export class CrmPipelinesService {
     ownerCtx?: OwnerResolvedContext,
     options?: { allowDirectWonConversion?: boolean; internalTx?: Prisma.TransactionClient },
   ) {
+    const formatLeadSummary = (
+      leadRow: Prisma.CrmLeadRecordGetPayload<{ include: { currentStage: true } }>,
+      currency: string,
+      exponent: number,
+    ) => ({
+      id: leadRow.id,
+      organizationId: leadRow.organizationId,
+      branchId: leadRow.branchId,
+      contactId: leadRow.contactId,
+      customerId: leadRow.customerId,
+      pipelineId: leadRow.pipelineId,
+      currentStageId: leadRow.currentStageId,
+      currentStage: leadRow.currentStage,
+      leadNumber: leadRow.leadNumber,
+      fullName: leadRow.fullName,
+      displayPhone: leadRow.displayPhone,
+      email: leadRow.email,
+      status: leadRow.status,
+      priority: leadRow.priority,
+      assignedToUserId: leadRow.assignedToUserId,
+      estimatedValue: toMoney(leadRow.estimatedValuePaise, currency, exponent),
+      version: leadRow.version,
+      stageEnteredAt: leadRow.stageEnteredAt.toISOString(),
+      nextFollowUpAt: leadRow.nextFollowUpAt?.toISOString() ?? null,
+      convertedAt: leadRow.convertedAt?.toISOString() ?? null,
+      lostAt: leadRow.lostAt?.toISOString() ?? null,
+    });
+
     const runMove = async (tx: Prisma.TransactionClient) => {
+      const org = await tx.organization.findUniqueOrThrow({ where: { id: organizationId } });
       if (dto.idempotencyKey) {
         const dup = await tx.crmStageTransition.findUnique({
           where: {
@@ -719,9 +748,13 @@ export class CrmPipelinesService {
           },
         });
         if (dup) {
+          const dupLead = await tx.crmLeadRecord.findUniqueOrThrow({
+            where: { id: leadId },
+            include: { currentStage: true },
+          });
           return {
             idempotentReplay: true,
-            lead: await tx.crmLeadRecord.findUniqueOrThrow({ where: { id: leadId }, include: { currentStage: true } }),
+            lead: formatLeadSummary(dupLead, org.baseCurrency, org.currencyExponent),
             transition: dup,
           };
         }
@@ -889,7 +922,11 @@ export class CrmPipelinesService {
         dedupeSalt: `${toStage.id}:${updatedLead.version}`,
       });
 
-      return { idempotentReplay: false, lead: updatedLead, transition };
+      return {
+        idempotentReplay: false,
+        lead: formatLeadSummary(updatedLead, org.baseCurrency, org.currencyExponent),
+        transition,
+      };
     };
 
     const res = options?.internalTx
