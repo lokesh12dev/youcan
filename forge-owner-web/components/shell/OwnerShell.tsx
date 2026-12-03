@@ -271,7 +271,7 @@ export function OwnerShell({
                     FORGE OWNER
                   </div>
                   <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--forge-ink-muted)' }}>
-                    Finance OS • Phase 3
+                    Business OS • Phase 5 CRM
                   </div>
                 </div>
               </div>

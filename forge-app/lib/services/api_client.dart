@@ -1172,4 +1172,177 @@ class ForgeApiClient {
     }
     return res.bodyBytes;
   }
+
+  // ==================== OWNER PHASE 5 CRM API ====================
+
+  Future<Map<String, dynamic>> _orgPatch(
+    String orgId,
+    String subPath, [
+    Map<String, dynamic>? body,
+  ]) async {
+    final headers = await _headers(authenticated: true);
+    final data = await _send(
+      () => _http.patch(
+        Uri.parse('$baseUrl/owner/organizations/$orgId/$subPath'),
+        headers: headers,
+        body: body != null ? jsonEncode(body) : null,
+      ),
+    );
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Map<String, dynamic> _asMap(dynamic data) =>
+      data is Map ? Map<String, dynamic>.from(data) : <String, dynamic>{};
+
+  Future<Map<String, dynamic>> fetchCrmBoard(
+    String orgId, {
+    String? branchId,
+    String? pipelineId,
+    String? search,
+  }) async {
+    final data = await _orgGet(orgId, 'crm/board', {
+      'branchId': branchId,
+      'pipelineId': pipelineId,
+      'search': search,
+    });
+    return _asMap(data);
+  }
+
+  Future<Map<String, dynamic>> fetchCrmLeads(
+    String orgId, {
+    String? branchId,
+    String? search,
+  }) async {
+    final data = await _orgGet(orgId, 'crm/leads', {
+      'branchId': branchId,
+      'search': search,
+    });
+    return _asMap(data);
+  }
+
+  Future<Map<String, dynamic>> createCrmLead(
+    String orgId,
+    Map<String, dynamic> payload,
+  ) =>
+      _orgPost(orgId, 'crm/leads', payload);
+
+  Future<Map<String, dynamic>> fetchCrmLeadDetail(
+    String orgId,
+    String leadId,
+  ) async {
+    final data = await _orgGet(orgId, 'crm/leads/$leadId');
+    return _asMap(data);
+  }
+
+  Future<Map<String, dynamic>> moveCrmLeadStage(
+    String orgId,
+    String leadId, {
+    required String toStageId,
+    int? expectedVersion,
+    String? reason,
+  }) =>
+      _orgPost(orgId, 'crm/leads/$leadId/move-stage', {
+        'toStageId': toStageId,
+        'expectedVersion': ?expectedVersion,
+        if (reason != null && reason.isNotEmpty) 'reason': reason,
+      });
+
+  Future<List<Map<String, dynamic>>> fetchMembershipPlans(
+    String orgId, {
+    String? legalEntityId,
+  }) async {
+    final data = await _financeGet(orgId, 'membership-plans', {
+      'legalEntityId': legalEntityId,
+    });
+    if (data is List) return List<Map<String, dynamic>>.from(data);
+    return const [];
+  }
+
+  Future<Map<String, dynamic>> addCrmActivity(
+    String orgId,
+    Map<String, dynamic> payload,
+  ) =>
+      _orgPost(orgId, 'crm/activities', payload);
+
+  Future<Map<String, dynamic>> fetchCrmTasks(
+    String orgId, {
+    String? branchId,
+    String? queue,
+  }) async {
+    final data = await _orgGet(orgId, 'crm/tasks', {
+      'branchId': branchId,
+      'queue': queue,
+    });
+    return _asMap(data);
+  }
+
+  Future<Map<String, dynamic>> createCrmTask(
+    String orgId,
+    Map<String, dynamic> payload,
+  ) =>
+      _orgPost(orgId, 'crm/tasks', payload);
+
+  Future<Map<String, dynamic>> completeCrmTask(
+    String orgId,
+    String taskId, {
+    String? completionNotes,
+  }) =>
+      _orgPatch(orgId, 'crm/tasks/$taskId', {
+        'status': 'COMPLETED',
+        'completionNotes': ?completionNotes,
+      });
+
+  Future<Map<String, dynamic>> fetchCrmTrials(
+    String orgId, {
+    String? branchId,
+  }) async {
+    final data = await _orgGet(orgId, 'crm/trials', {'branchId': branchId});
+    return _asMap(data);
+  }
+
+  Future<Map<String, dynamic>> bookCrmTrial(
+    String orgId,
+    Map<String, dynamic> payload,
+  ) =>
+      _orgPost(orgId, 'crm/trials', payload);
+
+  Future<Map<String, dynamic>> updateCrmTrialStatus(
+    String orgId,
+    String trialId, {
+    required String status,
+    String? notes,
+  }) =>
+      _orgPatch(orgId, 'crm/trials/$trialId/status', {
+        'status': status,
+        if (notes != null && notes.isNotEmpty) 'notes': notes,
+      });
+
+  Future<Map<String, dynamic>> fetchCrmQuotations(
+    String orgId, {
+    String? branchId,
+  }) async {
+    final data = await _orgGet(orgId, 'crm/quotations', {'branchId': branchId});
+    return _asMap(data);
+  }
+
+  Future<Map<String, dynamic>> convertCrmLead(
+    String orgId,
+    String leadId,
+    Map<String, dynamic> payload,
+  ) =>
+      _orgPost(orgId, 'crm/leads/$leadId/convert', payload);
+
+  Future<Map<String, dynamic>> simulateCrmInbound(
+    String orgId,
+    Map<String, dynamic> payload,
+  ) =>
+      _orgPost(orgId, 'crm/comms/simulate-inbound', payload);
+
+  Future<Map<String, dynamic>> fetchCrmReports(
+    String orgId, {
+    String? branchId,
+  }) async {
+    final data = await _orgGet(orgId, 'crm/reports/summary', {'branchId': branchId});
+    return _asMap(data);
+  }
 }

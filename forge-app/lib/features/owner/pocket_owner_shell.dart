@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../models/user_role.dart';
 import '../../services/api_client.dart';
 import '../../theme/forge_theme.dart';
+import 'pocket_crm_tab.dart';
 import 'pocket_finance_tab.dart';
 import 'pocket_phase4_ops.dart';
 import 'widgets/owner_components.dart';
@@ -569,81 +570,20 @@ class _PocketOwnerShellState extends State<PocketOwnerShell> {
   }
 
   Widget _buildCrmTab() {
-    final channels = List<Map<String, dynamic>>.from(
-      _channelsData?['channels'] as List? ?? const [],
-    );
-
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
-      children: [
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: const [
-                    Expanded(
-                      child: Text(
-                        'Messaging Boundary (OpenWA & IG)',
-                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
-                      ),
-                    ),
-                    OwnerStatusPill(
-                      label: 'Mock Contract Only',
-                      tone: OwnerPillTone.warning,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                const Text(
-                  'Live WhatsApp and Instagram campaigns remain safely disabled during Phase 1.',
-                  style: TextStyle(fontSize: 12),
-                ),
-                const SizedBox(height: 10),
-                if (!_hasPermission('CHANNEL_CONFIG_READ'))
-                  const Text('Channel configuration restricted for your role.')
-                else if (channels.isEmpty)
-                  const Text('No branch channel configs loaded.')
-                else
-                  ...channels.map(
-                    (c) => ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(
-                        '${c['channelType']} (${(c['branch'] as Map?)?['code'] ?? ''})',
-                        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
-                      ),
-                      subtitle: Text(
-                        'Engine: ${c['engine']} • Paused: ${c['messagingPaused']}',
-                        style: const TextStyle(fontSize: 12),
-                      ),
-                      trailing: _hasPermission('CHANNEL_CONFIG_WRITE')
-                          ? OutlinedButton(
-                              onPressed: () => _runMockProbe(
-                                c['branchId'].toString(),
-                                c['channelType'].toString(),
-                              ),
-                              child: const Text('Probe'),
-                            )
-                          : null,
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 10),
-        const OwnerPlannedCard(
-          title: 'CRM Lead Pipeline & Unified Business Inbox',
-          scheduledPhase: 5,
-          description:
-              'Kanban lead capture, household-safe non-unique phones, and OpenWA/Meta IG Inbox (Phase 6).',
-          contracts: [
-            'Strictly separated from Member↔Trainer /space fitness coaching',
-          ],
-        ),
-      ],
+    final ws = _activeWorkspace;
+    if (ws == null) {
+      return const Center(child: Text('No active workspace selected.'));
+    }
+    return PocketCrmTab(
+      api: widget.api,
+      orgId: _selectedOrgId,
+      workspace: ws,
+      branchId: _selectedBranchId,
+      hasPermission: _hasPermission,
+      refreshTick: _refreshTick,
+      channelsData: _channelsData,
+      onProbeChannel: _runMockProbe,
+      onDataMutated: _loadOrgScopedData,
     );
   }
 
