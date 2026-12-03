@@ -10,7 +10,7 @@ export interface PdfLineRow {
 }
 
 export interface FinancialPdfPayload {
-  documentKind: 'INVOICE' | 'PAYMENT RECEIPT';
+  documentKind: 'INVOICE' | 'PAYMENT RECEIPT' | 'QUOTATION';
   documentNumber: string;
   statusLabel: string;
   issueDate: string;
@@ -383,9 +383,10 @@ export async function buildBrandedFinancialPdf(
           9,
         ) +
         34;
+      const dueLabel = payload.documentKind === 'QUOTATION' ? 'Valid Until' : 'Due';
       const addrText = payload.businessAddress
-        ? `${payload.businessAddress} • Issue: ${payload.issueDate}${payload.dueDate ? ` • Due: ${payload.dueDate}` : ''}`
-        : `Issue: ${payload.issueDate}${payload.dueDate ? ` • Due: ${payload.dueDate}` : ''}`;
+        ? `${payload.businessAddress} • Issue: ${payload.issueDate}${payload.dueDate ? ` • ${dueLabel}: ${payload.dueDate}` : ''}`
+        : `Issue: ${payload.issueDate}${payload.dueDate ? ` • ${dueLabel}: ${payload.dueDate}` : ''}`;
       const rightHeight =
         measureSmartHeight(doc, fonts, addrText, colRightW - 20, 9) + 34;
 
@@ -393,12 +394,19 @@ export async function buildBrandedFinancialPdf(
       doc.save().roundedRect(marginL, y, colLeftW, cardH, 6).fill('#F7F7F5').restore();
       doc.save().roundedRect(colRightX, y, colRightW, cardH, 6).fill('#F7F7F5').restore();
 
-      drawSmartText(doc, fonts, 'BILLED TO', marginL + 10, y + 8, {
-        width: colLeftW - 20,
-        fontSize: 7.5,
-        bold: true,
-        color: '#63665E',
-      });
+      drawSmartText(
+        doc,
+        fonts,
+        payload.documentKind === 'QUOTATION' ? 'PREPARED FOR' : 'BILLED TO',
+        marginL + 10,
+        y + 8,
+        {
+          width: colLeftW - 20,
+          fontSize: 7.5,
+          bold: true,
+          color: '#63665E',
+        },
+      );
       const nameEnd = drawSmartText(doc, fonts, payload.customerName, marginL + 10, y + 20, {
         width: colLeftW - 20,
         fontSize: 11,
