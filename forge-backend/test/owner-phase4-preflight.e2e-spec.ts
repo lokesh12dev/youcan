@@ -62,6 +62,7 @@ describe('FORGE Owner Phase 3 Pre-Flight Hardening & Verification Gates 4.1-4.5 
     process.env.ENABLE_PHASE2_WORKSPACES = 'true';
     process.env.ENABLE_OWNER_CONSOLE = 'true';
     process.env.ENABLE_OPENWA_LIVE = 'false';
+    process.env.PRIVATE_UPLOADS_DIR = '.private_uploads_test';
 
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],

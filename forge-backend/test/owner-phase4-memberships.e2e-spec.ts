@@ -71,6 +71,7 @@ describe('FORGE Owner Phase 4 — Memberships Lifecycle, Attendance, PT Ops, Mem
     process.env.ENABLE_PHASE2_WORKSPACES = 'true';
     process.env.ENABLE_OWNER_CONSOLE = 'true';
     process.env.ENABLE_OPENWA_LIVE = 'false';
+    process.env.PRIVATE_UPLOADS_DIR = '.private_uploads_test';
 
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],

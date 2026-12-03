@@ -70,6 +70,7 @@ describe('FORGE Owner OS Phase 3 — Finance Ops, Banking, Debt Center, Clients,
     process.env.ENABLE_PHASE2_WORKSPACES = 'true';
     process.env.ENABLE_OWNER_CONSOLE = 'true';
     process.env.ENABLE_OPENWA_LIVE = 'false';
+    process.env.PRIVATE_UPLOADS_DIR = '.private_uploads_test';
 
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],

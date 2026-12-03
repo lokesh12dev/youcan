@@ -25,7 +25,10 @@ export class AttachmentsService {
     private readonly prisma: PrismaService,
     private readonly auditService: OwnerAuditService,
   ) {
-    this.storageRoot = path.resolve(process.cwd(), '.private_uploads');
+    const configuredDir = process.env.PRIVATE_UPLOADS_DIR?.trim();
+    const fallbackDir =
+      process.env.NODE_ENV === 'test' ? '.private_uploads_test' : '.private_uploads';
+    this.storageRoot = path.resolve(process.cwd(), configuredDir || fallbackDir);
     fs.mkdirSync(this.storageRoot, { recursive: true });
   }
 

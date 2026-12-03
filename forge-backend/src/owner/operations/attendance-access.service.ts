@@ -10,6 +10,7 @@ import {
   AccessDecision,
   CheckinMethod,
   CheckinStatus,
+  Prisma,
 } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { OwnerAuditService } from '../audit/owner-audit.service';
@@ -116,6 +117,11 @@ export class AttendanceAccessService {
     return res;
   }
 
+  /**
+   * Validates and consumes a short-lived single-use QR / shortCode access pass.
+   * Token lifetime defaults to 5 min (reception) / 10 min (portal) and enforces
+   * atomic SELECT ... FOR UPDATE single-use semantics (`ACTIVE -> USED`).
+   */
   async checkInByQr(
     organizationId: string,
     actorUserId: string,
@@ -126,55 +132,116 @@ export class AttendanceAccessService {
     const trimmed = dto.qrPayload.trim();
     const tokenHash = crypto.createHash('sha256').update(trimmed).digest('hex');
 
-    const tokenRow = await this.prisma.membershipAccessToken.findFirst({
-      where: {
-        organizationId,
-        OR: [{ tokenHash }, { shortCode: trimmed.toUpperCase() }],
-      },
-      include: {
-        customer: { select: { id: true, fullName: true, customerCode: true } },
-      },
-    });
-    if (!tokenRow) {
-      throw new NotFoundException('Unrecognized QR card or short code.');
-    }
-    if (tokenRow.status !== 'ACTIVE' || tokenRow.expiresAt.getTime() < Date.now()) {
-      // Persist audited DENIED entry cleanly outside rollback
-      const branch = await this.prisma.branch.findFirstOrThrow({
+    const result = await this.prisma.$transaction(async (tx) => {
+      const branch = await tx.branch.findFirst({
         where: { id: dto.branchId, organizationId },
       });
-      const denied = await this.prisma.memberAttendanceCheckin.create({
-        data: {
-          organizationId,
-          legalEntityId: branch.legalEntityId,
-          branchId: branch.id,
-          customerId: tokenRow.customerId,
-          contractId: tokenRow.contractId,
-          checkinMethod: 'QR_SCAN',
-          accessDecision: 'DENIED',
-          denialReason:
-            tokenRow.status !== 'ACTIVE'
-              ? `Token status is ${tokenRow.status}`
-              : 'QR card token expired — refresh pass in FORGE app.',
-          status: 'DENIED',
-          recordedByUserId: actorUserId,
+      if (!branch) throw new NotFoundException('Branch not found.');
+
+      const lockedTokens = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT id FROM "MembershipAccessToken"
+        WHERE "organizationId" = ${organizationId}
+          AND ("tokenHash" = ${tokenHash} OR "shortCode" = ${trimmed.toUpperCase()})
+        LIMIT 1
+        FOR UPDATE
+      `;
+      if (lockedTokens.length === 0) {
+        throw new NotFoundException('Unrecognized QR card or short code.');
+      }
+
+      const tokenRow = await tx.membershipAccessToken.findUniqueOrThrow({
+        where: { id: lockedTokens[0].id },
+        include: {
+          customer: { select: { id: true, fullName: true, customerCode: true } },
         },
       });
-      return {
-        allowed: false,
-        accessDecision: 'DENIED' as const,
-        reasonCode: 'TOKEN_EXPIRED_OR_REVOKED',
-        reasonDetail: denied.denialReason!,
-        customer: tokenRow.customer,
-        checkin: denied,
-      };
-    }
 
-    return this.executeLockedCheckin(organizationId, actorUserId, {
-      branchId: dto.branchId,
-      customerId: tokenRow.customerId,
-      method: 'QR_SCAN',
+      if (tokenRow.status === 'USED') {
+        throw new ConflictException(
+          'QR card pass has already been used (single-use replay rejected) — refresh Digital Card in FORGE app.',
+        );
+      }
+
+      const isExpired =
+        tokenRow.status === 'EXPIRED' || tokenRow.expiresAt.getTime() < Date.now();
+      if (tokenRow.status === 'REVOKED' || isExpired) {
+        if (isExpired && tokenRow.status === 'ACTIVE') {
+          await tx.membershipAccessToken.update({
+            where: { id: tokenRow.id },
+            data: { status: 'EXPIRED' },
+          });
+        }
+        const reasonCode =
+          tokenRow.status === 'REVOKED' ? 'TOKEN_REVOKED' : 'TOKEN_EXPIRED';
+        const denied = await tx.memberAttendanceCheckin.create({
+          data: {
+            organizationId,
+            legalEntityId: branch.legalEntityId,
+            branchId: branch.id,
+            customerId: tokenRow.customerId,
+            contractId: tokenRow.contractId,
+            checkinMethod: 'QR_SCAN',
+            accessDecision: 'DENIED',
+            denialReason:
+              tokenRow.status === 'REVOKED'
+                ? 'Token status is REVOKED (superseded pass).'
+                : 'QR card token expired — refresh pass in FORGE app.',
+            status: 'DENIED',
+            recordedByUserId: actorUserId,
+          },
+        });
+        return {
+          outcome: {
+            allowed: false,
+            accessDecision: 'DENIED' as const,
+            reasonCode,
+            reasonDetail: denied.denialReason!,
+            customer: tokenRow.customer,
+            checkin: denied,
+          },
+          branchId: branch.id,
+        };
+      }
+
+      const outcome = await this.executeLockedCheckinTx(tx, organizationId, actorUserId, {
+        branchId: branch.id,
+        customerId: tokenRow.customerId,
+        method: 'QR_SCAN',
+      });
+
+      await tx.membershipAccessToken.update({
+        where: { id: tokenRow.id },
+        data: {
+          status: 'USED',
+          usedAt: new Date(),
+          usedByCheckinId: outcome.checkin.id,
+        },
+      });
+
+      return { outcome, branchId: branch.id };
     });
+
+    await this.auditService.record({
+      organizationId,
+      branchId: result.branchId,
+      actorUserId,
+      action:
+        result.outcome.accessDecision === 'OVERRIDE_ALLOWED'
+          ? 'ATTENDANCE_ACCESS_OVERRIDE'
+          : result.outcome.allowed
+            ? 'ATTENDANCE_CHECKIN_ALLOWED'
+            : 'ATTENDANCE_CHECKIN_DENIED',
+      resourceType: 'ATTENDANCE_CHECKIN',
+      resourceId: result.outcome.checkin.id,
+      metadata: {
+        customerId: result.outcome.customer.id,
+        decision: result.outcome.accessDecision,
+        reasonCode: result.outcome.reasonCode,
+        method: 'QR_SCAN',
+      },
+    });
+
+    return result.outcome;
   }
 
   async checkInManual(
@@ -208,118 +275,9 @@ export class AttendanceAccessService {
     });
     if (!branch) throw new NotFoundException('Branch not found.');
 
-    const outcome = await this.prisma.$transaction(async (tx) => {
-      await assertBranchInEntityTx(tx, organizationId, branch.legalEntityId, branch.id);
-      const lockedRows = await tx.$queryRaw<Array<{ id: string }>>`
-        SELECT id FROM "Customer"
-        WHERE id = ${dto.customerId} AND "organizationId" = ${organizationId}
-        FOR UPDATE
-      `;
-      if (lockedRows.length === 0) {
-        throw new NotFoundException('Customer not found.');
-      }
-
-      const customer = await tx.customer.findUniqueOrThrow({
-        where: { id: dto.customerId },
-        select: { id: true, customerCode: true, fullName: true, phone: true },
-      });
-
-      const now = new Date();
-      const cooldownCutoff = new Date(
-        now.getTime() - branch.checkinCooldownMinutes * 60000,
-      );
-      const recentActive = await tx.memberAttendanceCheckin.findFirst({
-        where: {
-          organizationId,
-          customerId: customer.id,
-          status: 'ACTIVE_SESSION',
-          accessDecision: { in: ['ALLOWED', 'OVERRIDE_ALLOWED'] },
-          checkinAt: { gte: cooldownCutoff },
-        },
-        orderBy: { checkinAt: 'desc' },
-      });
-      if (recentActive) {
-        throw new ConflictException(
-          `Duplicate check-in blocked: member already checked in at ${recentActive.checkinAt.toISOString()} (${branch.checkinCooldownMinutes}-min cooldown).`,
-        );
-      }
-
-      const evalRes = await this.membershipAccess.evaluateCustomerAccessTx(tx, {
-        organizationId,
-        customerId: customer.id,
-        branchId: branch.id,
-        asOfDate: now,
-      });
-
-      let ptFallbackAllowed = false;
-      if (dto.ptAppointmentId) {
-        const ptAppt = await tx.trainingAppointment.findFirst({
-          where: {
-            id: dto.ptAppointmentId,
-            organizationId,
-            customerId: customer.id,
-            branchId: branch.id,
-            status: 'SCHEDULED',
-          },
-        });
-        if (ptAppt) {
-          ptFallbackAllowed = true;
-          await tx.trainingAppointment.update({
-            where: { id: ptAppt.id },
-            data: { status: 'CHECKED_IN' },
-          });
-        }
-      }
-
-      const isPermitted = evalRes.decision === 'ALLOWED' || ptFallbackAllowed;
-      const hasOverride =
-        !isPermitted && Boolean(dto.overrideReason && dto.overrideReason.trim().length >= 5);
-
-      const finalDecision: AccessDecision = isPermitted
-        ? 'ALLOWED'
-        : hasOverride
-          ? 'OVERRIDE_ALLOWED'
-          : 'DENIED';
-      const finalStatus: CheckinStatus =
-        finalDecision === 'DENIED' ? 'DENIED' : 'ACTIVE_SESSION';
-      const method: CheckinMethod = hasOverride
-        ? 'OVERRIDE'
-        : dto.method ?? 'MANUAL';
-
-      const checkin = await tx.memberAttendanceCheckin.create({
-        data: {
-          organizationId,
-          legalEntityId: branch.legalEntityId,
-          branchId: branch.id,
-          customerId: customer.id,
-          contractId: evalRes.matchedContractId,
-          ptAppointmentId: dto.ptAppointmentId ?? null,
-          checkinMethod: method,
-          accessDecision: finalDecision,
-          denialReason:
-            finalDecision === 'DENIED' ? evalRes.reasonDetail : null,
-          overrideReason: hasOverride ? dto.overrideReason!.trim() : null,
-          overrideByUserId: hasOverride ? actorUserId : null,
-          checkinAt: now,
-          status: finalStatus,
-          recordedByUserId: actorUserId,
-        },
-      });
-
-      return {
-        allowed: finalDecision !== 'DENIED',
-        accessDecision: finalDecision,
-        reasonCode: isPermitted ? evalRes.reasonCode : hasOverride ? 'OVERRIDE' : evalRes.reasonCode,
-        reasonDetail: isPermitted
-          ? evalRes.reasonDetail
-          : hasOverride
-            ? `Access override granted: ${dto.overrideReason!.trim()}`
-            : evalRes.reasonDetail,
-        inGracePeriod: evalRes.inGracePeriod,
-        customer,
-        checkin,
-      };
-    });
+    const outcome = await this.prisma.$transaction((tx) =>
+      this.executeLockedCheckinTx(tx, organizationId, actorUserId, dto),
+    );
 
     await this.auditService.record({
       organizationId,
@@ -341,6 +299,129 @@ export class AttendanceAccessService {
     });
 
     return outcome;
+  }
+
+  private async executeLockedCheckinTx(
+    tx: Prisma.TransactionClient,
+    organizationId: string,
+    actorUserId: string,
+    dto: ManualCheckinDto,
+  ) {
+    const branch = await tx.branch.findFirst({
+      where: { id: dto.branchId, organizationId },
+    });
+    if (!branch) throw new NotFoundException('Branch not found.');
+
+    await assertBranchInEntityTx(tx, organizationId, branch.legalEntityId, branch.id);
+    const lockedRows = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT id FROM "Customer"
+      WHERE id = ${dto.customerId} AND "organizationId" = ${organizationId}
+      FOR UPDATE
+    `;
+    if (lockedRows.length === 0) {
+      throw new NotFoundException('Customer not found.');
+    }
+
+    const customer = await tx.customer.findUniqueOrThrow({
+      where: { id: dto.customerId },
+      select: { id: true, customerCode: true, fullName: true, phone: true },
+    });
+
+    const now = new Date();
+    const cooldownCutoff = new Date(
+      now.getTime() - branch.checkinCooldownMinutes * 60000,
+    );
+    const recentActive = await tx.memberAttendanceCheckin.findFirst({
+      where: {
+        organizationId,
+        customerId: customer.id,
+        status: 'ACTIVE_SESSION',
+        accessDecision: { in: ['ALLOWED', 'OVERRIDE_ALLOWED'] },
+        checkinAt: { gte: cooldownCutoff },
+      },
+      orderBy: { checkinAt: 'desc' },
+    });
+    if (recentActive) {
+      throw new ConflictException(
+        `Duplicate check-in blocked: member already checked in at ${recentActive.checkinAt.toISOString()} (${branch.checkinCooldownMinutes}-min cooldown).`,
+      );
+    }
+
+    const evalRes = await this.membershipAccess.evaluateCustomerAccessTx(tx, {
+      organizationId,
+      customerId: customer.id,
+      branchId: branch.id,
+      asOfDate: now,
+    });
+
+    let ptFallbackAllowed = false;
+    if (dto.ptAppointmentId) {
+      const ptAppt = await tx.trainingAppointment.findFirst({
+        where: {
+          id: dto.ptAppointmentId,
+          organizationId,
+          customerId: customer.id,
+          branchId: branch.id,
+          status: 'SCHEDULED',
+        },
+      });
+      if (ptAppt) {
+        ptFallbackAllowed = true;
+        await tx.trainingAppointment.update({
+          where: { id: ptAppt.id },
+          data: { status: 'CHECKED_IN' },
+        });
+      }
+    }
+
+    const isPermitted = evalRes.decision === 'ALLOWED' || ptFallbackAllowed;
+    const hasOverride =
+      !isPermitted && Boolean(dto.overrideReason && dto.overrideReason.trim().length >= 5);
+
+    const finalDecision: AccessDecision = isPermitted
+      ? 'ALLOWED'
+      : hasOverride
+        ? 'OVERRIDE_ALLOWED'
+        : 'DENIED';
+    const finalStatus: CheckinStatus =
+      finalDecision === 'DENIED' ? 'DENIED' : 'ACTIVE_SESSION';
+    const method: CheckinMethod = hasOverride
+      ? 'OVERRIDE'
+      : dto.method ?? 'MANUAL';
+
+    const checkin = await tx.memberAttendanceCheckin.create({
+      data: {
+        organizationId,
+        legalEntityId: branch.legalEntityId,
+        branchId: branch.id,
+        customerId: customer.id,
+        contractId: evalRes.matchedContractId,
+        ptAppointmentId: dto.ptAppointmentId ?? null,
+        checkinMethod: method,
+        accessDecision: finalDecision,
+        denialReason:
+          finalDecision === 'DENIED' ? evalRes.reasonDetail : null,
+        overrideReason: hasOverride ? dto.overrideReason!.trim() : null,
+        overrideByUserId: hasOverride ? actorUserId : null,
+        checkinAt: now,
+        status: finalStatus,
+        recordedByUserId: actorUserId,
+      },
+    });
+
+    return {
+      allowed: finalDecision !== 'DENIED',
+      accessDecision: finalDecision,
+      reasonCode: isPermitted ? evalRes.reasonCode : hasOverride ? 'OVERRIDE' : evalRes.reasonCode,
+      reasonDetail: isPermitted
+        ? evalRes.reasonDetail
+        : hasOverride
+          ? `Access override granted: ${dto.overrideReason!.trim()}`
+          : evalRes.reasonDetail,
+      inGracePeriod: evalRes.inGracePeriod,
+      customer,
+      checkin,
+    };
   }
 
   async checkOut(

@@ -90,6 +90,13 @@ export class MembershipAccessService {
           organizationId: params.organizationId,
           customerId: params.customerId,
         },
+        include: {
+          plan: {
+            include: {
+              branchConfigs: true,
+            },
+          },
+        },
         orderBy: [{ endDate: 'desc' }, { createdAt: 'desc' }],
       }),
       tx.membershipBeneficiary.findMany({
@@ -98,9 +105,28 @@ export class MembershipAccessService {
           customerId: params.customerId,
           status: 'ACTIVE',
         },
-        include: { contract: true },
+        include: {
+          contract: {
+            include: {
+              plan: {
+                include: {
+                  branchConfigs: true,
+                },
+              },
+            },
+          },
+        },
       }),
     ]);
+
+    const isEligibleAtBranch = (
+      contract: (typeof ownedContracts)[number],
+    ): boolean => {
+      if (!params.branchId) return true;
+      const cfgs = contract.plan?.branchConfigs ?? [];
+      if (cfgs.length === 0) return true;
+      return cfgs.some((bc) => bc.branchId === params.branchId && bc.isEnabled);
+    };
 
     const candidates: Array<{
       role: 'PRIMARY' | 'BENEFICIARY';
@@ -125,11 +151,26 @@ export class MembershipAccessService {
       };
     }
 
+    let branchMismatchCandidate: (typeof candidates)[number] | null = null;
+
     // Priority 1: ACTIVE inside validity window
     for (const item of candidates) {
       const { c, role } = item;
       if (c.status === 'ACTIVE') {
-        if (asOfDate >= c.startDate && asOfDate <= c.endDate) {
+        const withinDates = asOfDate >= c.startDate && asOfDate <= c.endDate;
+        const graceEnd =
+          c.gracePeriodDaysSnapshot > 0
+            ? addDaysUtc(c.endDate, c.gracePeriodDaysSnapshot)
+            : c.endDate;
+        const withinGrace =
+          c.gracePeriodDaysSnapshot > 0 &&
+          asOfDate > c.endDate &&
+          asOfDate <= graceEnd;
+        if ((withinDates || withinGrace) && !isEligibleAtBranch(c)) {
+          branchMismatchCandidate = branchMismatchCandidate ?? item;
+          continue;
+        }
+        if (withinDates) {
           return {
             decision: 'ALLOWED',
             reasonCode: 'ACTIVE',
@@ -142,22 +183,33 @@ export class MembershipAccessService {
           };
         }
         // Grace period window check
-        if (c.gracePeriodDaysSnapshot > 0) {
-          const graceEnd = addDaysUtc(c.endDate, c.gracePeriodDaysSnapshot);
-          if (asOfDate > c.endDate && asOfDate <= graceEnd) {
-            return {
-              decision: 'ALLOWED',
-              reasonCode: 'GRACE_PERIOD',
-              reasonDetail: `Active inside ${c.gracePeriodDaysSnapshot}-day grace period (term ended ${formatDateIso(c.endDate)}).`,
-              matchedContractId: c.id,
-              matchedContractNumber: c.contractNumber,
-              matchedRole: role,
-              inGracePeriod: true,
-              expiryDate: formatDateIso(c.endDate),
-            };
-          }
+        if (withinGrace) {
+          return {
+            decision: 'ALLOWED',
+            reasonCode: 'GRACE_PERIOD',
+            reasonDetail: `Active inside ${c.gracePeriodDaysSnapshot}-day grace period (term ended ${formatDateIso(c.endDate)}).`,
+            matchedContractId: c.id,
+            matchedContractNumber: c.contractNumber,
+            matchedRole: role,
+            inGracePeriod: true,
+            expiryDate: formatDateIso(c.endDate),
+          };
         }
       }
+    }
+
+    if (branchMismatchCandidate) {
+      const c = branchMismatchCandidate.c;
+      return {
+        decision: 'DENIED',
+        reasonCode: 'BRANCH_NOT_ELIGIBLE',
+        reasonDetail: `Membership ${c.contractNumber} is not enabled for the requested branch.`,
+        matchedContractId: c.id,
+        matchedContractNumber: c.contractNumber,
+        matchedRole: branchMismatchCandidate.role,
+        inGracePeriod: false,
+        expiryDate: formatDateIso(c.endDate),
+      };
     }
 
     // Priority 2: Explicit refusal reasons in operational precedence
