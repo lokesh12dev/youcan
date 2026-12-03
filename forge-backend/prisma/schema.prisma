@@ -390,6 +390,7 @@ enum InvitationStatus {
 
 enum AccessTokenStatus {
   ACTIVE
+  USED
   REVOKED
   EXPIRED
 }
@@ -475,6 +476,175 @@ enum ReminderIntentStatus {
   FAILED
 }
 
+enum CrmContactType {
+  INDIVIDUAL
+  FAMILY
+  CORPORATE
+}
+
+enum CrmContactMethodKind {
+  PHONE
+  EMAIL
+  WHATSAPP_ID
+  INSTAGRAM_HANDLE
+  INSTAGRAM_SCOPED_ID
+}
+
+enum CrmSourceCategory {
+  WALK_IN
+  WHATSAPP
+  INSTAGRAM
+  WEBSITE
+  PHONE_ENQUIRY
+  REFERRAL
+  EXISTING_CUSTOMER
+  QR_FORM
+  TRIAL_BOOKING
+  SOCIAL_CAMPAIGN
+  LOCAL_AD
+  CORPORATE_PARTNERSHIP
+  MANUAL
+  OTHER
+}
+
+enum CrmLeadStatus {
+  OPEN
+  QUALIFIED
+  DISQUALIFIED
+  CONVERTED
+  LOST
+  ARCHIVED
+  MERGED
+}
+
+enum CrmPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum CrmPipelineServiceKind {
+  MEMBERSHIP
+  PERSONAL_TRAINING
+  GROUP_CLASS
+  ONLINE_COACHING
+  CORPORATE
+  RENEWAL
+  GENERAL
+}
+
+enum CrmStageCategory {
+  OPEN
+  WON
+  LOST
+}
+
+enum CrmDealStatus {
+  OPEN
+  WON
+  LOST
+  ARCHIVED
+}
+
+enum CrmActivityKind {
+  ENQUIRY_INBOUND
+  CLASSIFICATION
+  NOTE
+  CALL_LOG
+  MEETING
+  STAGE_CHANGE
+  ASSIGNMENT
+  TASK_EVENT
+  TRIAL_EVENT
+  QUOTATION_EVENT
+  CONVERSION
+  DUPLICATE_REVIEW
+  SYSTEM_AUTOMATION
+}
+
+enum CrmTaskType {
+  CONTACT_NEW_LEAD
+  CALL_CUSTOMER
+  SEND_APPROVED_MESSAGE
+  CONFIRM_TRIAL
+  FOLLOW_UP_AFTER_TRIAL
+  PREPARE_QUOTATION
+  REVIEW_PENDING_PAYMENT
+  FOLLOW_UP_OFFER
+  RENEWAL_ENQUIRY
+  OTHER
+}
+
+enum CrmTaskStatus {
+  OPEN
+  IN_PROGRESS
+  WAITING
+  COMPLETED
+  CANCELLED
+}
+
+enum CrmTrialType {
+  FREE_TRIAL
+  PAID_TRIAL
+  GYM_TOUR
+  PT_CONSULTATION
+  ORIENTATION
+  GROUP_CLASS_INTRO
+}
+
+enum CrmTrialStatus {
+  REQUESTED
+  CONFIRMED
+  RESCHEDULED
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+}
+
+enum CrmQuotationStatus {
+  DRAFT
+  APPROVED
+  SHARED_MANUAL
+  ACCEPTED
+  REJECTED
+  EXPIRED
+  CONVERTED
+}
+
+enum CrmCustomFieldType {
+  TEXT
+  LONG_TEXT
+  NUMBER
+  CURRENCY
+  DATE
+  DATETIME
+  BOOLEAN
+  SINGLE_SELECT
+  MULTI_SELECT
+  USER_REF
+  BRANCH_REF
+  URL
+  RELATION_REF
+}
+
+enum CrmAssignmentStrategy {
+  MANUAL
+  ROUND_ROBIN
+  BRANCH_BASED
+  SERVICE_BASED
+  LANGUAGE_BASED
+  WORKLOAD_BASED
+}
+
+enum CrmInboundChannel {
+  WHATSAPP_MOCK
+  INSTAGRAM_MOCK
+  WEBSITE
+  QR_FORM
+  MANUAL
+}
+
 model User {
   id              String   @id @default(cuid())
   email           String?  @unique
@@ -523,6 +693,16 @@ model User {
   trainerPtContracts     TrainingPackageContract[] @relation("PtContractTrainer")
   trainerAppointments    TrainingAppointment[]   @relation("PtAppointmentTrainer")
   acceptedInvitations    MembershipInvitation[]  @relation("InvitationAcceptor")
+  assignedCrmLeads       CrmLeadRecord[]         @relation("CrmLeadAssignee")
+  assignedCrmDeals       CrmDeal[]               @relation("CrmDealAssignee")
+  assignedCrmTasks       CrmFollowUpTask[]       @relation("CrmTaskAssignee")
+  completedCrmTasks      CrmFollowUpTask[]       @relation("CrmTaskCompletor")
+  assignedCrmTrials      CrmTrialBooking[]       @relation("CrmTrialStaff")
+  preparedCrmQuotations  CrmQuotation[]          @relation("CrmQuotePreparer")
+  approvedCrmQuotations  CrmQuotation[]          @relation("CrmQuoteApprover")
+  crmStageChanges        CrmStageTransition[]    @relation("CrmStageActor")
+  crmActivitiesAuthored  CrmActivity[]           @relation("CrmActivityActor")
+  crmConversionsExecuted CrmLeadConversion[]     @relation("CrmConversionActor")
 }
 
 model OtpCode {
@@ -678,6 +858,39 @@ model Organization {
   reminderRules ReminderRule[]
   reminderIntents ReminderIntent[]
   reminderExecutions ReminderExecution[]
+  crmContacts CrmContact[]
+  crmContactMethods CrmContactMethod[]
+  crmContactRelationships CrmContactRelationship[]
+  crmLeadSourceConfigs CrmLeadSourceConfig[]
+  crmPipelines CrmPipeline[]
+  crmPipelineStages CrmPipelineStage[]
+  crmLostReasons CrmLostReason[]
+  crmTags CrmTag[]
+  crmEntityTags CrmEntityTag[]
+  crmCustomFieldDefs CrmCustomFieldDefinition[]
+  crmCustomFieldVals CrmCustomFieldValue[]
+  crmSavedViews CrmSavedView[]
+  crmLeadRecords CrmLeadRecord[]
+  crmDeals CrmDeal[]
+  crmStageTransitions CrmStageTransition[]
+  crmActivities CrmActivity[]
+  crmFollowUpTasks CrmFollowUpTask[]
+  crmSlaPolicies CrmSlaPolicy[]
+  crmBusinessHours CrmBusinessHoursConfig[]
+  crmAssignmentRules CrmAssignmentRule[]
+  crmTrialBookings CrmTrialBooking[]
+  crmQuotations CrmQuotation[]
+  crmQuotationLines CrmQuotationLine[]
+  crmLeadConversions CrmLeadConversion[]
+  crmClassificationRules CrmClassificationRule[]
+  crmClassificationResults CrmClassificationResult[]
+  crmCommunicationConsents CrmCommunicationConsent[]
+  crmInboundEvents CrmInboundEvent[]
+  crmConversationRefs CrmConversationReference[]
+  crmMessageDrafts CrmMessageDraft[]
+  crmAutomationRules CrmAutomationRule[]
+  crmAutomationRuns CrmAutomationRun[]
+  crmImportBatches CrmImportBatch[]
 
   @@index([ownerUserId])
 }
@@ -742,6 +955,10 @@ model LegalEntity {
   trainingPackages TrainingPackage[]
   trainingPackageContracts TrainingPackageContract[]
   attendanceCheckins MemberAttendanceCheckin[]
+  crmDeals         CrmDeal[]
+  crmTrialBookings CrmTrialBooking[]
+  crmQuotations    CrmQuotation[]
+  crmLeadConversions CrmLeadConversion[]
 
   @@index([organizationId])
 }
@@ -801,6 +1018,20 @@ model Branch {
   trainingAppointments TrainingAppointment[]
   reminderRules ReminderRule[]
   reminderIntents ReminderIntent[]
+  crmContacts CrmContact[]
+  crmLeadSourceConfigs CrmLeadSourceConfig[]
+  crmLeadRecords CrmLeadRecord[]
+  crmDeals CrmDeal[]
+  crmFollowUpTasks CrmFollowUpTask[]
+  crmSlaPolicies CrmSlaPolicy[]
+  crmBusinessHours CrmBusinessHoursConfig[]
+  crmAssignmentRules CrmAssignmentRule[]
+  crmTrialBookings CrmTrialBooking[]
+  crmQuotations CrmQuotation[]
+  crmInboundEvents CrmInboundEvent[]
+  crmConversationRefs CrmConversationReference[]
+  crmAutomationRules CrmAutomationRule[]
+  crmImportBatches CrmImportBatch[]
 
   @@unique([organizationId, code])
   @@index([organizationId, status])
@@ -1832,6 +2063,16 @@ model Customer {
   ptLedgerEntries     PtPackageLedger[]
   trainingAppointments TrainingAppointment[]
   reminderIntents     ReminderIntent[]
+  crmContacts         CrmContact[]
+  crmLeadRecords      CrmLeadRecord[]
+  crmDeals            CrmDeal[]
+  crmFollowUpTasks    CrmFollowUpTask[]
+  crmTrialBookings    CrmTrialBooking[]
+  crmQuotations       CrmQuotation[]
+  crmLeadConversions  CrmLeadConversion[]
+  crmCommunicationConsent CrmCommunicationConsent[]
+  crmInboundEvents    CrmInboundEvent[]
+  crmActivities       CrmActivity[]
 
   @@unique([organizationId, customerCode])
   @@unique([organizationId, linkedUserId])
@@ -1897,6 +2138,9 @@ model MembershipPlan {
   contracts     MembershipContract[]
   versions      MembershipPlanVersion[]
   branchConfigs MembershipPlanBranch[]
+  crmDeals      CrmDeal[]
+  crmQuotationLines CrmQuotationLine[]
+  crmLeadConversions CrmLeadConversion[]
 
   @@unique([legalEntityId, code])
   @@index([organizationId, isActive])
@@ -1966,6 +2210,7 @@ model MembershipContract {
   cancellations       MembershipCancellation[]
   accessTokens        MembershipAccessToken[]
   attendanceCheckins  MemberAttendanceCheckin[]
+  crmLeadConversions  CrmLeadConversion[]
 
   @@unique([legalEntityId, contractNumber])
   @@index([customerId, status])
@@ -2029,6 +2274,9 @@ model Invoice {
   membershipExtensions MembershipExtension[]
   membershipPlanChanges MembershipPlanChange[]
   trainingPackageContracts TrainingPackageContract[]
+  crmTrialBookings    CrmTrialBooking[]
+  crmConvertedQuotations CrmQuotation[] @relation("CrmQuoteInvoice")
+  crmLeadConversions  CrmLeadConversion[]
 
   @@unique([legalEntityId, invoiceNumber])
   @@unique([legalEntityId, idempotencyKey])
@@ -2895,17 +3143,19 @@ model MembershipInvitation {
 }
 
 model MembershipAccessToken {
-  id             String            @id @default(cuid())
-  organizationId String
-  customerId     String
-  contractId     String
-  branchId       String?
-  tokenHash      String            @unique
-  shortCode      String
-  expiresAt      DateTime
-  status         AccessTokenStatus @default(ACTIVE)
-  issuedByUserId String?
-  createdAt      DateTime          @default(now())
+  id              String            @id @default(cuid())
+  organizationId  String
+  customerId      String
+  contractId      String
+  branchId        String?
+  tokenHash       String            @unique
+  shortCode       String
+  expiresAt       DateTime
+  usedAt          DateTime?
+  usedByCheckinId String?
+  status          AccessTokenStatus @default(ACTIVE)
+  issuedByUserId  String?
+  createdAt       DateTime          @default(now())
 
   organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   customer     Customer           @relation(fields: [customerId], references: [id], onDelete: Cascade)
@@ -3031,6 +3281,9 @@ model TrainingPackage {
   branch       Branch?                   @relation(fields: [branchId], references: [id], onDelete: SetNull)
   taxCode      TaxCode?                  @relation(fields: [taxCodeId], references: [id], onDelete: SetNull)
   contracts    TrainingPackageContract[]
+  crmDeals     CrmDeal[]
+  crmQuotationLines CrmQuotationLine[]
+  crmLeadConversions CrmLeadConversion[]
 
   @@unique([legalEntityId, code])
   @@index([organizationId, isActive])
@@ -3070,6 +3323,7 @@ model TrainingPackageContract {
   revenueAccount  Account?          @relation("PtContractRevenueAcct", fields: [revenueAccountId], references: [id], onDelete: SetNull)
   ledgerEntries   PtPackageLedger[]
   appointments    TrainingAppointment[]
+  crmLeadConversions CrmLeadConversion[]
 
   @@unique([legalEntityId, contractNumber])
   @@index([customerId, status])
@@ -3198,4 +3452,948 @@ model ReminderExecution {
   intent       ReminderIntent @relation(fields: [intentId], references: [id], onDelete: Cascade)
 
   @@index([intentId, executedAt])
+}
+
+
+// ============================================================================
+// OWNER PHASE 5 — MULTI-BRANCH CRM, KANBAN, FOLLOW-UPS, QUOTATIONS & MOCK PREP
+// ============================================================================
+
+model CrmContact {
+  id                  String                  @id @default(cuid())
+  organizationId      String
+  branchId            String?
+  customerId          String?
+  contactCode         String
+  contactType         CrmContactType          @default(INDIVIDUAL)
+  fullName            String
+  displayPhone        String?
+  normalizedPhone     String?
+  normalizedE164      String?
+  email               String?
+  normalizedEmail     String?
+  companyName         String?
+  preferredLanguage   String?
+  preferredChannel    PreferredContactChannel @default(NONE)
+  sourceChannelOrigin CrmSourceCategory?
+  status              String                  @default("ACTIVE") // ACTIVE | ARCHIVED | MERGED
+  mergedIntoContactId String?
+  notes               String?
+  version             Int                     @default(1)
+  createdByUserId     String
+  createdAt           DateTime                @default(now())
+  updatedAt           DateTime                @updatedAt
+
+  organization       Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch             Branch?                  @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  customer           Customer?                @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  mergedInto         CrmContact?              @relation("CrmContactMerge", fields: [mergedIntoContactId], references: [id], onDelete: SetNull)
+  mergedFrom         CrmContact[]             @relation("CrmContactMerge")
+  methods            CrmContactMethod[]
+  relationshipsFrom  CrmContactRelationship[] @relation("CrmRelPrimary")
+  relationshipsTo    CrmContactRelationship[] @relation("CrmRelRelated")
+  leads              CrmLeadRecord[]
+  deals              CrmDeal[]
+  tasks              CrmFollowUpTask[]
+  trialBookings      CrmTrialBooking[]
+  quotations         CrmQuotation[]
+  conversions        CrmLeadConversion[]
+  activities         CrmActivity[]
+  consents           CrmCommunicationConsent[]
+  inboundEvents      CrmInboundEvent[]
+  conversationRefs   CrmConversationReference[]
+
+  @@unique([organizationId, contactCode])
+  @@index([organizationId, normalizedPhone])
+  @@index([organizationId, normalizedE164])
+  @@index([organizationId, normalizedEmail])
+  @@index([organizationId, customerId])
+}
+
+model CrmContactMethod {
+  id              String               @id @default(cuid())
+  organizationId  String
+  contactId       String
+  kind            CrmContactMethodKind
+  rawValue        String
+  normalizedValue String
+  isPrimary       Boolean              @default(false)
+  isVerified      Boolean              @default(false)
+  createdAt       DateTime             @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  contact      CrmContact   @relation(fields: [contactId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, kind, normalizedValue, contactId])
+  @@index([organizationId, kind, normalizedValue])
+  @@index([contactId])
+}
+
+model CrmContactRelationship {
+  id               String   @id @default(cuid())
+  organizationId   String
+  primaryContactId String
+  relatedContactId String
+  relationLabel    String   // SPOUSE | PARENT | CHILD | CORPORATE_HR | REFERRER | FRIEND
+  notes            String?
+  createdAt        DateTime @default(now())
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  primaryContact CrmContact   @relation("CrmRelPrimary", fields: [primaryContactId], references: [id], onDelete: Cascade)
+  relatedContact CrmContact   @relation("CrmRelRelated", fields: [relatedContactId], references: [id], onDelete: Cascade)
+
+  @@unique([primaryContactId, relatedContactId, relationLabel])
+  @@index([organizationId, primaryContactId])
+}
+
+model CrmLeadSourceConfig {
+  id                String            @id @default(cuid())
+  organizationId    String
+  branchId          String?
+  code              String
+  name              String
+  category          CrmSourceCategory
+  defaultCampaign   String?
+  isActive          Boolean           @default(true)
+  isArchived        Boolean           @default(false)
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch       Branch?      @relation(fields: [branchId], references: [id], onDelete: SetNull)
+
+  @@unique([organizationId, code])
+  @@index([organizationId, category, isActive])
+}
+
+model CrmPipeline {
+  id             String                 @id @default(cuid())
+  organizationId String
+  code           String
+  name           String
+  serviceKind    CrmPipelineServiceKind @default(MEMBERSHIP)
+  isDefault      Boolean                @default(false)
+  isArchived     Boolean                @default(false)
+  version        Int                    @default(1)
+  createdAt      DateTime               @default(now())
+  updatedAt      DateTime               @updatedAt
+
+  organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  stages       CrmPipelineStage[]
+  leads        CrmLeadRecord[]
+  deals        CrmDeal[]
+
+  @@unique([organizationId, code])
+  @@index([organizationId, serviceKind, isDefault])
+}
+
+model CrmPipelineStage {
+  id                    String           @id @default(cuid())
+  organizationId        String
+  pipelineId            String
+  code                  String
+  name                  String
+  displayOrder          Int
+  colorHex              String           @default("#D4F95A")
+  category              CrmStageCategory @default(OPEN)
+  probabilityPct        Int              @default(20)
+  slaMinutes            Int?
+  requiredFieldsJson    String?          // JSON string[]
+  allowedFromJson       String?          // optional stageId[] restriction
+  entryActionNote       String?
+  exitActionNote        String?
+  isActive              Boolean          @default(true)
+  isArchived            Boolean          @default(false)
+  createdAt             DateTime         @default(now())
+  updatedAt             DateTime         @updatedAt
+
+  organization    Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  pipeline        CrmPipeline          @relation(fields: [pipelineId], references: [id], onDelete: Cascade)
+  leads           CrmLeadRecord[]
+  deals           CrmDeal[]
+  transitionsFrom CrmStageTransition[] @relation("CrmTransFrom")
+  transitionsTo   CrmStageTransition[] @relation("CrmTransTo")
+  slaPolicies     CrmSlaPolicy[]
+
+  @@unique([pipelineId, code])
+  @@index([pipelineId, isArchived, displayOrder])
+}
+
+model CrmLostReason {
+  id             String   @id @default(cuid())
+  organizationId String
+  code           String
+  label          String
+  isSystem       Boolean  @default(false)
+  isArchived     Boolean  @default(false)
+  createdAt      DateTime @default(now())
+
+  organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  leads        CrmLeadRecord[]
+  deals        CrmDeal[]
+
+  @@unique([organizationId, code])
+}
+
+model CrmTag {
+  id             String   @id @default(cuid())
+  organizationId String
+  code           String
+  label          String
+  colorHex       String   @default("#E6E6E2")
+  isSystem       Boolean  @default(false)
+  isArchived     Boolean  @default(false)
+  createdAt      DateTime @default(now())
+
+  organization Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  entities     CrmEntityTag[]
+
+  @@unique([organizationId, code])
+}
+
+model CrmEntityTag {
+  id             String   @id @default(cuid())
+  organizationId String
+  tagId          String
+  entityType     String   // LEAD | CONTACT | DEAL | CUSTOMER
+  entityId       String
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  tag          CrmTag       @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@unique([tagId, entityType, entityId])
+  @@index([organizationId, entityType, entityId])
+}
+
+model CrmCustomFieldDefinition {
+  id             String             @id @default(cuid())
+  organizationId String
+  targetEntity   String             // LEAD | CONTACT | DEAL
+  fieldKey       String
+  label          String
+  fieldType      CrmCustomFieldType
+  optionsJson    String?
+  defaultValue   String?
+  isRequired     Boolean            @default(false)
+  displayOrder   Int                @default(100)
+  isArchived     Boolean            @default(false)
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+
+  organization Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  values       CrmCustomFieldValue[]
+
+  @@unique([organizationId, targetEntity, fieldKey])
+  @@index([organizationId, targetEntity, isArchived, displayOrder])
+}
+
+model CrmCustomFieldValue {
+  id             String   @id @default(cuid())
+  organizationId String
+  definitionId   String
+  entityType     String   // LEAD | CONTACT | DEAL
+  entityId       String
+  valueJson      String?
+  updatedAt      DateTime @updatedAt
+
+  organization Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  definition   CrmCustomFieldDefinition @relation(fields: [definitionId], references: [id], onDelete: Cascade)
+
+  @@unique([definitionId, entityId])
+  @@index([organizationId, entityType, entityId])
+}
+
+model CrmSavedView {
+  id              String   @id @default(cuid())
+  organizationId  String
+  targetEntity    String   // LEAD | CONTACT | DEAL | TASK
+  name            String
+  slug            String?
+  filtersJson     String
+  columnsJson     String?
+  isShared        Boolean  @default(true)
+  ownerUserId     String
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, targetEntity, isShared])
+}
+
+model CrmLeadRecord {
+  id                     String                   @id @default(cuid())
+  organizationId         String
+  branchId               String
+  contactId              String
+  customerId             String?
+  pipelineId             String
+  currentStageId         String
+  assignedToUserId       String?
+  leadNumber             String
+  fullName               String?                  // nullable when inbound channel enquiry omits name
+  displayPhone           String?
+  normalizedPhone        String?
+  normalizedE164         String?
+  email                  String?
+  normalizedEmail        String?
+  preferredLanguage      String?
+  preferredChannel       PreferredContactChannel  @default(NONE)
+  originalSource         CrmSourceCategory        @default(MANUAL)
+  latestSource           CrmSourceCategory        @default(MANUAL)
+  sourceReference        String?
+  campaignName           String?
+  referralRef            String?
+  enquiryAt              DateTime                 @default(now())
+  membershipInterest     String?
+  ptInterest             Boolean                  @default(false)
+  preferredLocation      String?
+  preferredJoiningDate   DateTime?                @db.Date
+  budgetNote             String?                  // voluntary user-supplied budget info
+  estimatedValuePaise    BigInt                   @default(0) @db.BigInt
+  status                 CrmLeadStatus            @default(OPEN)
+  priority               CrmPriority              @default(MEDIUM)
+  nextFollowUpAt         DateTime?
+  lastContactAt          DateTime?
+  firstAssignedAt        DateTime?
+  firstResponseAt        DateTime?
+  stageEnteredAt         DateTime                 @default(now())
+  qualifiedAt            DateTime?
+  convertedAt            DateTime?
+  lostAt                 DateTime?
+  lostReasonId           String?
+  lostReasonDetail       String?
+  disqualifyReason       String?
+  archivedAt             DateTime?
+  mergedIntoLeadId       String?
+  notes                  String?
+  reviewRequired         Boolean                  @default(false)
+  detectedIntent         String?
+  classificationVersion  String?
+  isDuplicateDismissed   Boolean                  @default(false)
+  version                Int                      @default(1)
+  createdByUserId        String
+  createdAt              DateTime                 @default(now())
+  updatedAt              DateTime                 @updatedAt
+
+  organization        Organization               @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch              Branch                     @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  contact             CrmContact                 @relation(fields: [contactId], references: [id], onDelete: Restrict)
+  customer            Customer?                  @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  pipeline            CrmPipeline                @relation(fields: [pipelineId], references: [id], onDelete: Restrict)
+  currentStage        CrmPipelineStage           @relation(fields: [currentStageId], references: [id], onDelete: Restrict)
+  assignedTo          User?                      @relation("CrmLeadAssignee", fields: [assignedToUserId], references: [id], onDelete: SetNull)
+  lostReason          CrmLostReason?             @relation(fields: [lostReasonId], references: [id], onDelete: SetNull)
+  mergedInto          CrmLeadRecord?             @relation("CrmLeadMerge", fields: [mergedIntoLeadId], references: [id], onDelete: SetNull)
+  mergedFrom          CrmLeadRecord[]            @relation("CrmLeadMerge")
+  deals               CrmDeal[]
+  stageTransitions    CrmStageTransition[]
+  activities          CrmActivity[]
+  tasks               CrmFollowUpTask[]
+  trialBookings       CrmTrialBooking[]
+  quotations          CrmQuotation[]
+  conversions         CrmLeadConversion[]
+  classifications     CrmClassificationResult[]
+  inboundCreatedFrom  CrmInboundEvent[]          @relation("CrmInboundCreatedLead")
+  messageDrafts       CrmMessageDraft[]
+
+  @@unique([organizationId, leadNumber])
+  @@index([organizationId, branchId, status, enquiryAt])
+  @@index([organizationId, currentStageId, updatedAt])
+  @@index([organizationId, assignedToUserId, status])
+  @@index([organizationId, normalizedPhone])
+  @@index([organizationId, reviewRequired])
+}
+
+model CrmDeal {
+  id                  String                 @id @default(cuid())
+  organizationId      String
+  legalEntityId       String
+  branchId            String
+  contactId           String
+  leadId              String?
+  customerId          String?
+  pipelineId          String
+  currentStageId      String
+  assignedToUserId    String?
+  dealNumber          String
+  dealName            String
+  serviceKind         CrmPipelineServiceKind @default(MEMBERSHIP)
+  interestedPlanId    String?
+  interestedPackageId String?
+  estimatedValuePaise BigInt                 @default(0) @db.BigInt
+  currency            String                 @default("INR")
+  probabilityPct      Int                    @default(25)
+  expectedCloseDate   DateTime?              @db.Date
+  priority            CrmPriority            @default(MEDIUM)
+  status              CrmDealStatus          @default(OPEN)
+  stageEnteredAt      DateTime               @default(now())
+  wonAt               DateTime?
+  lostAt              DateTime?
+  lostReasonId        String?
+  lostReasonDetail    String?
+  version             Int                    @default(1)
+  createdByUserId     String
+  createdAt           DateTime               @default(now())
+  updatedAt           DateTime               @updatedAt
+
+  organization      Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  legalEntity       LegalEntity          @relation(fields: [legalEntityId], references: [id], onDelete: Cascade)
+  branch            Branch               @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  contact           CrmContact           @relation(fields: [contactId], references: [id], onDelete: Restrict)
+  lead              CrmLeadRecord?       @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  customer          Customer?            @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  pipeline          CrmPipeline          @relation(fields: [pipelineId], references: [id], onDelete: Restrict)
+  currentStage      CrmPipelineStage     @relation(fields: [currentStageId], references: [id], onDelete: Restrict)
+  assignedTo        User?                @relation("CrmDealAssignee", fields: [assignedToUserId], references: [id], onDelete: SetNull)
+  interestedPlan    MembershipPlan?      @relation(fields: [interestedPlanId], references: [id], onDelete: SetNull)
+  interestedPackage TrainingPackage?     @relation(fields: [interestedPackageId], references: [id], onDelete: SetNull)
+  lostReason        CrmLostReason?       @relation(fields: [lostReasonId], references: [id], onDelete: SetNull)
+  stageTransitions  CrmStageTransition[]
+  quotations        CrmQuotation[]
+  tasks             CrmFollowUpTask[]
+  activities        CrmActivity[]
+  conversions       CrmLeadConversion[]
+
+  @@unique([organizationId, dealNumber])
+  @@index([organizationId, branchId, status])
+  @@index([organizationId, currentStageId])
+  @@index([organizationId, leadId])
+}
+
+model CrmStageTransition {
+  id                         String   @id @default(cuid())
+  organizationId             String
+  entityType                 String   // LEAD | DEAL
+  leadId                     String?
+  dealId                     String?
+  fromStageId                String?
+  toStageId                  String
+  timeInPreviousStageSeconds Int?
+  reason                     String?
+  idempotencyKey             String?
+  changedByUserId            String?
+  changedAt                  DateTime @default(now())
+
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  lead         CrmLeadRecord?    @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  deal         CrmDeal?          @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  fromStage    CrmPipelineStage? @relation("CrmTransFrom", fields: [fromStageId], references: [id], onDelete: SetNull)
+  toStage      CrmPipelineStage  @relation("CrmTransTo", fields: [toStageId], references: [id], onDelete: Restrict)
+  changedBy    User?             @relation("CrmStageActor", fields: [changedByUserId], references: [id], onDelete: SetNull)
+
+  @@unique([organizationId, idempotencyKey])
+  @@index([leadId, changedAt])
+  @@index([dealId, changedAt])
+}
+
+model CrmActivity {
+  id                    String          @id @default(cuid())
+  organizationId        String
+  contactId             String?
+  leadId                String?
+  dealId                String?
+  customerId            String?
+  kind                  CrmActivityKind
+  summary               String
+  detail                String?
+  previousValueJson     String?
+  newValueJson          String?
+  visibilityScope       String          @default("BUSINESS_TEAM")
+  systemSource          String          @default("MANUAL") // MANUAL | SYSTEM | WHATSAPP_MOCK | INSTAGRAM_MOCK | FINANCE
+  isVerifiedIntegration Boolean         @default(false)
+  referenceType         String?
+  referenceId           String?
+  dedupeKey             String?
+  actorUserId           String?
+  occurredAt            DateTime        @default(now())
+
+  organization Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  contact      CrmContact?    @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  lead         CrmLeadRecord? @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  deal         CrmDeal?       @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  customer     Customer?      @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  actor        User?          @relation("CrmActivityActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@unique([organizationId, dedupeKey])
+  @@index([organizationId, leadId, occurredAt])
+  @@index([organizationId, contactId, occurredAt])
+  @@index([organizationId, customerId, occurredAt])
+}
+
+model CrmFollowUpTask {
+  id                String        @id @default(cuid())
+  organizationId    String
+  branchId          String
+  leadId            String?
+  dealId            String?
+  contactId         String?
+  customerId        String?
+  taskType          CrmTaskType   @default(CONTACT_NEW_LEAD)
+  title             String
+  description       String?
+  assignedToUserId  String?
+  priority          CrmPriority   @default(MEDIUM)
+  dueAt             DateTime
+  remindAt          DateTime?
+  status            CrmTaskStatus @default(OPEN)
+  completionNotes   String?
+  completedByUserId String?
+  completedAt       DateTime?
+  slaDueAt          DateTime?
+  slaBreachedAt     DateTime?
+  escalatedAt       DateTime?
+  dedupeKey         String?
+  createdByUserId   String
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  organization Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch       Branch         @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  lead         CrmLeadRecord? @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  deal         CrmDeal?       @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  contact      CrmContact?    @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  customer     Customer?      @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  assignedTo   User?          @relation("CrmTaskAssignee", fields: [assignedToUserId], references: [id], onDelete: SetNull)
+  completedBy  User?          @relation("CrmTaskCompletor", fields: [completedByUserId], references: [id], onDelete: SetNull)
+
+  @@unique([organizationId, dedupeKey])
+  @@index([organizationId, branchId, status, dueAt])
+  @@index([assignedToUserId, status, dueAt])
+}
+
+model CrmBusinessHoursConfig {
+  id             String   @id @default(cuid())
+  organizationId String
+  branchId       String?
+  timezone       String   @default("Asia/Kolkata")
+  weeklyHoursJson String  // {"mon":{"start":"06:00","end":"22:00"},...}
+  holidaysJson   String?  // ["2026-01-26", ...]
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch       Branch?      @relation(fields: [branchId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, branchId])
+}
+
+model CrmSlaPolicy {
+  id                  String       @id @default(cuid())
+  organizationId      String
+  branchId            String?
+  name                String
+  stageId             String?
+  priority            CrmPriority?
+  firstResponseMins   Int          @default(30)
+  nextActionHours     Int          @default(24)
+  pauseWhenSnoozed    Boolean      @default(true)
+  escalateToManager   Boolean      @default(true)
+  isActive            Boolean      @default(true)
+  createdAt           DateTime     @default(now())
+  updatedAt           DateTime     @updatedAt
+
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch       Branch?           @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  stage        CrmPipelineStage? @relation(fields: [stageId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, isActive])
+}
+
+model CrmAssignmentRule {
+  id                  String                @id @default(cuid())
+  organizationId      String
+  branchId            String?
+  name                String
+  strategy            CrmAssignmentStrategy @default(ROUND_ROBIN)
+  serviceKind         CrmPipelineServiceKind?
+  language            String?
+  eligibleUserIdsJson String                // JSON userId[]
+  roundRobinCursor    Int                   @default(0)
+  priorityOrder       Int                   @default(100)
+  isActive            Boolean               @default(true)
+  version             Int                   @default(1)
+  createdAt           DateTime              @default(now())
+  updatedAt           DateTime              @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch       Branch?      @relation(fields: [branchId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, branchId, isActive, priorityOrder])
+}
+
+model CrmTrialBooking {
+  id                  String         @id @default(cuid())
+  organizationId      String
+  legalEntityId       String
+  branchId            String
+  leadId              String
+  contactId           String
+  customerId          String?
+  trialType           CrmTrialType   @default(FREE_TRIAL)
+  assignedStaffUserId String?
+  scheduledStartAt    DateTime
+  scheduledEndAt      DateTime
+  durationMinutes     Int            @default(60)
+  status              CrmTrialStatus @default(REQUESTED)
+  notes               String?
+  offerQuotationId    String?
+  invoiceId           String?
+  temporaryPassCode   String?
+  passExpiresAt       DateTime?
+  completedAt         DateTime?
+  cancelledAt         DateTime?
+  createdByUserId     String
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
+
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  legalEntity    LegalEntity   @relation(fields: [legalEntityId], references: [id], onDelete: Cascade)
+  branch         Branch        @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  lead           CrmLeadRecord @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  contact        CrmContact    @relation(fields: [contactId], references: [id], onDelete: Restrict)
+  customer       Customer?     @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  assignedStaff  User?         @relation("CrmTrialStaff", fields: [assignedStaffUserId], references: [id], onDelete: SetNull)
+  offerQuotation CrmQuotation? @relation("CrmTrialOfferQuote", fields: [offerQuotationId], references: [id], onDelete: SetNull)
+  invoice        Invoice?      @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, branchId, scheduledStartAt, status])
+  @@index([assignedStaffUserId, scheduledStartAt, status])
+  @@index([leadId])
+}
+
+model CrmQuotation {
+  id                       String             @id @default(cuid())
+  organizationId           String
+  legalEntityId            String
+  branchId                 String
+  leadId                   String?
+  dealId                   String?
+  contactId                String
+  customerId               String?
+  quotationNumber          String
+  versionNumber            Int                @default(1)
+  status                   CrmQuotationStatus @default(DRAFT)
+  issueDate                DateTime           @db.Date
+  expiryDate               DateTime           @db.Date
+  currency                 String             @default("INR")
+  taxMode                  TaxMode            @default(NONE)
+  subtotalPaise            BigInt             @db.BigInt
+  discountPaise            BigInt             @default(0) @db.BigInt
+  discountRequiresApproval Boolean            @default(false)
+  taxTotalPaise            BigInt             @default(0) @db.BigInt
+  grandTotalPaise          BigInt             @db.BigInt
+  terms                    String?
+  notes                    String?
+  preparedByUserId         String
+  approvedByUserId         String?
+  approvedAt               DateTime?
+  acceptedAt               DateTime?
+  convertedInvoiceId       String?
+  createdAt                DateTime           @default(now())
+  updatedAt                DateTime           @updatedAt
+
+  organization     Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  legalEntity      LegalEntity        @relation(fields: [legalEntityId], references: [id], onDelete: Cascade)
+  branch           Branch             @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  lead             CrmLeadRecord?     @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  deal             CrmDeal?           @relation(fields: [dealId], references: [id], onDelete: SetNull)
+  contact          CrmContact         @relation(fields: [contactId], references: [id], onDelete: Restrict)
+  customer         Customer?          @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  preparedBy       User               @relation("CrmQuotePreparer", fields: [preparedByUserId], references: [id], onDelete: Restrict)
+  approvedBy       User?              @relation("CrmQuoteApprover", fields: [approvedByUserId], references: [id], onDelete: SetNull)
+  convertedInvoice Invoice?           @relation("CrmQuoteInvoice", fields: [convertedInvoiceId], references: [id], onDelete: SetNull)
+  lines            CrmQuotationLine[]
+  trialOffers      CrmTrialBooking[]  @relation("CrmTrialOfferQuote")
+  conversions      CrmLeadConversion[]
+
+  @@unique([legalEntityId, quotationNumber])
+  @@index([organizationId, status, issueDate])
+  @@index([leadId])
+  @@index([dealId])
+}
+
+model CrmQuotationLine {
+  id                String          @id @default(cuid())
+  organizationId    String
+  quotationId       String
+  lineOrder         Int
+  itemType          String          // MEMBERSHIP_PLAN | PT_PACKAGE | GROUP_CLASS | CUSTOM_SERVICE
+  membershipPlanId  String?
+  trainingPackageId String?
+  description       String
+  quantity          Decimal         @db.Decimal(12, 4)
+  unitPricePaise    BigInt          @db.BigInt
+  discountPaise     BigInt          @default(0) @db.BigInt
+  taxCodeId         String?
+  taxMode           TaxMode         @default(NONE)
+  taxableBasePaise  BigInt          @db.BigInt
+  taxPaise          BigInt          @default(0) @db.BigInt
+  lineTotalPaise    BigInt          @db.BigInt
+
+  organization    Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  quotation       CrmQuotation     @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  membershipPlan  MembershipPlan?  @relation(fields: [membershipPlanId], references: [id], onDelete: SetNull)
+  trainingPackage TrainingPackage? @relation(fields: [trainingPackageId], references: [id], onDelete: SetNull)
+
+  @@unique([quotationId, lineOrder])
+}
+
+model CrmLeadConversion {
+  id                    String             @id @default(cuid())
+  organizationId        String
+  legalEntityId         String
+  idempotencyKey        String
+  leadId                String
+  dealId                String?
+  contactId             String
+  customerId            String
+  quotationId           String?
+  membershipPlanId      String?
+  membershipContractId  String?
+  trainingPackageId     String?
+  ptContractId          String?
+  invoiceId             String?
+  originalSource        CrmSourceCategory
+  assignedEmployeeId    String?
+  status                String             @default("COMPLETED") // COMPLETED | PARTIAL_INCOMPLETE
+  commercialAmountPaise BigInt             @db.BigInt
+  paymentStatus         String             @default("UNPAID")
+  convertedByUserId     String
+  convertedAt           DateTime           @default(now())
+
+  organization       Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  legalEntity        LegalEntity              @relation(fields: [legalEntityId], references: [id], onDelete: Cascade)
+  lead               CrmLeadRecord            @relation(fields: [leadId], references: [id], onDelete: Restrict)
+  deal               CrmDeal?                 @relation(fields: [dealId], references: [id], onDelete: SetNull)
+  contact            CrmContact               @relation(fields: [contactId], references: [id], onDelete: Restrict)
+  customer           Customer                 @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  quotation          CrmQuotation?            @relation(fields: [quotationId], references: [id], onDelete: SetNull)
+  membershipPlan     MembershipPlan?          @relation(fields: [membershipPlanId], references: [id], onDelete: SetNull)
+  membershipContract MembershipContract?      @relation(fields: [membershipContractId], references: [id], onDelete: SetNull)
+  trainingPackage    TrainingPackage?         @relation(fields: [trainingPackageId], references: [id], onDelete: SetNull)
+  ptContract         TrainingPackageContract? @relation(fields: [ptContractId], references: [id], onDelete: SetNull)
+  invoice            Invoice?                 @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  convertedBy        User                     @relation("CrmConversionActor", fields: [convertedByUserId], references: [id], onDelete: Restrict)
+
+  @@unique([organizationId, idempotencyKey])
+  @@index([organizationId, convertedAt])
+  @@index([leadId])
+}
+
+model CrmClassificationRule {
+  id               String   @id @default(cuid())
+  organizationId   String
+  code             String
+  name             String
+  languageHint     String   @default("multi") // en | ta | hi | multi
+  intentCategory   String   // MEMBERSHIP_PRICING | PERSONAL_TRAINING | TRIAL_REQUEST | LOCATION | HOURS | RENEWAL | COMPLAINT | CANCELLATION | PAYMENT | GROUP_CLASS | ONLINE_COACHING | EQUIPMENT | GENERAL | UNCLASSIFIED
+  patternsJson     String   // string[] keywords/phrases
+  suggestedTagsJson String?
+  suggestedAction  String?
+  ruleStrengthPct  Int      @default(80)
+  priorityOrder    Int      @default(100)
+  isActive         Boolean  @default(true)
+  version          String   @default("det-v1")
+  createdAt        DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, code])
+  @@index([organizationId, isActive, priorityOrder])
+}
+
+model CrmClassificationResult {
+  id                String   @id @default(cuid())
+  organizationId    String
+  leadId            String?
+  inboundEventId    String?
+  rawText           String
+  detectedIntent    String
+  secondaryIntent   String?
+  ruleStrengthLabel String   // HIGH_RULE_MATCH | MEDIUM_RULE_MATCH | LOW_CONFIDENCE
+  confidenceScore   Int
+  matchedRuleCode   String?
+  suggestedTagsJson String?
+  suggestedAction   String?
+  suggestedStageCode String?
+  reviewRequired    Boolean  @default(false)
+  reviewedByUserId  String?
+  reviewedAt        DateTime?
+  classifierVersion String   @default("det-v1")
+  providerKind      String   @default("DETERMINISTIC")
+  createdAt         DateTime @default(now())
+
+  organization Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  lead         CrmLeadRecord?   @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  inboundEvent CrmInboundEvent? @relation(fields: [inboundEventId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, reviewRequired, createdAt])
+}
+
+model CrmCommunicationConsent {
+  id                      String                  @id @default(cuid())
+  organizationId          String
+  contactId               String?
+  customerId              String?
+  operationalOptIn        Boolean                 @default(true)
+  membershipRemindersOptIn Boolean                @default(false)
+  paymentNoticesOptIn     Boolean                 @default(false)
+  trialFollowUpOptIn      Boolean                 @default(false)
+  promotionalOptIn        Boolean                 @default(false)
+  preferredChannel        PreferredContactChannel @default(NONE)
+  globalOptOut            Boolean                 @default(false)
+  consentSource           String                  @default("MANUAL")
+  consentedAt             DateTime?
+  revokedAt               DateTime?
+  updatedByUserId         String?
+  updatedAt               DateTime                @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  contact      CrmContact?  @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  customer     Customer?    @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, contactId])
+  @@unique([organizationId, customerId])
+}
+
+model CrmInboundEvent {
+  id                    String            @id @default(cuid())
+  organizationId        String
+  branchId              String?
+  channel               CrmInboundChannel
+  provider              String            // OPENWA_MOCK | META_IG_MOCK | WEB_FORM
+  channelAccountId      String
+  providerEventId       String
+  providerMessageId     String?
+  senderRawId           String
+  senderNormalizedPhone String?
+  senderLid             String?
+  senderDisplayName     String?
+  messageType           String            @default("text")
+  bodyText              String
+  attachmentsMetaJson   String?
+  replyRef              String?
+  deliveryMetaJson      String?
+  eventTimestamp        DateTime
+  receivedAt            DateTime          @default(now())
+  isSimulated           Boolean           @default(true)
+  processingStatus      String            @default("PROCESSED_MOCK")
+  contactId             String?
+  customerId            String?
+  createdLeadId         String?
+
+  organization     Organization              @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch           Branch?                   @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  contact          CrmContact?               @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  customer         Customer?                 @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  createdLead      CrmLeadRecord?            @relation("CrmInboundCreatedLead", fields: [createdLeadId], references: [id], onDelete: SetNull)
+  classifications  CrmClassificationResult[]
+
+  @@unique([organizationId, provider, providerEventId])
+  @@index([organizationId, branchId, receivedAt])
+}
+
+model CrmConversationReference {
+  id                  String            @id @default(cuid())
+  organizationId      String
+  branchId            String?
+  channel             CrmInboundChannel
+  externalAccountId   String
+  externalThreadId    String
+  contactId           String?
+  lastMessageAt       DateTime?
+  isSimulated         Boolean           @default(true)
+  createdAt           DateTime          @default(now())
+
+  organization Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch       Branch?          @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  contact      CrmContact?      @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  drafts       CrmMessageDraft[]
+
+  @@unique([organizationId, channel, externalThreadId])
+  @@index([contactId])
+}
+
+model CrmMessageDraft {
+  id              String            @id @default(cuid())
+  organizationId  String
+  conversationId  String?
+  leadId          String?
+  channel         CrmInboundChannel
+  draftBody       String
+  source          String            @default("RULE_SUGGESTION") // RULE_SUGGESTION | USER_DRAFT
+  status          String            @default("DRAFT") // DRAFT | APPROVED_FOR_PHASE6 | DISCARDED
+  createdByUserId String?
+  createdAt       DateTime          @default(now())
+
+  organization Organization              @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  conversation CrmConversationReference? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  lead         CrmLeadRecord?            @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, leadId, status])
+}
+
+model CrmAutomationRule {
+  id               String   @id @default(cuid())
+  organizationId   String
+  branchId         String?
+  name             String
+  triggerEvent     String   // LEAD_CREATED | STAGE_CHANGED | TRIAL_COMPLETED | QUOTATION_ACCEPTED | etc.
+  conditionsJson   String
+  actionsJson      String
+  stopConditionsJson String?
+  version          Int      @default(1)
+  isActive         Boolean  @default(true)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch       Branch?            @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  runs         CrmAutomationRun[]
+
+  @@index([organizationId, triggerEvent, isActive])
+}
+
+model CrmAutomationRun {
+  id             String   @id @default(cuid())
+  organizationId String
+  ruleId         String
+  ruleVersion    Int
+  triggerEvent   String
+  entityType     String
+  entityId       String
+  dedupeKey      String
+  outcome        String   // EXECUTED_INTERNAL | EXECUTED_MOCK | SKIPPED_LOOP_GUARD | SKIPPED_CONSENT
+  detailJson     String?
+  executedAt     DateTime @default(now())
+
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  rule         CrmAutomationRule @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, dedupeKey])
+  @@index([ruleId, executedAt])
+}
+
+model CrmImportBatch {
+  id               String            @id @default(cuid())
+  organizationId   String
+  branchId         String
+  sourceCategory   CrmSourceCategory @default(MANUAL)
+  fileHash         String
+  fileName         String
+  totalRows        Int               @default(0)
+  createdCount     Int               @default(0)
+  skippedDupCount  Int               @default(0)
+  errorCount       Int               @default(0)
+  errorsJson       String?
+  importedByUserId String
+  createdAt        DateTime          @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch       Branch       @relation(fields: [branchId], references: [id], onDelete: Restrict)
+
+  @@unique([organizationId, fileHash])
+  @@index([organizationId, createdAt])
 }
