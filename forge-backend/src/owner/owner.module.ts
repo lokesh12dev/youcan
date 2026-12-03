@@ -10,6 +10,15 @@ import { JournalEngineService } from './accounting/journal-engine.service';
 import { OpeningBalanceService } from './accounting/opening-balance.service';
 import { OwnerAuditController } from './audit/owner-audit.controller';
 import { OwnerAuditService } from './audit/owner-audit.service';
+import { CrmAutomationService } from './crm/crm-automation.service';
+import { CrmCommsClassificationService } from './crm/crm-comms-classification.service';
+import { CrmContactsService } from './crm/crm-contacts.service';
+import { CrmLeadsDealsService } from './crm/crm-leads-deals.service';
+import { CrmPipelinesService } from './crm/crm-pipelines.service';
+import { CrmQuotesConversionService } from './crm/crm-quotes-conversion.service';
+import { CrmReportsService } from './crm/crm-reports.service';
+import { CrmTasksTrialsService } from './crm/crm-tasks-trials.service';
+import { CrmController } from './crm/crm.controller';
 import { OwnerDashboardController } from './dashboard/owner-dashboard.controller';
 import { AttachmentsService } from './finance/attachments.service';
 import { BankingService } from './finance/banking.service';
@@ -42,6 +51,7 @@ import { OwnerRbacGuard } from './rbac/owner-rbac.guard';
     AccountingController,
     FinanceController,
     OperationsController,
+    CrmController,
     MemberPortalController,
     OwnerController, // legacy /owner/legacy/* preserved for backward reference
   ],
@@ -70,6 +80,14 @@ import { OwnerRbacGuard } from './rbac/owner-rbac.guard';
     AttendanceAccessService,
     PtOperationsService,
     RemindersService,
+    CrmAutomationService,
+    CrmPipelinesService,
+    CrmContactsService,
+    CrmLeadsDealsService,
+    CrmTasksTrialsService,
+    CrmQuotesConversionService,
+    CrmCommsClassificationService,
+    CrmReportsService,
   ],
   exports: [
     OwnerAuditService,
@@ -84,6 +102,13 @@ import { OwnerRbacGuard } from './rbac/owner-rbac.guard';
     AttendanceAccessService,
     PtOperationsService,
     RemindersService,
+    CrmPipelinesService,
+    CrmContactsService,
+    CrmLeadsDealsService,
+    CrmTasksTrialsService,
+    CrmQuotesConversionService,
+    CrmCommsClassificationService,
+    CrmReportsService,
   ],
 })
 export class OwnerModule {}

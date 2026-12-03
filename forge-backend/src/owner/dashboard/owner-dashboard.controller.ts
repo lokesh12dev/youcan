@@ -219,6 +219,11 @@ export class OwnerDashboardController {
       liveFloorCount,
       todayPtCount,
       pendingFreezeReqsCount,
+      crmOpenLeadsCount,
+      crmPendingTasksCount,
+      crmOverdueTasksCount,
+      crmTrialsTodayCount,
+      crmReviewQueueCount,
     ] = await Promise.all([
       this.prisma.customer.count({
         where: {
@@ -319,6 +324,42 @@ export class OwnerDashboardController {
         where: {
           organizationId: org.id,
           status: 'REQUESTED',
+        },
+      }),
+      this.prisma.crmLeadRecord.count({
+        where: {
+          organizationId: org.id,
+          status: { in: ['OPEN', 'QUALIFIED'] },
+          ...(branchIdListFilter ? { branchId: branchIdListFilter } : {}),
+        },
+      }),
+      this.prisma.crmFollowUpTask.count({
+        where: {
+          organizationId: org.id,
+          status: { in: ['OPEN', 'IN_PROGRESS', 'WAITING'] },
+          ...(branchIdListFilter ? { branchId: branchIdListFilter } : {}),
+        },
+      }),
+      this.prisma.crmFollowUpTask.count({
+        where: {
+          organizationId: org.id,
+          status: { in: ['OPEN', 'IN_PROGRESS', 'WAITING'] },
+          dueAt: { lt: nowUtc },
+          ...(branchIdListFilter ? { branchId: branchIdListFilter } : {}),
+        },
+      }),
+      this.prisma.crmTrialBooking.count({
+        where: {
+          organizationId: org.id,
+          status: { in: ['REQUESTED', 'CONFIRMED', 'RESCHEDULED'] },
+          scheduledStartAt: { gte: todayUtc, lt: tomorrowUtc },
+          ...(branchIdListFilter ? { branchId: branchIdListFilter } : {}),
+        },
+      }),
+      this.prisma.crmClassificationResult.count({
+        where: {
+          organizationId: org.id,
+          reviewRequired: true,
         },
       }),
     ]);
@@ -462,21 +503,21 @@ export class OwnerDashboardController {
       },
       {
         key: 'new_leads',
-        label: 'New Leads',
+        label: 'Open Leads',
         category: 'CRM',
-        status: 'UNCONFIGURED',
+        status: 'LIVE',
         scheduledPhase: 5,
-        value: null,
-        note: 'Requires Phase 5 Multi-Branch CRM Pipeline.',
+        value: String(crmOpenLeadsCount),
+        note: `${crmOpenLeadsCount} open/qualified pipeline enquiries (${crmTrialsTodayCount} trials scheduled today).`,
       },
       {
         key: 'pending_follow_ups',
         label: 'Pending Follow-Ups',
         category: 'CRM',
-        status: 'UNCONFIGURED',
+        status: 'LIVE',
         scheduledPhase: 5,
-        value: null,
-        note: 'Requires Phase 5 Lead SLA & Follow-Up Scheduler.',
+        value: String(crmPendingTasksCount),
+        note: `${crmOverdueTasksCount} overdue SLA follow-up task(s); ${crmReviewQueueCount} enquiry classification review(s).`,
       },
       {
         key: 'low_inventory',
@@ -507,6 +548,24 @@ export class OwnerDashboardController {
       targetRoute: string;
     }> = [];
 
+    if (crmOverdueTasksCount > 0) {
+      todaysActions.push({
+        id: 'crm-overdue-followups',
+        title: `${crmOverdueTasksCount} Overdue CRM Follow-Up Task${crmOverdueTasksCount === 1 ? '' : 's'}`,
+        detail: 'Complete overdue lead callbacks or review SLA escalations in CRM -> Follow-Ups.',
+        severity: 'ACTION',
+        targetRoute: '/owner/crm',
+      });
+    }
+    if (crmReviewQueueCount > 0) {
+      todaysActions.push({
+        id: 'crm-classification-review',
+        title: `${crmReviewQueueCount} Ambiguous Enquiry Classification${crmReviewQueueCount === 1 ? '' : 's'}`,
+        detail: 'Verify deterministic intent labels under CRM -> Inbound & Classifier.',
+        severity: 'ACTION',
+        targetRoute: '/owner/crm',
+      });
+    }
     if (pendingFreezeReqsCount > 0) {
       todaysActions.push({
         id: 'pending-freeze-requests',
@@ -580,7 +639,7 @@ export class OwnerDashboardController {
     });
 
     return {
-      phase: 3,
+      phase: 5,
       organization: {
         id: org.id,
         name: org.name,
