@@ -25,3 +25,20 @@ Connect Socket.IO to namespace `/space` with `auth.token`. Send `typing` with `r
 ## Instagram webhook contract
 
 Scoped and global webhook routes verify the signature over the request bytes and resolve the provider account in the signed event. A mismatched scoped account returns a result with status `NO_CHANNEL_ACCOUNT`. A repeated event returns `DUPLICATE_SKIPPED`. Duplicate delivery and CRM mutation share a transaction. A conversation with no matched configured branch stays unassigned and makes no branch-scoped CRM lead automatically.
+
+## Phase 8 inventory setup
+
+The paths below use the existing Owner workspace flags and permissions. They provide master records for future purchasing and stock operations.
+
+| Method and path under /owner/organizations/:orgId | Contract |
+| --- | --- |
+| GET /inventory/products | Requires INVENTORY_READ. Lists organization products in SKU order. An item has id, organizationId, sku, name, unit and createdAt. |
+| POST /inventory/products | Requires INVENTORY_WRITE and all-branch scope because products are shared across the organization. Send sku, name and unit. |
+| GET /branches/:branchId/inventory/warehouses | Requires INVENTORY_READ and access to the requested branch. Lists warehouses in code order. An item has id, organizationId, branchId, code, name and createdAt. |
+| POST /branches/:branchId/inventory/warehouses | Requires INVENTORY_WRITE and access to the requested branch. Send code and name. |
+
+Lists return `{items, nextCursor}`. Pass the previous cursor as `after` and an optional integer `limit` between 1 and 100. The default is 50. SKU and warehouse codes are normalized to uppercase and accept letters, digits, dots, underscores and hyphens. Duplicate codes return 409 within their respective scopes. A record carries no stock balance. Stock and financial postings have separate acceptance gates.
+
+## Branch handoff
+
+Review `codex/forge-workstream-a` against recovery revision `00d4dc6` for backend integration. This worktree contains no Flutter or owner web source changes. The historical `codex/forge-takeover` branch has a separate migration also numbered `0011`. If any of its changes are later approved, reconcile the migration directories and test the resulting sequence on clean PostgreSQL before publishing the integration revision.

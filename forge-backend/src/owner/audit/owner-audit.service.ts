@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { AuditOutcome } from '@prisma/client';
+import { AuditOutcome, Prisma } from '@prisma/client';
 import { redactSensitiveData } from '../../common/logging/pii-redactor';
 import { PrismaService } from '../../prisma/prisma.service';
 
@@ -21,12 +21,12 @@ export interface RecordAuditInput {
 export class OwnerAuditService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async record(input: RecordAuditInput) {
+  async record(input: RecordAuditInput, db: Prisma.TransactionClient = this.prisma) {
     const safeMetadata = input.metadata
       ? JSON.stringify(redactSensitiveData(input.metadata))
       : null;
 
-    return this.prisma.ownerAuditLog.create({
+    return db.ownerAuditLog.create({
       data: {
         organizationId: input.organizationId ?? null,
         branchId: input.branchId ?? null,

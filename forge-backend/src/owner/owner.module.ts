@@ -42,6 +42,7 @@ import { DebtService } from './finance/debt.service';
 import { ExpensesBudgetsService } from './finance/expenses-budgets.service';
 import { FinanceController } from './finance/finance.controller';
 import { PaymentAdapterService } from './finance/payment-adapter.service';
+import { InventoryController } from './inventory/inventory.controller';
 import { FutureInstagramProviderStub } from './messaging/future-provider.stub';
 import { InstagramTokenCryptoService } from './messaging/instagram-token-crypto.service';
 import { MetaInstagramProviderAdapter } from './messaging/meta-instagram-provider.adapter';
@@ -68,6 +69,7 @@ import { OwnerRbacGuard } from './rbac/owner-rbac.guard';
     OwnerMessagingController,
     AccountingController,
     FinanceController,
+    InventoryController,
     OperationsController,
     CrmController,
     CommunicationController,

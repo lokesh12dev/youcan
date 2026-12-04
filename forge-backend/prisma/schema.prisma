@@ -936,6 +936,7 @@ model Organization {
   updatedAt               DateTime @updatedAt
 
   owner            User                     @relation("OrganizationOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
+  inventoryProducts InventoryProduct[]
   legalEntities    LegalEntity[]
   branches         Branch[]
   memberships      OrgMembership[]
@@ -1163,6 +1164,7 @@ model Branch {
   updatedAt      DateTime     @updatedAt
 
   organization     Organization               @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  warehouses       InventoryWarehouse[]
   legalEntity      LegalEntity                @relation(fields: [legalEntityId], references: [id], onDelete: Restrict)
   directoryGym     Gym?                       @relation("DirectoryBranchLink", fields: [directoryGymId], references: [id], onDelete: SetNull)
   roleScopes       OrgMembershipBranchScope[]
@@ -1218,6 +1220,7 @@ model Branch {
   oauthAuthAttempts OAuthAuthorizationAttempt[]
 
   @@unique([organizationId, code])
+  @@unique([organizationId, id])
   @@index([organizationId, status])
   @@index([legalEntityId])
 }
@@ -5463,4 +5466,30 @@ model DataDeletionRequest {
   organization Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
 
   @@index([externalUserId, requestedAt])
+}
+
+model InventoryProduct {
+  id             String   @id @default(cuid())
+  organizationId String
+  sku            String
+  name           String
+  unit           String
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, sku])
+}
+
+model InventoryWarehouse {
+  id             String   @id @default(cuid())
+  organizationId String
+  branchId       String
+  code           String
+  name           String
+  createdAt      DateTime @default(now())
+
+  branch Branch @relation(fields: [organizationId, branchId], references: [organizationId, id], onDelete: Cascade)
+
+  @@unique([organizationId, branchId, code])
 }
