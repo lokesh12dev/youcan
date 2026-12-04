@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AuthModule } from '../auth/auth.module';
 import { MemberPortalController } from '../member-portal/member-portal.controller';
 import { AccountingDemoSeedService } from './accounting/accounting-demo-seed.service';
 import { AccountingPostingService } from './accounting/accounting-posting.service';
@@ -19,6 +20,15 @@ import { CrmQuotesConversionService } from './crm/crm-quotes-conversion.service'
 import { CrmReportsService } from './crm/crm-reports.service';
 import { CrmTasksTrialsService } from './crm/crm-tasks-trials.service';
 import { CrmController } from './crm/crm.controller';
+import { CommunicationChannelsService } from './communication/communication-channels.service';
+import { CommunicationConsentService } from './communication/communication-consent.service';
+import { CommunicationInboxService } from './communication/communication-inbox.service';
+import { CommunicationQueueBillingService } from './communication/communication-queue-billing.service';
+import { CommunicationTemplatesService } from './communication/communication-templates.service';
+import { CommunicationWorkflowsService } from './communication/communication-workflows.service';
+import { CommunicationController } from './communication/communication.controller';
+import { CommunicationGateway } from './communication/communication.gateway';
+import { OpenWaWebhookController } from './communication/openwa-webhook.controller';
 import { OwnerDashboardController } from './dashboard/owner-dashboard.controller';
 import { AttachmentsService } from './finance/attachments.service';
 import { BankingService } from './finance/banking.service';
@@ -28,6 +38,7 @@ import { DebtService } from './finance/debt.service';
 import { ExpensesBudgetsService } from './finance/expenses-budgets.service';
 import { FinanceController } from './finance/finance.controller';
 import { PaymentAdapterService } from './finance/payment-adapter.service';
+import { FutureInstagramProviderStub } from './messaging/future-provider.stub';
 import { MockMessagingProvider } from './messaging/mock-messaging.provider';
 import { OpenWaProviderAdapter } from './messaging/openwa-provider.adapter';
 import { OwnerMessagingController } from './messaging/owner-messaging.controller';
@@ -43,6 +54,7 @@ import { OwnerAccessService } from './rbac/owner-access.service';
 import { OwnerRbacGuard } from './rbac/owner-rbac.guard';
 
 @Module({
+  imports: [AuthModule],
   controllers: [
     OwnerDashboardController,
     OwnerOrgsController,
@@ -52,6 +64,8 @@ import { OwnerRbacGuard } from './rbac/owner-rbac.guard';
     FinanceController,
     OperationsController,
     CrmController,
+    CommunicationController,
+    OpenWaWebhookController,
     MemberPortalController,
     OwnerController, // legacy /owner/legacy/* preserved for backward reference
   ],
@@ -62,6 +76,7 @@ import { OwnerRbacGuard } from './rbac/owner-rbac.guard';
     OwnerOrgsService,
     MockMessagingProvider,
     OpenWaProviderAdapter,
+    FutureInstagramProviderStub,
     AccountingSetupService,
     FiscalPeriodService,
     JournalEngineService,
@@ -88,6 +103,13 @@ import { OwnerRbacGuard } from './rbac/owner-rbac.guard';
     CrmQuotesConversionService,
     CrmCommsClassificationService,
     CrmReportsService,
+    CommunicationGateway,
+    CommunicationConsentService,
+    CommunicationTemplatesService,
+    CommunicationChannelsService,
+    CommunicationInboxService,
+    CommunicationQueueBillingService,
+    CommunicationWorkflowsService,
   ],
   exports: [
     OwnerAuditService,
@@ -109,6 +131,12 @@ import { OwnerRbacGuard } from './rbac/owner-rbac.guard';
     CrmQuotesConversionService,
     CrmCommsClassificationService,
     CrmReportsService,
+    CommunicationConsentService,
+    CommunicationTemplatesService,
+    CommunicationChannelsService,
+    CommunicationInboxService,
+    CommunicationQueueBillingService,
+    CommunicationWorkflowsService,
   ],
 })
 export class OwnerModule {}

@@ -632,7 +632,13 @@ export class CrmQuotesConversionService {
         membershipInterest: lead.membershipInterest ?? undefined,
         assignedTrainerUserId: dto.assignedTrainerUserId ?? undefined,
         preferredContact: lead.preferredChannel,
-        communicationConsent: lead.contact.consents[0]?.promotionalOptIn ?? false,
+        communicationConsent:
+          !lead.contact.consents[0]?.globalOptOut &&
+          Boolean(
+            lead.contact.consents[0]?.operationalOptIn ||
+              lead.contact.consents[0]?.promotionalOptIn ||
+              lead.contact.consents[0]?.paymentNoticesOptIn,
+          ),
         notes: `Converted from CRM Lead ${lead.leadNumber}`,
       });
       customerId = custRes.customer.id;

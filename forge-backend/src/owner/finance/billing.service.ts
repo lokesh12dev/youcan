@@ -18,6 +18,7 @@ import { AccountingPostingService } from '../accounting/accounting-posting.servi
 import { AccountingSetupService } from '../accounting/accounting-setup.service';
 import { JournalEngineService } from '../accounting/journal-engine.service';
 import { OwnerAuditService } from '../audit/owner-audit.service';
+import { cancelObsoleteSourceCommJobsTx } from '../communication/communication-lifecycle.util';
 import { MockMessagingProvider } from '../messaging/mock-messaging.provider';
 import { OwnerResolvedContext } from '../rbac/owner-rbac.decorator';
 import { AttachmentsService } from './attachments.service';
@@ -671,6 +672,14 @@ export class BillingService {
         include: this.invoiceInclude(),
       });
 
+      await cancelObsoleteSourceCommJobsTx(
+        tx,
+        organizationId,
+        'INVOICE_REMINDER',
+        existing.id,
+        'Invoice cancelled cleanly.',
+      );
+
       if (updated.membershipContractId) {
         await this.clientsService.syncContractActivationFromInvoicesTx(
           tx,
@@ -1288,6 +1297,17 @@ export class BillingService {
             paymentStatus: nextPayStatus,
           },
         });
+        if (nextOut < inv.outstandingPaise) {
+          await cancelObsoleteSourceCommJobsTx(
+            tx,
+            payment.organizationId,
+            'INVOICE_REMINDER',
+            inv.id,
+            nextOut === 0n
+              ? 'Invoice settled in full upon verified payment.'
+              : 'Invoice balance reduced by payment; stale reminder superseded.',
+          );
+        }
 
         await tx.paymentAllocation.create({
           data: {
@@ -1518,6 +1538,17 @@ export class BillingService {
             paymentStatus: nextOut === 0n ? 'PAID' : 'PARTIALLY_PAID',
           },
         });
+        if (nextOut < inv.outstandingPaise) {
+          await cancelObsoleteSourceCommJobsTx(
+            tx,
+            payment.organizationId,
+            'INVOICE_REMINDER',
+            inv.id,
+            nextOut === 0n
+              ? 'Invoice settled in full via customer advance allocation.'
+              : 'Invoice balance reduced via advance allocation; stale reminder superseded.',
+          );
+        }
         await tx.paymentAllocation.create({
           data: {
             organizationId: payment.organizationId,
@@ -1913,6 +1944,17 @@ export class BillingService {
                   : 'UNPAID',
           },
         });
+        if (nextOut < inv.outstandingPaise) {
+          await cancelObsoleteSourceCommJobsTx(
+            tx,
+            cn.organizationId,
+            'INVOICE_REMINDER',
+            inv.id,
+            nextOut === 0n
+              ? 'Invoice balance cleared by Credit Note.'
+              : 'Invoice balance adjusted by Credit Note; stale reminder superseded.',
+          );
+        }
         await tx.creditNoteAllocation.create({
           data: {
             creditNoteId: cn.id,

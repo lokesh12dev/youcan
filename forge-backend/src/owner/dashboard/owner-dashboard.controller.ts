@@ -224,6 +224,8 @@ export class OwnerDashboardController {
       crmOverdueTasksCount,
       crmTrialsTodayCount,
       crmReviewQueueCount,
+      commUnreadAgg,
+      commUnknownJobsCount,
     ] = await Promise.all([
       this.prisma.customer.count({
         where: {
@@ -362,7 +364,23 @@ export class OwnerDashboardController {
           reviewRequired: true,
         },
       }),
+      this.prisma.businessConversation.aggregate({
+        _sum: { unreadCount: true },
+        where: {
+          organizationId: org.id,
+          status: { not: 'ARCHIVED' },
+          ...(branchIdListFilter ? { branchId: branchIdListFilter } : {}),
+        },
+      }),
+      this.prisma.outboundMessageJob.count({
+        where: {
+          organizationId: org.id,
+          status: 'UNKNOWN_REVIEW',
+          ...(branchIdListFilter ? { branchId: branchIdListFilter } : {}),
+        },
+      }),
     ]);
+    const unreadInboxMessagesCount = Number(commUnreadAgg._sum.unreadCount ?? 0);
     const hasPhase3Members = customerCount > 0 || activeContractsCount > 0;
 
     const kpiSlots: OverviewMetricSlot[] = [
@@ -520,6 +538,15 @@ export class OwnerDashboardController {
         note: `${crmOverdueTasksCount} overdue SLA follow-up task(s); ${crmReviewQueueCount} enquiry classification review(s).`,
       },
       {
+        key: 'unread_inbox_messages',
+        label: 'Unread Inbox Messages',
+        category: 'CRM',
+        status: 'LIVE',
+        scheduledPhase: 6,
+        value: String(unreadInboxMessagesCount),
+        note: `${unreadInboxMessagesCount} unread Business Inbox message(s); ${commUnknownJobsCount} unknown delivery reconciliation(s).`,
+      },
+      {
         key: 'low_inventory',
         label: 'Low Inventory SKUs',
         category: 'OPERATIONS',
@@ -630,16 +657,28 @@ export class OwnerDashboardController {
         targetRoute: '/owner/settings',
       });
     }
+    if (commUnknownJobsCount > 0) {
+      todaysActions.push({
+        id: 'comm-unknown-delivery-review',
+        title: `${commUnknownJobsCount} Unknown Delivery Outcome${commUnknownJobsCount === 1 ? '' : 's'} Needs Manual Review`,
+        detail: 'Check Business Inbox -> Queue & Deliveries before resending to prevent duplicate messages.',
+        severity: 'ACTION',
+        targetRoute: '/owner/inbox',
+      });
+    }
+    const openwaLiveEnabled = process.env.ENABLE_OPENWA_LIVE === 'true';
     todaysActions.push({
       id: 'phase1-boundary-check',
-      title: 'Live WhatsApp & Gateway Settlement Paused (Phase 6+)',
-      detail: `${messagingConfigs.length} branch channel configs present; invoices support PDF & UPI QR previews safely.`,
+      title: openwaLiveEnabled
+        ? 'OpenWA Live Transport Enabled'
+        : 'Live External WhatsApp Delivery Safely Paused (Mock/Review Active)',
+      detail: `${messagingConfigs.length} branch channel configs present; Business Inbox & E-Billing PDFs run safely.`,
       severity: 'INFO',
-      targetRoute: '/owner/sales',
+      targetRoute: '/owner/inbox',
     });
 
     return {
-      phase: 5,
+      phase: 6,
       organization: {
         id: org.id,
         name: org.name,

@@ -12,7 +12,9 @@ async function bootstrap() {
   // Fail fast at boot if JWT_SECRET is missing or weak
   getJwtSecret();
 
-  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    rawBody: true,
+  });
 
   const corsOrigins = process.env.CORS_ORIGIN
     ? process.env.CORS_ORIGIN.split(',').map((s) => s.trim())

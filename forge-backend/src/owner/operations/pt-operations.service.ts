@@ -17,6 +17,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { AccountingPostingService } from '../accounting/accounting-posting.service';
 import { AccountingSetupService } from '../accounting/accounting-setup.service';
 import { OwnerAuditService } from '../audit/owner-audit.service';
+import { cancelObsoleteSourceCommJobsTx } from '../communication/communication-lifecycle.util';
 import { BillingService } from '../finance/billing.service';
 import {
   addDaysUtc,
@@ -959,6 +960,13 @@ export class PtOperationsService {
           cancellationReason: dto.reason.trim(),
         },
       });
+      await cancelObsoleteSourceCommJobsTx(
+        tx,
+        organizationId,
+        'PT_APPOINTMENT',
+        appt.id,
+        'PT appointment cancelled cleanly.',
+      );
     });
 
     return this.getAppointmentById(organizationId, appointmentId);
@@ -1010,6 +1018,13 @@ export class PtOperationsService {
             : appt.notes,
         },
       });
+      await cancelObsoleteSourceCommJobsTx(
+        tx,
+        organizationId,
+        'PT_APPOINTMENT',
+        appt.id,
+        'PT appointment rescheduled cleanly.',
+      );
     });
 
     await this.auditService.record({

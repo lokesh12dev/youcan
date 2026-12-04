@@ -568,7 +568,7 @@ describe('FORGE Owner Phase 5 — Multi-Branch CRM, Kanban, Trials, Quotations, 
       { token: ownerToken },
     );
     expect(ov.status).toBe(200);
-    expect(ov.body.phase).toBe(5);
+    expect(ov.body.phase).toBeGreaterThanOrEqual(5);
     const newLeadsSlot = ov.body.kpiSlots.find((s) => s.key === 'new_leads');
     expect(newLeadsSlot?.status).toBe('LIVE');
   });

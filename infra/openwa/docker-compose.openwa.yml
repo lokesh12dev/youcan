@@ -1,0 +1,64 @@
+# FORGE FITNESS — Isolated OpenWA Gateway Deployment (Phase 6 Development & Opt-In Self-Hosting)
+# Pinned against inspected source openwa v0.34.0 (commit 7dd6b37eb, MIT License).
+# NEVER expose OpenWA port directly to the public internet or mount /var/run/docker.sock.
+
+services:
+  openwa:
+    image: ghcr.io/rmyndharis/openwa:0.34.0
+    container_name: forge-openwa-gateway
+    restart: unless-stopped
+    security_opt:
+      - "no-new-privileges:true"
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - KILL
+      - SETGID
+      - SETUID
+    read_only: true
+    tmpfs:
+      - /tmp
+    pids_limit: ${OPENWA_PIDS_LIMIT:-1024}
+    mem_limit: ${OPENWA_MEM_LIMIT:-1536m}
+    ports:
+      - "127.0.0.1:${OPENWA_API_PORT:-2785}:2785"
+    networks:
+      - forge_openwa_private
+    volumes:
+      - forge_openwa_data:/app/data
+    environment:
+      - NODE_ENV=production
+      - PORT=2785
+      - ENGINE_TYPE=${OPENWA_ENGINE_TYPE:-whatsapp-web.js}
+      - AUTO_START_SESSIONS=${OPENWA_AUTO_START_SESSIONS:-false}
+      - ENABLE_SWAGGER=false
+      - ALLOW_DEV_API_KEY=false
+      - WEBHOOK_SSRF_PROTECT=true
+      - WEBHOOK_TIMEOUT=${OPENWA_WEBHOOK_TIMEOUT_MS:-10000}
+      - WEBHOOK_RETRY_DELAY=${OPENWA_WEBHOOK_RETRY_DELAY_MS:-5000}
+      - SEND_PACING_ENABLED=${OPENWA_SEND_PACING_ENABLED:-true}
+      - SESSION_DATA_PATH=/app/data/sessions
+      - STORAGE_LOCAL_PATH=/app/data/media
+      - PUPPETEER_HEADLESS=true
+      - HOME=/tmp
+      - XDG_CONFIG_HOME=/tmp/.config
+      - XDG_CACHE_HOME=/tmp/.cache
+      - CORS_ORIGINS=${OPENWA_CORS_ORIGINS:-http://127.0.0.1:3030}
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:2785/api/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+networks:
+  forge_openwa_private:
+    driver: bridge
+    internal: true
+
+volumes:
+  forge_openwa_data:
+    name: forge_openwa_data

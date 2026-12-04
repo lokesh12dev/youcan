@@ -375,18 +375,15 @@ export class CrmLeadsDealsService {
         }
         await this.contacts.upsertContactMethodsTx(tx, organizationId, contactId, methods);
 
-        await tx.crmCommunicationConsent.create({
-          data: {
-            organizationId,
-            contactId,
-            customerId: dto.customerId ?? null,
-            operationalOptIn: true,
-            promotionalOptIn: Boolean(dto.marketingConsent),
-            preferredChannel: dto.preferredChannel ?? 'NONE',
-            consentSource: 'LEAD_CREATE',
-            consentedAt: new Date(),
-            updatedByUserId: actorUserId,
-          },
+        await this.contacts.createInitialConsentPreservingSuppressionTx(tx, {
+          organizationId,
+          contactId,
+          customerId: dto.customerId ?? null,
+          normalizedPhone: phone.normalizedDigits,
+          promotionalOptIn: Boolean(dto.marketingConsent),
+          preferredChannel: dto.preferredChannel ?? 'NONE',
+          consentSource: 'LEAD_CREATE',
+          actorUserId,
         });
       }
 

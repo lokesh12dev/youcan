@@ -67,19 +67,22 @@ export interface ParsedChannelSender {
   senderLid: string | null;
   instagramHandle: string | null;
   preferredChannel: PreferredContactChannel;
+  isGroup: boolean;
+  chatKind: 'DIRECT' | 'GROUP' | 'LID' | 'BROADCAST' | 'INSTAGRAM' | 'OTHER';
 }
 
 /**
- * Maps OpenWA v0.34.0 neutral JIDs (<phone>@c.us, <phone>@s.whatsapp.net, <lid>@lid)
- * and Instagram sender handles/IDs without fabricating missing phone numbers.
+ * Maps OpenWA v0.34.0 neutral JIDs (<phone>@c.us, <phone>@s.whatsapp.net, <lid>@lid, <id>@g.us)
+ * and Instagram sender handles/IDs without fabricating missing phone numbers from LIDs or groups.
  */
 export function parseChannelSenderIdentity(
-  channel: CrmInboundChannel,
+  channel: CrmInboundChannel | 'WHATSAPP_OPENWA' | 'WHATSAPP' | 'INSTAGRAM_META',
   senderRawId: string,
 ): ParsedChannelSender {
   const raw = senderRawId.trim();
-  if (channel === 'WHATSAPP_MOCK') {
-    if (raw.endsWith('@lid')) {
+  const lower = raw.toLowerCase();
+  if (channel === 'WHATSAPP_MOCK' || channel === 'WHATSAPP_OPENWA' || channel === 'WHATSAPP') {
+    if (lower.endsWith('@lid')) {
       return {
         senderRawId: raw,
         normalizedPhone: null,
@@ -87,6 +90,32 @@ export function parseChannelSenderIdentity(
         senderLid: raw,
         instagramHandle: null,
         preferredChannel: 'WHATSAPP',
+        isGroup: false,
+        chatKind: 'LID',
+      };
+    }
+    if (lower.endsWith('@g.us')) {
+      return {
+        senderRawId: raw,
+        normalizedPhone: null,
+        normalizedE164: null,
+        senderLid: null,
+        instagramHandle: null,
+        preferredChannel: 'WHATSAPP',
+        isGroup: true,
+        chatKind: 'GROUP',
+      };
+    }
+    if (lower.endsWith('@newsletter') || lower.endsWith('@broadcast')) {
+      return {
+        senderRawId: raw,
+        normalizedPhone: null,
+        normalizedE164: null,
+        senderLid: null,
+        instagramHandle: null,
+        preferredChannel: 'WHATSAPP',
+        isGroup: false,
+        chatKind: 'BROADCAST',
       };
     }
     const stripped = raw.replace(/@(c\.us|s\.whatsapp\.net)$/i, '').split(':')[0];
@@ -98,10 +127,12 @@ export function parseChannelSenderIdentity(
       senderLid: null,
       instagramHandle: null,
       preferredChannel: 'WHATSAPP',
+      isGroup: false,
+      chatKind: 'DIRECT',
     };
   }
 
-  if (channel === 'INSTAGRAM_MOCK') {
+  if (channel === 'INSTAGRAM_MOCK' || channel === 'INSTAGRAM_META') {
     return {
       senderRawId: raw,
       normalizedPhone: null,
@@ -109,6 +140,8 @@ export function parseChannelSenderIdentity(
       senderLid: null,
       instagramHandle: raw.replace(/^@/, '').toLowerCase(),
       preferredChannel: 'NONE',
+      isGroup: false,
+      chatKind: 'INSTAGRAM',
     };
   }
 
@@ -119,6 +152,8 @@ export function parseChannelSenderIdentity(
     senderLid: null,
     instagramHandle: null,
     preferredChannel: 'NONE',
+    isGroup: false,
+    chatKind: 'OTHER',
   };
 }
 

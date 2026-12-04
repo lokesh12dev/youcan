@@ -2,6 +2,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { ReminderChannel } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { OwnerAuditService } from '../audit/owner-audit.service';
 import {
@@ -329,7 +330,7 @@ export class RemindersService {
       preferredContact: string;
     };
     eventType: 'INVOICE_DUE' | 'EXPIRY_SOON' | 'FREEZE_ENDING' | 'PT_APPOINTMENT' | 'LOW_PT_BALANCE';
-    channel: 'IN_APP' | 'WHATSAPP_MOCK';
+    channel: ReminderChannel;
     dedupeKey: string;
     targetDate: Date;
     renderedMessage: string;
@@ -427,7 +428,7 @@ export class RemindersService {
       hasExplicitConsent: intent.customer.communicationConsent,
       isOptedOut: !intent.customer.communicationConsent,
       messagingPaused:
-        intent.channel === 'WHATSAPP_MOCK'
+        intent.channel !== 'IN_APP'
           ? Boolean(channelCfg?.messagingPaused)
           : false,
     });

@@ -64,4 +64,4 @@
 - Stopped temporary QA web/backend processes on `:3045` (`PID 62271`) and `:3046` (`PID 62308`) -> `QA_PORTS_CLEAN`.
 - Default `.env` verified untouched (`PORT=3030`, `ENABLE_PHASE2_WORKSPACES="false"`, `ENABLE_OWNER_CONSOLE="false"`, `ENABLE_OPENWA_LIVE="false"`).
 - `forge_dev` verified completely untouched (`users=3, orgs=1, exercises=4501, gyms=1713, journals=0, legacyLeads=3, crmContacts=0, crmPipelines=0, crmQuotations=0`).
-- **Remaining Documented Scope Boundaries:** Live OpenWA WhatsApp and Meta Instagram webhook delivery remain disabled until Phase 6 (`isSimulated=true` mock ingestion only); native iOS `.ipa` build deferred for Xcode/CocoaPods; `members/page.tsx:576` retains 1 pre-existing `@next/next/no-img-element` ESLint warning.
+- **Remaining Documented Scope Boundaries:** Live OpenWA WhatsApp webhook/sending transport waits for Phase 6 activation review (`isSimulated=true` mock ingestion in Phase 5); Instagram Graph integration remains separated cleanly into **Phase 7** (`ENABLE_INSTAGRAM_LIVE="false"`); native iOS `.ipa` build deferred for Xcode/CocoaPods; `members/page.tsx:576` retains 1 pre-existing `@next/next/no-img-element` ESLint warning.

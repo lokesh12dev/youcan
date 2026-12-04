@@ -7,6 +7,7 @@ import {
 import {
   CrmContactMethodKind,
   CrmSourceCategory,
+  PreferredContactChannel,
   Prisma,
 } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -496,17 +497,14 @@ export class CrmContactsService {
       }
       await this.upsertContactMethodsTx(tx, organizationId, contact.id, methodEntries);
 
-      await tx.crmCommunicationConsent.create({
-        data: {
-          organizationId,
-          contactId: contact.id,
-          customerId: dto.customerId ?? null,
-          operationalOptIn: true,
-          preferredChannel: dto.preferredChannel ?? 'NONE',
-          consentSource: 'CONTACT_CREATE',
-          consentedAt: new Date(),
-          updatedByUserId: actorUserId,
-        },
+      await this.createInitialConsentPreservingSuppressionTx(tx, {
+        organizationId,
+        contactId: contact.id,
+        customerId: dto.customerId ?? null,
+        normalizedPhone: phone.normalizedDigits,
+        preferredChannel: dto.preferredChannel ?? 'NONE',
+        consentSource: 'CONTACT_CREATE',
+        actorUserId,
       });
 
       return { contact, duplicateScan: dupScan };
@@ -1489,15 +1487,12 @@ export class CrmContactsService {
         }
         await this.upsertContactMethodsTx(tx, organizationId, contact.id, methodEntries);
 
-        await tx.crmCommunicationConsent.create({
-          data: {
-            organizationId,
-            contactId: contact.id,
-            operationalOptIn: true,
-            consentSource: 'CSV_IMPORT',
-            consentedAt: new Date(),
-            updatedByUserId: actorUserId,
-          },
+        await this.createInitialConsentPreservingSuppressionTx(tx, {
+          organizationId,
+          contactId: contact.id,
+          normalizedPhone: phone.normalizedDigits,
+          consentSource: 'CSV_IMPORT',
+          actorUserId,
         });
 
         await tx.crmLeadRecord.create({
@@ -1645,5 +1640,50 @@ export class CrmContactsService {
     );
 
     return [header, ...lines].join('\n');
+  }
+
+  /**
+   * Preserves prior active STOP / opt-out suppressions across contact recreation & CSV reimports.
+   */
+  async createInitialConsentPreservingSuppressionTx(
+    tx: Prisma.TransactionClient,
+    params: {
+      organizationId: string;
+      contactId: string;
+      customerId?: string | null;
+      normalizedPhone?: string | null;
+      promotionalOptIn?: boolean;
+      preferredChannel?: PreferredContactChannel;
+      consentSource: string;
+      actorUserId: string;
+    },
+  ) {
+    const priorSuppression = params.normalizedPhone
+      ? await tx.contactSuppression.findFirst({
+          where: {
+            organizationId: params.organizationId,
+            normalizedPhone: params.normalizedPhone,
+            isActive: true,
+          },
+        })
+      : null;
+
+    const now = new Date();
+    const isSuppressed = Boolean(priorSuppression);
+    return tx.crmCommunicationConsent.create({
+      data: {
+        organizationId: params.organizationId,
+        contactId: params.contactId,
+        customerId: params.customerId ?? null,
+        operationalOptIn: !isSuppressed,
+        promotionalOptIn: isSuppressed ? false : Boolean(params.promotionalOptIn),
+        globalOptOut: isSuppressed,
+        revokedAt: isSuppressed ? priorSuppression!.suppressedAt : null,
+        preferredChannel: params.preferredChannel ?? 'NONE',
+        consentSource: isSuppressed ? 'PRIOR_SUPPRESSION_CARRIED_OVER' : params.consentSource,
+        consentedAt: isSuppressed ? null : now,
+        updatedByUserId: params.actorUserId,
+      },
+    });
   }
 }

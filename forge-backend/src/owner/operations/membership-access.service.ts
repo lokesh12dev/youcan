@@ -18,6 +18,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { AccountingPostingService } from '../accounting/accounting-posting.service';
 import { AccountingSetupService } from '../accounting/accounting-setup.service';
 import { OwnerAuditService } from '../audit/owner-audit.service';
+import { cancelObsoleteSourceCommJobsTx } from '../communication/communication-lifecycle.util';
 import { BillingService } from '../finance/billing.service';
 import {
   addDaysUtc,
@@ -740,6 +741,13 @@ export class MembershipAccessService {
           createdByUserId: actorUserId,
         },
       });
+      await cancelObsoleteSourceCommJobsTx(
+        tx,
+        organizationId,
+        'MEMBERSHIP_CONTRACT',
+        prev.id,
+        'Membership renewed cleanly; obsolete renewal reminders cancelled.',
+      );
 
       await tx.membershipEvent.create({
         data: {

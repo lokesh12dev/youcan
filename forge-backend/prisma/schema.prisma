@@ -465,6 +465,7 @@ enum ReminderEventType {
 enum ReminderChannel {
   IN_APP
   WHATSAPP_MOCK
+  WHATSAPP_OPENWA
 }
 
 enum ReminderIntentStatus {
@@ -474,6 +475,7 @@ enum ReminderIntentStatus {
   SKIPPED
   BLOCKED
   FAILED
+  CANCELLED
 }
 
 enum CrmContactType {
@@ -639,10 +641,122 @@ enum CrmAssignmentStrategy {
 
 enum CrmInboundChannel {
   WHATSAPP_MOCK
+  WHATSAPP_OPENWA
   INSTAGRAM_MOCK
   WEBSITE
   QR_FORM
   MANUAL
+}
+
+enum ChannelConnectionState {
+  NOT_CONFIGURED
+  DISCONNECTED
+  WAITING_FOR_AUTH
+  CONNECTING
+  CONNECTED
+  RECONNECTING
+  AUTH_EXPIRED
+  RESTRICTED
+  ERROR
+  DISABLED_BY_POLICY
+}
+
+enum BusinessConversationStatus {
+  OPEN
+  RESOLVED
+  ARCHIVED
+}
+
+enum BusinessConversationPriority {
+  LOW
+  NORMAL
+  HIGH
+}
+
+enum BusinessMessageDirection {
+  INBOUND
+  OUTBOUND
+}
+
+enum BusinessMessageKind {
+  TEXT
+  IMAGE
+  DOCUMENT
+  AUDIO
+  VIDEO
+  SYSTEM
+  NOTE
+}
+
+enum BusinessMessageState {
+  DRAFT
+  PENDING_APPROVAL
+  SCHEDULED
+  QUEUED
+  SENDING
+  PROVIDER_ACCEPTED
+  SENT
+  DELIVERED
+  READ
+  FAILED
+  CANCELLED
+  SUPPRESSED
+  UNKNOWN
+}
+
+enum MessageTemplateCategory {
+  ENQUIRY
+  MEMBERSHIP
+  FINANCIAL
+  OPERATIONAL
+  PROMOTIONAL
+}
+
+enum MessageTemplateStatus {
+  DRAFT
+  APPROVED
+  ARCHIVED
+}
+
+enum CommunicationCampaignStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  SCHEDULED
+  RUNNING
+  PAUSED
+  COMPLETED
+  CANCELLED
+  FAILED
+  BLOCKED
+}
+
+enum ConsentScopeType {
+  OPERATIONAL
+  FINANCIAL
+  MEMBERSHIP
+  SUPPORT
+  PROMOTIONAL
+}
+
+enum OutboundJobStatus {
+  PENDING
+  LEASED
+  COMPLETED
+  FAILED
+  CANCELLED
+  SUPPRESSED
+  UNKNOWN_REVIEW
+}
+
+enum AutomationWorkflowExecutionStatus {
+  DRY_RUN
+  RUNNING
+  WAITING
+  COMPLETED
+  CANCELLED
+  FAILED
+  SKIPPED
 }
 
 model User {
@@ -703,6 +817,19 @@ model User {
   crmStageChanges        CrmStageTransition[]    @relation("CrmStageActor")
   crmActivitiesAuthored  CrmActivity[]           @relation("CrmActivityActor")
   crmConversionsExecuted CrmLeadConversion[]     @relation("CrmConversionActor")
+  assignedConversations  BusinessConversation[]  @relation("BusinessConvAssignee")
+  respondingConversations BusinessConversation[] @relation("BusinessConvResponder")
+  sentBusinessMessages   BusinessMessage[]       @relation("BusinessMsgSender")
+  conversationReadStates ConversationReadState[] @relation("ConvReadUser")
+  approvedOutboundJobs   OutboundMessageJob[]    @relation("JobApprover")
+  consentEventsAuthored  ConsentEvent[]          @relation("ConsentEventActor")
+  createdMsgTemplates    MessageTemplate[]       @relation("TemplateCreator")
+  approvedTemplateVers   MessageTemplateVersion[] @relation("TemplateApprover")
+  createdCampaigns       CommunicationCampaign[] @relation("CampaignCreator")
+  approvedCampaigns      CommunicationCampaign[] @relation("CampaignApprover")
+  campaignApprovalEvents CampaignApproval[]      @relation("CampaignApprovalActor")
+  createdWorkflows       AutomationWorkflow[]    @relation("WorkflowCreator")
+  approvedWorkflowVers   AutomationWorkflowVersion[] @relation("WorkflowApprover")
 }
 
 model OtpCode {
@@ -891,6 +1018,31 @@ model Organization {
   crmAutomationRules CrmAutomationRule[]
   crmAutomationRuns CrmAutomationRun[]
   crmImportBatches CrmImportBatch[]
+  communicationPolicy OrgCommunicationPolicy?
+  channelAccounts ChannelAccount[]
+  channelBranchAssignments ChannelBranchAssignment[]
+  channelHealthEvents ChannelHealthEvent[]
+  businessConversations BusinessConversation[]
+  conversationParticipants ConversationParticipant[]
+  businessMessages BusinessMessage[]
+  messageAttachments MessageAttachment[]
+  messageDeliveryEvents MessageDeliveryEvent[]
+  conversationReadStates ConversationReadState[]
+  inboundProcessingAttempts InboundProcessingAttempt[]
+  outboundMessageJobs OutboundMessageJob[]
+  messageJobAttempts MessageJobAttempt[]
+  deadLetterMessageJobs DeadLetterMessageJob[]
+  consentEvents ConsentEvent[]
+  contactSuppressions ContactSuppression[]
+  messageTemplates MessageTemplate[]
+  messageTemplateVersions MessageTemplateVersion[]
+  communicationCampaigns CommunicationCampaign[]
+  campaignRecipients CampaignRecipient[]
+  campaignApprovals CampaignApproval[]
+  automationWorkflows AutomationWorkflow[]
+  automationWorkflowVersions AutomationWorkflowVersion[]
+  automationExecutions AutomationExecution[]
+  automationStepExecutions AutomationStepExecution[]
 
   @@index([ownerUserId])
 }
@@ -1032,6 +1184,11 @@ model Branch {
   crmConversationRefs CrmConversationReference[]
   crmAutomationRules CrmAutomationRule[]
   crmImportBatches CrmImportBatch[]
+  channelBranchAssignments ChannelBranchAssignment[]
+  businessConversations BusinessConversation[]
+  outboundMessageJobs OutboundMessageJob[]
+  communicationCampaigns CommunicationCampaign[]
+  automationWorkflows AutomationWorkflow[]
 
   @@unique([organizationId, code])
   @@index([organizationId, status])
@@ -2073,6 +2230,13 @@ model Customer {
   crmCommunicationConsent CrmCommunicationConsent[]
   crmInboundEvents    CrmInboundEvent[]
   crmActivities       CrmActivity[]
+  businessConversations BusinessConversation[]
+  conversationParticipants ConversationParticipant[]
+  outboundMessageJobs OutboundMessageJob[]
+  consentEvents       ConsentEvent[]
+  contactSuppressions ContactSuppression[]
+  campaignRecipients  CampaignRecipient[]
+  automationExecutions AutomationExecution[]
 
   @@unique([organizationId, customerCode])
   @@unique([organizationId, linkedUserId])
@@ -3502,6 +3666,13 @@ model CrmContact {
   consents           CrmCommunicationConsent[]
   inboundEvents      CrmInboundEvent[]
   conversationRefs   CrmConversationReference[]
+  businessConversations BusinessConversation[]
+  conversationParticipants ConversationParticipant[]
+  outboundMessageJobs OutboundMessageJob[]
+  consentEvents       ConsentEvent[]
+  contactSuppressions ContactSuppression[]
+  campaignRecipients  CampaignRecipient[]
+  automationExecutions AutomationExecution[]
 
   @@unique([organizationId, contactCode])
   @@index([organizationId, normalizedPhone])
@@ -3797,6 +3968,8 @@ model CrmLeadRecord {
   classifications     CrmClassificationResult[]
   inboundCreatedFrom  CrmInboundEvent[]          @relation("CrmInboundCreatedLead")
   messageDrafts       CrmMessageDraft[]
+  businessConversations BusinessConversation[]
+  automationExecutions AutomationExecution[]
 
   @@unique([organizationId, leadNumber])
   @@index([organizationId, branchId, status, enquiryAt])
@@ -4263,8 +4436,10 @@ model CrmInboundEvent {
   organizationId        String
   branchId              String?
   channel               CrmInboundChannel
-  provider              String            // OPENWA_MOCK | META_IG_MOCK | WEB_FORM
+  provider              String            // OPENWA | OPENWA_MOCK | META_IG_MOCK | WEB_FORM
   channelAccountId      String
+  channelAccountRefId   String?
+  conversationId        String?
   providerEventId       String
   providerMessageId     String?
   senderRawId           String
@@ -4274,25 +4449,31 @@ model CrmInboundEvent {
   messageType           String            @default("text")
   bodyText              String
   attachmentsMetaJson   String?
+  rawPayloadRedactedJson String?
   replyRef              String?
   deliveryMetaJson      String?
   eventTimestamp        DateTime
   receivedAt            DateTime          @default(now())
   isSimulated           Boolean           @default(true)
   processingStatus      String            @default("PROCESSED_MOCK")
+  attemptsCount         Int               @default(0)
+  lastError             String?
   contactId             String?
   customerId            String?
   createdLeadId         String?
 
   organization     Organization              @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   branch           Branch?                   @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  channelAccount   ChannelAccount?           @relation(fields: [channelAccountRefId], references: [id], onDelete: SetNull)
   contact          CrmContact?               @relation(fields: [contactId], references: [id], onDelete: SetNull)
   customer         Customer?                 @relation(fields: [customerId], references: [id], onDelete: SetNull)
   createdLead      CrmLeadRecord?            @relation("CrmInboundCreatedLead", fields: [createdLeadId], references: [id], onDelete: SetNull)
   classifications  CrmClassificationResult[]
+  processingAttempts InboundProcessingAttempt[]
 
-  @@unique([organizationId, provider, providerEventId])
+  @@unique([organizationId, channelAccountId, provider, providerEventId])
   @@index([organizationId, branchId, receivedAt])
+  @@index([channelAccountRefId, receivedAt])
 }
 
 model CrmConversationReference {
@@ -4312,7 +4493,7 @@ model CrmConversationReference {
   contact      CrmContact?      @relation(fields: [contactId], references: [id], onDelete: SetNull)
   drafts       CrmMessageDraft[]
 
-  @@unique([organizationId, channel, externalThreadId])
+  @@unique([organizationId, channel, externalAccountId, externalThreadId])
   @@index([contactId])
 }
 
@@ -4396,4 +4577,627 @@ model CrmImportBatch {
 
   @@unique([organizationId, fileHash])
   @@index([organizationId, createdAt])
+}
+
+
+// ============================================================================
+// OWNER PHASE 6 — OPENWA BUSINESS INBOX, E-BILLING, QUEUE & AUTOMATION ENGINE
+// ============================================================================
+
+model OrgCommunicationPolicy {
+  id                    String    @id @default(cuid())
+  organizationId        String    @unique
+  globalPauseActive     Boolean   @default(false)
+  pauseReason           String?
+  pausedAt              DateTime?
+  pausedByUserId        String?
+  quietHoursEnabled     Boolean   @default(true)
+  quietHoursStart       String    @default("21:00")
+  quietHoursEnd         String    @default("09:00")
+  defaultTimezone       String    @default("Asia/Kolkata")
+  maxAttemptsPerMessage Int       @default(3)
+  webhookHmacKeyRef     String?   // Server env key/reference name only (no plaintext credentials)
+  updatedByUserId       String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+}
+
+model ChannelAccount {
+  id                     String                 @id @default(cuid())
+  organizationId         String
+  channelType            MessagingChannelType   @default(WHATSAPP_OPENWA)
+  providerMode           MessagingProviderMode  @default(MOCK)
+  engine                 MessagingEngineType    @default(MOCK)
+  displayName            String
+  maskedPhoneNumber      String?
+  identityJid            String?
+  providerSessionId      String?
+  webhookSecretHash      String?                // SHA-256 verification digest or env reference key
+  connectionState        ChannelConnectionState @default(NOT_CONFIGURED)
+  outgoingPaused         Boolean                @default(false)
+  isDefaultForOrg        Boolean                @default(false)
+  isActive               Boolean                @default(true)
+  capabilitiesJson       String?
+  lastConnectedAt        DateTime?
+  lastInboundAt          DateTime?
+  lastOutgoingAckAt      DateTime?
+  lastErrorText          String?
+  createdByUserId        String
+  createdAt              DateTime               @default(now())
+  updatedAt              DateTime               @updatedAt
+
+  organization           Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branchAssignments      ChannelBranchAssignment[]
+  healthEvents           ChannelHealthEvent[]
+  conversations          BusinessConversation[]
+  outboundJobs           OutboundMessageJob[]
+  campaigns              CommunicationCampaign[]
+  crmInboundEvents       CrmInboundEvent[]
+
+  @@index([organizationId, channelType, isActive])
+  @@index([providerSessionId])
+}
+
+model ChannelBranchAssignment {
+  id               String   @id @default(cuid())
+  organizationId   String
+  channelAccountId String
+  branchId         String
+  isDefault        Boolean  @default(false)
+  createdAt        DateTime @default(now())
+
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  channelAccount ChannelAccount @relation(fields: [channelAccountId], references: [id], onDelete: Cascade)
+  branch         Branch         @relation(fields: [branchId], references: [id], onDelete: Cascade)
+
+  @@unique([channelAccountId, branchId])
+  @@index([organizationId, branchId])
+}
+
+model ChannelHealthEvent {
+  id               String                 @id @default(cuid())
+  organizationId   String
+  channelAccountId String
+  state            ChannelConnectionState
+  eventKind        String                 // STATE_CHANGE | RESTRICTION | HEALTH_PROBE | SESSION_ACTION
+  detail           String
+  createdAt        DateTime               @default(now())
+
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  channelAccount ChannelAccount @relation(fields: [channelAccountId], references: [id], onDelete: Cascade)
+
+  @@index([channelAccountId, createdAt])
+  @@index([organizationId, createdAt])
+}
+
+model BusinessConversation {
+  id                    String                       @id @default(cuid())
+  organizationId        String
+  branchId              String?
+  channelAccountId      String
+  externalThreadId      String
+  title                 String
+  contactId             String?
+  customerId            String?
+  leadId                String?
+  assignedToUserId      String?
+  activeResponderUserId String?
+  activeResponderAt     DateTime?
+  status                BusinessConversationStatus   @default(OPEN)
+  priority              BusinessConversationPriority @default(NORMAL)
+  categoryTag           String?                      // ENQUIRY | MEMBERSHIP | PAYMENT | RENEWAL | SUPPORT
+  tagsJson              String?
+  unreadCount           Int                          @default(0)
+  lastMessagePreview    String?
+  lastMessageAt         DateTime                     @default(now())
+  lastInboundAt         DateTime?
+  lastOutboundAt        DateTime?
+  firstHumanResponseAt  DateTime?
+  resolvedAt            DateTime?
+  isSimulated           Boolean                      @default(true)
+  createdAt             DateTime                     @default(now())
+  updatedAt             DateTime                     @updatedAt
+
+  organization       Organization               @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch             Branch?                    @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  channelAccount     ChannelAccount             @relation(fields: [channelAccountId], references: [id], onDelete: Restrict)
+  contact            CrmContact?                @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  customer           Customer?                  @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  lead               CrmLeadRecord?             @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  assignedTo         User?                      @relation("BusinessConvAssignee", fields: [assignedToUserId], references: [id], onDelete: SetNull)
+  activeResponder    User?                      @relation("BusinessConvResponder", fields: [activeResponderUserId], references: [id], onDelete: SetNull)
+  participants       ConversationParticipant[]
+  messages           BusinessMessage[]
+  readStates         ConversationReadState[]
+  outboundJobs       OutboundMessageJob[]
+  automationExecs    AutomationExecution[]
+
+  @@unique([organizationId, channelAccountId, externalThreadId])
+  @@index([organizationId, status, lastMessageAt])
+  @@index([organizationId, branchId, assignedToUserId])
+  @@index([customerId])
+  @@index([leadId])
+}
+
+model ConversationParticipant {
+  id             String   @id @default(cuid())
+  organizationId String
+  conversationId String
+  externalId     String
+  displayName    String?
+  contactId      String?
+  customerId     String?
+  resolvedVia    String   @default("DIRECT_JID") // DIRECT_JID | LID | MANUAL_LINK
+  createdAt      DateTime @default(now())
+
+  organization Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  conversation BusinessConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  contact      CrmContact?          @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  customer     Customer?            @relation(fields: [customerId], references: [id], onDelete: SetNull)
+
+  @@unique([conversationId, externalId])
+  @@index([organizationId, externalId])
+}
+
+model BusinessMessage {
+  id                      String                   @id @default(cuid())
+  organizationId          String
+  conversationId          String
+  direction               BusinessMessageDirection
+  messageKind             BusinessMessageKind      @default(TEXT)
+  isInternalNote          Boolean                  @default(false)
+  senderActorType         String                   @default("STAFF") // CUSTOMER | STAFF | AUTOMATION | SYSTEM
+  senderUserId            String?
+  senderDisplay           String?
+  bodyText                String
+  replyToMessageId        String?
+  quotedProviderMessageId String?
+  providerMessageId       String?
+  externalEventId         String?
+  state                   BusinessMessageState     @default(QUEUED)
+  stateUpdatedAt          DateTime                 @default(now())
+  templateVersionId       String?
+  sourceDocumentType      String?                  // INVOICE | PAYMENT_RECEIPT | QUOTATION | CREDIT_NOTE
+  sourceDocumentId        String?
+  idempotencyKey          String?
+  isSimulated             Boolean                  @default(true)
+  occurredAt              DateTime                 @default(now())
+  createdAt               DateTime                 @default(now())
+
+  organization    Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  conversation    BusinessConversation     @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender          User?                    @relation("BusinessMsgSender", fields: [senderUserId], references: [id], onDelete: SetNull)
+  replyTo         BusinessMessage?         @relation("BusinessMsgReply", fields: [replyToMessageId], references: [id], onDelete: SetNull)
+  replies         BusinessMessage[]        @relation("BusinessMsgReply")
+  templateVersion MessageTemplateVersion?  @relation(fields: [templateVersionId], references: [id], onDelete: SetNull)
+  attachments     MessageAttachment[]
+  deliveryEvents  MessageDeliveryEvent[]
+  outboundJobs    OutboundMessageJob[]
+
+  @@unique([organizationId, idempotencyKey])
+  @@index([organizationId, conversationId, occurredAt])
+  @@index([providerMessageId])
+  @@index([sourceDocumentType, sourceDocumentId])
+}
+
+model MessageAttachment {
+  id                String   @id @default(cuid())
+  organizationId    String
+  messageId         String
+  storagePathRel    String   // Private relative path inside PRIVATE_UPLOADS_DIR — never public URL
+  originalFilename  String
+  safeFilename      String
+  mimeType          String
+  sizeBytes         Int
+  sha256            String
+  sourceUrlRedacted String?
+  scanStatus        String   @default("VALIDATED") // VALIDATED | QUARANTINED
+  createdAt         DateTime @default(now())
+
+  organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  message      BusinessMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@index([messageId])
+  @@index([organizationId, sha256])
+}
+
+model MessageDeliveryEvent {
+  id             String               @id @default(cuid())
+  organizationId String
+  messageId      String
+  fromState      BusinessMessageState?
+  toState        BusinessMessageState
+  evidenceSource String               // MOCK_PROVIDER | OPENWA_HTTP | OPENWA_WEBHOOK_ACK | QUEUE_WORKER | MANUAL_CANCEL
+  providerStatus String?
+  detail         String
+  occurredAt     DateTime             @default(now())
+
+  organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  message      BusinessMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@index([messageId, occurredAt])
+  @@index([organizationId, occurredAt])
+}
+
+model ConversationReadState {
+  id             String   @id @default(cuid())
+  organizationId String
+  conversationId String
+  userId         String
+  lastReadAt     DateTime @default(now())
+
+  organization Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  conversation BusinessConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user         User                 @relation("ConvReadUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, userId])
+  @@index([userId, lastReadAt])
+}
+
+model InboundProcessingAttempt {
+  id             String   @id @default(cuid())
+  organizationId String
+  inboundEventId String
+  attemptNumber  Int
+  outcome        String   // PROCESSED | DUPLICATE | IGNORED_FILTERED | FAILED
+  errorMessage   String?
+  attemptedAt    DateTime @default(now())
+
+  organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  inboundEvent CrmInboundEvent @relation(fields: [inboundEventId], references: [id], onDelete: Cascade)
+
+  @@index([inboundEventId, attemptNumber])
+}
+
+model OutboundMessageJob {
+  id                 String            @id @default(cuid())
+  organizationId     String
+  branchId           String?
+  channelAccountId   String
+  conversationId     String?
+  messageId          String?
+  customerId         String?
+  contactId          String?
+  recipientAddress   String
+  consentScope       ConsentScopeType  @default(OPERATIONAL)
+  messageCategory    String            @default("ENQUIRY") // ENQUIRY | MEMBERSHIP | FINANCIAL | OPERATIONAL | PROMOTIONAL
+  templateVersionId  String?
+  payloadJson        String
+  status             OutboundJobStatus @default(PENDING)
+  attemptCount       Int               @default(0)
+  maxAttempts        Int               @default(3)
+  scheduledFor       DateTime          @default(now())
+  nextAttemptAt      DateTime          @default(now())
+  leaseOwner         String?
+  leaseExpiresAt     DateTime?
+  idempotencyKey     String
+  requiresApproval   Boolean           @default(false)
+  approvedByUserId   String?
+  suppressedReason   String?
+  lastError          String?
+  providerMessageId  String?
+  sourceDocumentType String?
+  sourceDocumentId   String?
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+
+  organization    Organization            @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch          Branch?                 @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  channelAccount  ChannelAccount          @relation(fields: [channelAccountId], references: [id], onDelete: Restrict)
+  conversation    BusinessConversation?   @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  message         BusinessMessage?        @relation(fields: [messageId], references: [id], onDelete: SetNull)
+  customer        Customer?               @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  contact         CrmContact?             @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  templateVersion MessageTemplateVersion? @relation(fields: [templateVersionId], references: [id], onDelete: SetNull)
+  approvedBy      User?                   @relation("JobApprover", fields: [approvedByUserId], references: [id], onDelete: SetNull)
+  attempts        MessageJobAttempt[]
+  deadLetters     DeadLetterMessageJob[]
+  campaignRecips  CampaignRecipient[]
+
+  @@unique([organizationId, idempotencyKey])
+  @@index([organizationId, status, nextAttemptAt])
+  @@index([sourceDocumentType, sourceDocumentId, status])
+  @@index([customerId, status])
+}
+
+model MessageJobAttempt {
+  id               String   @id @default(cuid())
+  organizationId   String
+  jobId            String
+  attemptNumber    Int
+  providerName     String
+  outcome          String   // ACCEPTED | UNKNOWN_OUTCOME | FAILED | SUPPRESSED
+  httpStatus       Int?
+  providerMessageId String?
+  detail           String
+  attemptedAt      DateTime @default(now())
+
+  organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  job          OutboundMessageJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@index([jobId, attemptNumber])
+}
+
+model DeadLetterMessageJob {
+  id               String    @id @default(cuid())
+  organizationId   String
+  jobId            String
+  reasonCode       String    // MAX_RETRIES | UNKNOWN_OUTCOME | INVALID_RECIPIENT | POLICY_BLOCK
+  detail           String
+  resolvedStatus   String    @default("OPEN") // OPEN | RETRIED | DISMISSED | RECONCILED_SENT
+  resolvedByUserId String?
+  resolvedAt       DateTime?
+  createdAt        DateTime  @default(now())
+
+  organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  job          OutboundMessageJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, resolvedStatus, createdAt])
+}
+
+model ConsentEvent {
+  id             String           @id @default(cuid())
+  organizationId String
+  contactId      String?
+  customerId     String?
+  scope          ConsentScopeType
+  action         String           // OPT_IN | OPT_OUT | STOP_DETECTED | REVIEW_REQUIRED
+  source         String           // INBOUND_MESSAGE | MANUAL | PORTAL | CHECKOUT
+  evidenceText   String?
+  actorUserId    String?
+  occurredAt     DateTime         @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  contact      CrmContact?  @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  customer     Customer?    @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  actor        User?        @relation("ConsentEventActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, contactId, occurredAt])
+  @@index([organizationId, customerId, occurredAt])
+}
+
+model ContactSuppression {
+  id              String    @id @default(cuid())
+  organizationId  String
+  contactId       String?
+  customerId      String?
+  normalizedPhone String?
+  externalJid     String?
+  reason          String    // STOP | UNSUBSCRIBE | MANUAL_SUPPRESSION
+  sourceEventId   String?
+  isActive        Boolean   @default(true)
+  suppressedAt    DateTime  @default(now())
+  liftedAt        DateTime?
+  liftedByUserId  String?
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  contact      CrmContact?  @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  customer     Customer?    @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, isActive, normalizedPhone])
+  @@index([organizationId, isActive, contactId])
+  @@index([organizationId, isActive, customerId])
+}
+
+model MessageTemplate {
+  id              String                  @id @default(cuid())
+  organizationId  String
+  code            String
+  name            String
+  category        MessageTemplateCategory
+  language        String                  @default("EN") // EN | TA | HI | TANGLISH
+  status          MessageTemplateStatus   @default(DRAFT)
+  currentVersion  Int                     @default(1)
+  isSystemPreset  Boolean                 @default(false)
+  createdByUserId String?
+  createdAt       DateTime                @default(now())
+  updatedAt       DateTime                @updatedAt
+
+  organization Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdBy    User?                    @relation("TemplateCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  versions     MessageTemplateVersion[]
+
+  @@unique([organizationId, code, language])
+  @@index([organizationId, category, status])
+}
+
+model MessageTemplateVersion {
+  id               String    @id @default(cuid())
+  organizationId   String
+  templateId       String
+  versionNumber    Int
+  bodyText         String
+  variableKeysJson String
+  isApproved       Boolean   @default(false)
+  approvedByUserId String?
+  approvedAt       DateTime?
+  createdAt        DateTime  @default(now())
+
+  organization Organization            @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  template     MessageTemplate         @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  approvedBy   User?                   @relation("TemplateApprover", fields: [approvedByUserId], references: [id], onDelete: SetNull)
+  messages     BusinessMessage[]
+  outboundJobs OutboundMessageJob[]
+  campaigns    CommunicationCampaign[]
+
+  @@unique([templateId, versionNumber])
+  @@index([organizationId, isApproved])
+}
+
+model CommunicationCampaign {
+  id                 String                      @id @default(cuid())
+  organizationId     String
+  branchId           String?
+  channelAccountId   String
+  name               String
+  purpose            String
+  category           MessageTemplateCategory
+  audienceFilterJson String
+  templateVersionId  String?
+  customBodyText     String?
+  status             CommunicationCampaignStatus @default(DRAFT)
+  scheduledAt        DateTime?
+  startedAt          DateTime?
+  completedAt        DateTime?
+  pausedReason       String?
+  totalCandidateCount Int                        @default(0)
+  eligibleCount      Int                         @default(0)
+  suppressedCount    Int                         @default(0)
+  createdByUserId    String
+  approvedByUserId   String?
+  createdAt          DateTime                    @default(now())
+  updatedAt          DateTime                    @updatedAt
+
+  organization    Organization            @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch          Branch?                 @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  channelAccount  ChannelAccount          @relation(fields: [channelAccountId], references: [id], onDelete: Restrict)
+  templateVersion MessageTemplateVersion? @relation(fields: [templateVersionId], references: [id], onDelete: SetNull)
+  createdBy       User                    @relation("CampaignCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  approvedBy      User?                   @relation("CampaignApprover", fields: [approvedByUserId], references: [id], onDelete: SetNull)
+  recipients      CampaignRecipient[]
+  approvals       CampaignApproval[]
+
+  @@index([organizationId, status, createdAt])
+}
+
+model CampaignRecipient {
+  id                String   @id @default(cuid())
+  organizationId    String
+  campaignId        String
+  contactId         String?
+  customerId        String?
+  recipientName     String
+  recipientAddress  String
+  resolvedVarsJson  String?
+  renderedBody      String?
+  eligibilityStatus String   // ELIGIBLE | SUPPRESSED_OPTOUT | SUPPRESSED_NO_CONSENT | SUPPRESSED_INVALID_ADDRESS | SUPPRESSED_DUPLICATE | SUPPRESSED_QUIET_HOURS
+  suppressionReason String?
+  deliveryState     String   @default("PENDING") // PENDING | QUEUED | PROVIDER_ACCEPTED | SENT | DELIVERED | READ | FAILED | CANCELLED | SUPPRESSED | UNKNOWN
+  outboundJobId     String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  organization Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  campaign     CommunicationCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  contact      CrmContact?           @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  customer     Customer?             @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  outboundJob  OutboundMessageJob?   @relation(fields: [outboundJobId], references: [id], onDelete: SetNull)
+
+  @@unique([campaignId, recipientAddress])
+  @@index([organizationId, campaignId, eligibilityStatus])
+}
+
+model CampaignApproval {
+  id             String   @id @default(cuid())
+  organizationId String
+  campaignId     String
+  decision       String   // APPROVED | REJECTED | PAUSED | CANCELLED
+  note           String?
+  actorUserId    String?
+  createdAt      DateTime @default(now())
+
+  organization Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  campaign     CommunicationCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  actor        User?                 @relation("CampaignApprovalActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([campaignId, createdAt])
+}
+
+model AutomationWorkflow {
+  id              String   @id @default(cuid())
+  organizationId  String
+  branchId        String?
+  code            String
+  name            String
+  description     String?
+  triggerEvent    String
+  isActive        Boolean  @default(false)
+  isPaused        Boolean  @default(false)
+  currentVersion  Int      @default(1)
+  maxAttempts     Int      @default(2)
+  createdByUserId String
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  organization Organization                @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch       Branch?                     @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  createdBy    User                        @relation("WorkflowCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  versions     AutomationWorkflowVersion[]
+  executions   AutomationExecution[]
+
+  @@unique([organizationId, code])
+  @@index([organizationId, triggerEvent, isActive])
+}
+
+model AutomationWorkflowVersion {
+  id                 String    @id @default(cuid())
+  organizationId     String
+  workflowId         String
+  versionNumber      Int
+  triggerEvent       String
+  conditionsJson     String
+  actionsJson        String
+  delayMinutes       Int       @default(0)
+  stopConditionsJson String?
+  isApproved         Boolean   @default(true)
+  approvedByUserId   String?
+  createdAt          DateTime  @default(now())
+
+  organization Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  workflow     AutomationWorkflow    @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+  approvedBy   User?                 @relation("WorkflowApprover", fields: [approvedByUserId], references: [id], onDelete: SetNull)
+  executions   AutomationExecution[]
+
+  @@unique([workflowId, versionNumber])
+  @@index([organizationId, triggerEvent])
+}
+
+model AutomationExecution {
+  id                String                            @id @default(cuid())
+  organizationId    String
+  workflowId        String
+  workflowVersionId String
+  triggerEvent      String
+  entityType        String
+  entityId          String
+  dedupeKey         String
+  conversationId    String?
+  leadId            String?
+  customerId        String?
+  contactId         String?
+  status            AutomationWorkflowExecutionStatus @default(RUNNING)
+  isDryRun          Boolean                           @default(false)
+  stopReason        String?
+  startedAt         DateTime                          @default(now())
+  completedAt       DateTime?
+
+  organization    Organization              @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  workflow        AutomationWorkflow        @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+  workflowVersion AutomationWorkflowVersion @relation(fields: [workflowVersionId], references: [id], onDelete: Restrict)
+  conversation    BusinessConversation?     @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  lead            CrmLeadRecord?            @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  customer        Customer?                 @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  contact         CrmContact?               @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  steps           AutomationStepExecution[]
+
+  @@unique([organizationId, dedupeKey])
+  @@index([workflowId, startedAt])
+}
+
+model AutomationStepExecution {
+  id             String   @id @default(cuid())
+  organizationId String
+  executionId    String
+  stepOrder      Int
+  actionType     String
+  status         String   // SUCCEEDED | SKIPPED | BLOCKED_CONSENT | FAILED | SIMULATED_PREVIEW
+  detailJson     String?
+  executedAt     DateTime @default(now())
+
+  organization Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  execution    AutomationExecution @relation(fields: [executionId], references: [id], onDelete: Cascade)
+
+  @@index([executionId, stepOrder])
 }

@@ -315,8 +315,9 @@ export class CrmCommsClassificationService {
 
     const existingEvent = await this.prisma.crmInboundEvent.findUnique({
       where: {
-        organizationId_provider_providerEventId: {
+        organizationId_channelAccountId_provider_providerEventId: {
           organizationId,
+          channelAccountId: dto.channelAccountId.trim(),
           provider,
           providerEventId: dto.providerEventId.trim(),
         },
@@ -501,9 +502,10 @@ export class CrmCommsClassificationService {
 
       const conversation = await tx.crmConversationReference.upsert({
         where: {
-          organizationId_channel_externalThreadId: {
+          organizationId_channel_externalAccountId_externalThreadId: {
             organizationId,
             channel: dto.channel,
+            externalAccountId: dto.channelAccountId.trim(),
             externalThreadId: dto.senderRawId.trim(),
           },
         },
