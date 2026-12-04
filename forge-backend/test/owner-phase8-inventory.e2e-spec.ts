@@ -127,4 +127,85 @@ describe('Owner inventory setup', () => {
       },
     })).toBe(1);
   });
+
+  it('orders an approved branch request once with exact totals and no general ledger posting', async () => {
+    const owner = await account('OWNER');
+    const manager = await account('CLIENT');
+    const outsideOwner = await account('OWNER');
+    const org = await organization(owner.token);
+    const outside = await organization(outsideOwner.token);
+    await prisma.orgMembership.create({
+      data: {
+        organizationId: org.id, userId: manager.id, role: 'INVENTORY_MANAGER',
+        scopeMode: 'SELECTED_BRANCHES', branchScopes: { create: { branchId: org.branchId } },
+      },
+    });
+    const base = `/owner/organizations/${org.id}`;
+    const requests = `${base}/branches/${org.branchId}/purchasing/requests`;
+    const products = `${base}/inventory/products`;
+    const first = await api(products, owner.token, { sku: 'BAND', name: 'Band', unit: 'kg' });
+    const second = await api(products, owner.token, { sku: 'CORD', name: 'Cord', unit: 'm' });
+    const branch = await prisma.branch.findUniqueOrThrow({ where: { id: org.branchId } });
+    const otherBranch = await prisma.branch.findUniqueOrThrow({ where: { id: outside.branchId } });
+    const supplier = await prisma.supplierContact.create({
+      data: { organizationId: org.id, legalEntityId: branch.legalEntityId, name: 'Supplier QA', category: 'GENERAL' },
+    });
+    const outsideSupplier = await prisma.supplierContact.create({
+      data: {
+        organizationId: outside.id, legalEntityId: otherBranch.legalEntityId, name: 'Outside QA', category: 'GENERAL',
+      },
+    });
+    const journalsBefore = await prisma.journalEntry.count({ where: { organizationId: org.id } });
+    const payablesBefore = await prisma.payableDocument.count({ where: { organizationId: org.id } });
+
+    const body = {
+      idempotencyKey: 'r-qa-012345',
+      notes: 'Replenish stock',
+      lines: [
+        { productId: first.body.id, quantityMilli: 1500 },
+        { productId: second.body.id, quantityMilli: 2500 },
+      ],
+    };
+    const concurrency = await Promise.all([
+      api(requests, manager.token, body), api(requests, manager.token, { ...body, lines: [...body.lines].reverse() }),
+    ]);
+    expect(concurrency.map((result) => result.status)).toEqual([201, 201]);
+    const request = concurrency[0].body;
+    expect(concurrency[1].body.id).toBe(request.id);
+    expect(request).toMatchObject({ status: 'SUBMITTED', requestedById: manager.id });
+    expect((await api(requests, manager.token, { ...body, notes: 'Changed' })).status).toBe(409);
+    expect((await api(requests, manager.token, { ...body, lines: [body.lines[0], body.lines[0]] })).status).toBe(400);
+    const path = `${requests}/${request.id}`;
+    expect((await api(path, outsideOwner.token)).status).toBe(403);
+    expect((await api(`${base}/branches/${outside.branchId}/purchasing/requests`, owner.token)).status).toBe(403);
+    expect((await api(`${path}/decision`, manager.token, { status: 'APPROVED' })).status).toBe(403);
+    expect((await api(`${path}/decision`, owner.token, { status: 'REJECTED' })).status).toBe(400);
+
+    const order = {
+      supplierId: supplier.id,
+      lines: [
+        { requestLineId: request.lines[0].id, unitPriceMinor: '101' },
+        { requestLineId: request.lines[1].id, unitPriceMinor: '22' },
+      ],
+    };
+    expect((await api(`${path}/order`, manager.token, order)).status).toBe(409);
+    const approval = await api(`${path}/decision`, owner.token, { status: 'APPROVED' });
+    expect(approval.body).toMatchObject({ status: 'APPROVED', decidedById: owner.id });
+    expect((await api(`${path}/decision`, owner.token, { status: 'REJECTED', reason: 'Budget' })).status).toBe(409);
+    expect((await api(`${path}/order`, manager.token, { ...order, supplierId: outsideSupplier.id })).status).toBe(400);
+    expect((await api(`${path}/order`, manager.token, { ...order, lines: order.lines.slice(0, 1) })).status).toBe(400);
+    const issued = await Promise.all([api(`${path}/order`, manager.token, order), api(`${path}/order`, manager.token, order)]);
+    expect(issued.map((result) => result.status)).toEqual([201, 201]);
+    expect(issued[0].body).toEqual(issued[1].body);
+    expect(issued[0].body).toMatchObject({ currency: 'INR', totalMinor: '207', status: 'ORDERED', orderedById: manager.id });
+    expect(await prisma.purchaseOrder.count({ where: { requestId: request.id } })).toBe(1);
+    expect(await prisma.ownerAuditLog.count({
+      where: { organizationId: org.id, action: 'PURCHASE_ORDER_ISSUED', resourceId: issued[0].body.id },
+    })).toBe(1);
+    const changed = { ...order, lines: [order.lines[0], { ...order.lines[1], unitPriceMinor: '23' }] };
+    expect((await api(`${path}/order`, manager.token, changed)).status).toBe(409);
+    expect((await api(`${requests}?status=ORDERED`, manager.token)).body.items).toHaveLength(1);
+    expect(await prisma.journalEntry.count({ where: { organizationId: org.id } })).toBe(journalsBefore);
+    expect(await prisma.payableDocument.count({ where: { organizationId: org.id } })).toBe(payablesBefore);
+  });
 });

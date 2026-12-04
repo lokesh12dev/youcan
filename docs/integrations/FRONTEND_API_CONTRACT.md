@@ -24,7 +24,7 @@ Set the server-only environment in `forge-backend/.env.example` for a loopback P
 | POST /media/uploads | JSON `{purpose, sha256, bytes, category?, gymId?, peerId?}`. Purposes are AVATAR, COACHING_ATTACHMENT and CATALOG. Returns `{asset, uploadToken, expiresAt?}`. An existing finished record returns a null token. |
 | POST /media/uploads/:id/complete | Multipart with exactly one `file` field and the `X-Forge-Media-Upload` header. Returns the ready asset with verified MIME, format, byte count, dimensions, optional duration, provider and content path. |
 | GET /media/:id | Returns metadata and an optional `cdn` object for approved published catalog files. |
-| GET /media/:id/content | Returns verified bytes. Send the bearer, including on player range requests. Single-range requests return 206 or 416. A CDN error can fall back to this path. |
+| GET /media/:id/content | Returns verified bytes. Send the bearer, including on player range requests. Single-range requests return 206 or 416. A CDN error can fall back to this path. Published assets return the versioned original CDN URL. Optional transformed URLs are disabled by default. |
 | DELETE /media/:id | Owner deletes a private or staging copy. Returns 204. Published catalog assets require operator withdrawal before local deletion. |
 | POST /media/:id/publish | Designated owner publisher only. Exact catalog approval plus Cloudinary enablement and server credentials are required. |
 | GET /media/catalog/usage | Designated publisher only. Returns FORGE publication count and original bytes against local caps. |
@@ -40,3 +40,19 @@ Use client-side byte progress from the multipart request. Display 401 for invali
 ## Instagram development contract
 
 The existing OAuth callback accepts a state once, for the initiating actor and approved branch. A reused state returns 409. A live code returns 403 while the live flag is off. Simulated health commands verified locally include `EXPIRE_TOKEN`, `REFRESH_TOKEN` and `DISCONNECT`. Health changes require access to the account's assigned branches. Existing organization and private member scopes remain in effect.
+
+The Meta lifecycle callbacks accept signed provider requests. A repeated payload returns the same confirmation. Deauthorization disconnects the channel. Data deletion creates a `RECEIVED` compliance request after credential revocation. Retention review, data purge and the public status page are pending.
+
+## Purchase requests and orders
+
+The following paths start at `/owner/organizations/:orgId/branches/:branchId/purchasing/requests`. All requests require organization membership, branch access and the indicated permission.
+
+| Method and path | Permission | Contract |
+| --- | --- | --- |
+| GET / | `PURCHASING_READ` | Optional `status`, `after` and `limit` (1–100). Returns `{items, nextCursor}`. |
+| GET /:id | `PURCHASING_READ` | Returns one scoped request, product and quantity snapshots, the approval decision, and the attached order when present. |
+| POST / | `PURCHASING_WRITE` | Send `{idempotencyKey, notes?, lines: [{productId, quantityMilli}]}`. Use 1000 milliunits per unit. Resubmitting the same normalized request returns the same ID. |
+| POST /:id/decision | `PURCHASING_APPROVE` | Send `{status: "APPROVED" \| "REJECTED", reason?}`. Rejection requires a reason. This permission is held by the organization owner. |
+| POST /:id/order | `PURCHASING_WRITE` | Send `{supplierId, lines: [{requestLineId, unitPriceMinor}]}` with every approved request line. The supplier must be active in the branch's legal entity. Returns the attached order. |
+
+Price and total minor units are decimal strings. Line totals round half up from milliunit quantities. The order total is the sum of the rounded line totals. Issuing the same order concurrently returns the same order ID. Changed payloads on reused request keys and changes to issued orders return 409. Submissions, decisions and orders do not post journals or create payables.

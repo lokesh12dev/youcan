@@ -774,6 +774,9 @@ enum AutomationWorkflowExecutionStatus {
 }
 
 model User {
+  requestedPurchases PurchaseRequest[] @relation("PurchaseRequester")
+  decidedPurchases PurchaseRequest[] @relation("PurchaseApprover")
+  issuedPurchases PurchaseOrder[]
   id              String   @id @default(cuid())
   email           String?  @unique
   phone           String?  @unique
@@ -920,6 +923,7 @@ model GymMembership {
 }
 
 model Organization {
+  purchaseRequests PurchaseRequest[]
   id                      String   @id @default(cuid())
   name                    String
   slug                    String   @unique
@@ -1145,6 +1149,7 @@ model LegalEntity {
 }
 
 model Branch {
+  purchaseRequests PurchaseRequest[]
   id             String       @id @default(cuid())
   organizationId String
   legalEntityId  String
@@ -2779,6 +2784,7 @@ model Refund {
 }
 
 model SupplierContact {
+  purchaseOrders PurchaseOrder[]
   id             String   @id @default(cuid())
   organizationId String
   legalEntityId  String
@@ -5471,6 +5477,7 @@ model DataDeletionRequest {
 }
 
 model InventoryProduct {
+  purchaseRequestLines PurchaseRequestLine[]
   id             String   @id @default(cuid())
   organizationId String
   sku            String
@@ -5581,4 +5588,82 @@ model ClerkDevWebhookReceipt {
   createdAt DateTime @default(now())
 
   @@id([issuer, eventId])
+}
+
+enum PurchaseRequestStatus {
+  SUBMITTED
+  APPROVED
+  REJECTED
+  ORDERED
+}
+
+model PurchaseRequest {
+  id               String                @id @default(cuid())
+  organizationId   String
+  branchId         String
+  idempotencyKey   String
+  requestHash      String
+  notes            String?
+  status           PurchaseRequestStatus @default(SUBMITTED)
+  requestedById    String
+  requestedAt      DateTime              @default(now())
+  decidedById      String?
+  decidedAt        DateTime?
+  decisionReason   String?
+
+  organization Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  branch       Branch              @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  requestedBy  User                @relation("PurchaseRequester", fields: [requestedById], references: [id], onDelete: Restrict)
+  decidedBy    User?               @relation("PurchaseApprover", fields: [decidedById], references: [id], onDelete: Restrict)
+  lines        PurchaseRequestLine[]
+  order        PurchaseOrder?
+
+  @@unique([branchId, idempotencyKey])
+  @@index([organizationId, branchId, id])
+}
+
+model PurchaseRequestLine {
+  id              String @id @default(cuid())
+  requestId       String
+  productId       String
+  sku             String
+  productName     String
+  unit            String
+  quantityMilli   Int
+
+  request   PurchaseRequest    @relation(fields: [requestId], references: [id], onDelete: Restrict)
+  product   InventoryProduct   @relation(fields: [productId], references: [id], onDelete: Restrict)
+  orderLine PurchaseOrderLine?
+
+  @@unique([requestId, productId])
+}
+
+model PurchaseOrder {
+  id             String   @id @default(cuid())
+  requestId      String   @unique
+  supplierId     String
+  supplierName   String
+  currency       String
+  totalMinor     BigInt
+  orderHash      String
+  orderedById    String
+  orderedAt      DateTime @default(now())
+
+  request    PurchaseRequest     @relation(fields: [requestId], references: [id], onDelete: Restrict)
+  supplier   SupplierContact     @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  orderedBy  User                @relation(fields: [orderedById], references: [id], onDelete: Restrict)
+  lines      PurchaseOrderLine[]
+}
+
+model PurchaseOrderLine {
+  id                 String @id @default(cuid())
+  orderId            String
+  requestLineId      String @unique
+  unitPriceMinor     BigInt
+  lineTotalMinor     BigInt
+
+  order        PurchaseOrder       @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  requestLine  PurchaseRequestLine @relation(fields: [requestLineId], references: [id], onDelete: Restrict)
+
+  @@index([orderId])
 }

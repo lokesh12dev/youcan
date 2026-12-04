@@ -56,6 +56,8 @@ import { PtOperationsService } from './operations/pt-operations.service';
 import { RemindersService } from './operations/reminders.service';
 import { OwnerOrgsController } from './organizations/owner-orgs.controller';
 import { OwnerOrgsService } from './organizations/owner-orgs.service';
+import { PurchasingController } from './purchasing/purchasing.controller';
+import { PurchasingService } from './purchasing/purchasing.service';
 import { OwnerController } from './owner.controller';
 import { OwnerAccessService } from './rbac/owner-access.service';
 import { OwnerRbacGuard } from './rbac/owner-rbac.guard';
@@ -70,6 +72,7 @@ import { OwnerRbacGuard } from './rbac/owner-rbac.guard';
     AccountingController,
     FinanceController,
     InventoryController,
+    PurchasingController,
     OperationsController,
     CrmController,
     CommunicationController,
@@ -80,6 +83,7 @@ import { OwnerRbacGuard } from './rbac/owner-rbac.guard';
   ],
   providers: [
     OwnerAuditService,
+    PurchasingService,
     OwnerAccessService,
     OwnerRbacGuard,
     OwnerOrgsService,
