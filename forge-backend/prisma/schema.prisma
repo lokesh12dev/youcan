@@ -782,6 +782,8 @@ enum AutomationWorkflowExecutionStatus {
 }
 
 model User {
+  payrollDrafts PayrollRun[] @relation("PayrollDrafter")
+  payrollApprovals PayrollRun[] @relation("PayrollApprover")
   employeesCreated Employee[]
   shiftsScheduled EmployeeShift[] @relation("ShiftScheduler")
   staffAttendanceRecorded StaffAttendance[] @relation("AttendanceRecorder")
@@ -1169,6 +1171,7 @@ model LegalEntity {
 }
 
 model Branch {
+  payrollRuns PayrollRun[]
   employees Employee[]
   equipment EquipmentAsset[]
   purchaseRequests PurchaseRequest[]
@@ -1899,6 +1902,7 @@ model FinancialDocumentReference {
 }
 
 model JournalEntry {
+  payrollRun PayrollRun?
   purchaseReturn PurchaseReturn?
   equipmentPostings EquipmentPosting[]
   retailSale RetailSale?
@@ -6075,6 +6079,7 @@ model PurchaseReturnLine {
 }
 
 model Employee {
+  payrollLines PayrollLine[]
   id             String   @id @default(cuid())
   organizationId String
   branchId       String
@@ -6122,4 +6127,53 @@ model StaffAttendance {
 
   shift      EmployeeShift @relation(fields: [shiftId], references: [id], onDelete: Restrict)
   recordedBy User @relation("AttendanceRecorder", fields: [recordedById], references: [id], onDelete: Restrict)
+}
+
+enum PayrollRunStatus {
+  DRAFT
+  POSTED
+}
+
+model PayrollRun {
+  id                  String @id @default(cuid())
+  organizationId      String
+  branchId            String
+  monthStart          DateTime @db.Date
+  revision            Int @default(1)
+  status              PayrollRunStatus @default(DRAFT)
+  currency            String
+  grossMinor          BigInt
+  withholdingMinor    BigInt
+  netMinor            BigInt
+  draftHash           String
+  createdAt           DateTime @default(now())
+  preparedById        String
+  approvedById        String?
+  postedAt            DateTime?
+  journalId           String? @unique
+
+  branch     Branch @relation(fields: [organizationId, branchId], references: [organizationId, id], onDelete: Restrict)
+  preparedBy User @relation("PayrollDrafter", fields: [preparedById], references: [id], onDelete: Restrict)
+  approvedBy User? @relation("PayrollApprover", fields: [approvedById], references: [id], onDelete: Restrict)
+  journal    JournalEntry? @relation(fields: [journalId], references: [id], onDelete: Restrict)
+  lines      PayrollLine[]
+
+  @@unique([branchId, monthStart])
+  @@index([organizationId, branchId, monthStart])
+}
+
+model PayrollLine {
+  id                 String @id @default(cuid())
+  runId              String
+  employeeId         String
+  employeeCode       String
+  employeeName       String
+  grossMinor         BigInt
+  withholdingMinor   BigInt
+  netMinor           BigInt
+
+  run      PayrollRun @relation(fields: [runId], references: [id], onDelete: Restrict)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@unique([runId, employeeId])
 }

@@ -1,8 +1,9 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { parseIsoDateStrict } from '../accounting/accounting.types';
 import { OwnerAuditService } from '../audit/owner-audit.service';
+import { branchLocalDate } from './branch-local-date';
 import { CreateEmployeeDto, EmployeeShiftDto, StaffAttendanceDto } from './hr.dto';
 
 type StaffScope = { organizationId: string; branchId: string };
@@ -63,7 +64,7 @@ export class HrService {
     }
     return this.prisma.$transaction(async (tx) => {
       const employee = await this.employee(tx, scope, employeeId);
-      const localStart = this.branchDate(startsAt, employee.branch.timezone);
+      const localStart = branchLocalDate(startsAt, employee.branch.timezone);
       if (localStart < employee.hiredOn.toISOString().slice(0, 10)) {
         throw new BadRequestException('The shift precedes the hire date.');
       }
@@ -147,17 +148,6 @@ export class HrService {
     const employee = await tx.employee.findFirst({ where: { ...scope, id: employeeId }, select: { hiredOn: true, branch: { select: { timezone: true } } } });
     if (!employee) throw new NotFoundException('Employee was not found in this branch.');
     return employee;
-  }
-
-  private branchDate(date: Date, timeZone: string) {
-    try {
-      const parts = new Intl.DateTimeFormat('en', {
-        timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
-      }).formatToParts(date);
-      return ['year', 'month', 'day'].map((kind) => parts.find((part) => part.type === kind)?.value).join('-');
-    } catch {
-      throw new ServiceUnavailableException('The branch time zone must be configured before scheduling shifts.');
-    }
   }
 
   private async lock(tx: Prisma.TransactionClient, scope: string) {

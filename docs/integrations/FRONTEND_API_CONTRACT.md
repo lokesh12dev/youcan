@@ -109,3 +109,9 @@ Use `/owner/organizations/:orgId/branches/:branchId/purchasing/receipts/:receipt
 Use `/owner/organizations/:orgId/branches/:branchId/hr/employees`. GET requires `HR_READ`. POST requires `HR_WRITE` and accepts `{code, fullName, jobTitle, hiredOn}`. `GET /:id/shifts` returns attendance records for authorized viewers. `POST /:id/shifts` takes `{idempotencyKey, startsAt, endsAt}` using timestamps with time zone offsets. Hire dates are compared against the shift's date in the branch time zone.
 
 `POST /:id/shifts/:shiftId/attendance` requires `HR_WRITE` and takes `{absent, checkedInAt?, checkedOutAt?, note?}`. Both timestamps are required for completed attendance. An absence requires no timestamps and a completed shift. The API rejects overlap and conflicting retries. Staff management remains separate from member attendance and private fitness data.
+
+## Phase 9 payroll accrual and payslips
+
+Use `/owner/organizations/:orgId/branches/:branchId/hr/payroll`. POST requires `PAYROLL_PREPARE` and takes `{month, expectedRevision?, lines: [{employeeId, grossMinor, withholdingMinor}]}`. One draft is allowed per branch and month. To revise amounts, submit the current revision. Gross pay and approved TDS are supplied as exact minor-unit strings.
+
+`POST /:id/approve` requires owner payroll approval and takes `{expectedRevision}`. Approval after month-end posts the accrual in the existing ledger if the fiscal period is open. The run becomes immutable. Approval retries return the same journal. `GET /` and `GET /:id` require `PAYROLL_READ`. `GET /:id/payslips/:employeeId` returns an authenticated PDF for a posted run. The accrual creates a salary payable in the ledger. Disbursement, attendance-based salary, other deductions and trainer commissions remain open.

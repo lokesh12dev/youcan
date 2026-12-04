@@ -274,3 +274,4 @@ Migration `0012_media_asset_registry` applied as migration 12 on isolated Postgr
 ### Workstream A Phase 9 foundation (2026-12-05)
 
 - **Employee register, shifts and completed attendance** — `IMPLEMENTED AND VERIFIED` on migration 0023. One isolated E2E verified branch, organization and role isolation, local-day hire boundaries, concurrent shift idempotency, overlap rejection and immutable attendance retries. Payroll, commissions and trainer self-service punches remain open.
+- **Owner-approved payroll accrual and PDF payslips** — `IMPLEMENTED AND VERIFIED` with migration 0024. The Phase 9 E2E verified stale revisions, staff and payroll privilege separation, locked-period rollback, single-post concurrency, immutable posted lines, and an authorized no-cache PDF. The journal debited ₹1,100.00 in salary and credited ₹50.00 TDS and ₹1,050.00 salary payable. Disbursement and automated compensation remain open.

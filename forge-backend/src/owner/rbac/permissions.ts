@@ -129,6 +129,8 @@ export const OWNER_PERMISSIONS = [
   'EQUIPMENT_FINANCE',
   'HR_READ',
   'HR_WRITE',
+  'PAYROLL_READ',
+  'PAYROLL_PREPARE',
   'PAYROLL_APPROVE',
   'REPORTS_READ',
   'REPORT_EXPORT',
@@ -380,6 +382,8 @@ export const ROLE_PERMISSION_MATRIX: Record<OrgRoleKey, readonly OwnerPermission
     'AUDIT_READ',
     'HR_READ',
     'HR_WRITE',
+    'PAYROLL_READ',
+    'PAYROLL_PREPARE',
     'REPORTS_READ',
   ],
   AUDITOR: [

@@ -48,7 +48,7 @@ describe('Owner Phase 9 staff foundation', () => {
     return { id, token: login.body.accessToken as string };
   }
 
-  it('restricts staff records to authorized branches and serializes schedules and attendance', async () => {
+  it('scopes staff records and posts one immutable payroll accrual and payslip for the approved revision', async () => {
     const owner = await account('OWNER');
     const manager = await account('CLIENT');
     const trainer = await account('TRAINER');
@@ -103,5 +103,58 @@ describe('Owner Phase 9 staff foundation', () => {
     expect((await api(attendancePath, manager.token, punch)).body.id).toBe(attendance.body.id);
     expect((await api(attendancePath, manager.token, { absent: true })).status).toBe(409);
     expect((await api(shiftPath, manager.token)).body.items[0].attendance.id).toBe(attendance.body.id);
+
+    const organizationPath = `/owner/organizations/${orgId}`;
+    const payrollPath = `${organizationPath}/branches/${branchId}/hr/payroll`;
+    const initialized = await api(`${organizationPath}/accounting/initialize`, owner.token, { legalEntityId: branch.legalEntityId });
+    expect(initialized.status).toBe(201);
+    const period = await prisma.fiscalPeriod.findFirstOrThrow({
+      where: { legalEntityId: branch.legalEntityId }, orderBy: { startDate: 'asc' },
+    });
+    const month = period.startDate.toISOString().slice(0, 7);
+    const salary = {
+      month, lines: [{ employeeId: record.body.id, grossMinor: '100000', withholdingMinor: '5000' }],
+    };
+    expect((await api(payrollPath, trainer.token)).status).toBe(403);
+    expect((await api(payrollPath, outside.token, salary)).status).toBe(403);
+    const draft = await api(payrollPath, manager.token, salary);
+    expect(draft.status).toBe(201);
+    expect(draft.body).toMatchObject({ status: 'DRAFT', revision: 1, netMinor: '95000' });
+    const draftPath = `${payrollPath}/${draft.body.id}`;
+    expect((await api(`${draftPath}/payslips/${record.body.id}`, manager.token)).status).toBe(404);
+    const changed = { ...salary, lines: [{ ...salary.lines[0], grossMinor: '110000' }] };
+    expect((await api(payrollPath, manager.token, changed)).status).toBe(409);
+    const revised = await api(payrollPath, manager.token, { ...changed, expectedRevision: 1 });
+    expect(revised.body).toMatchObject({ id: draft.body.id, revision: 2, netMinor: '105000' });
+
+    expect((await api(`${draftPath}/approve`, manager.token, { expectedRevision: 2 })).status).toBe(403);
+    expect((await api(`${draftPath}/approve`, owner.token, { expectedRevision: 1 })).status).toBe(409);
+    await prisma.fiscalPeriod.update({ where: { id: period.id }, data: { status: 'LOCKED' } });
+    expect((await api(`${draftPath}/approve`, owner.token, { expectedRevision: 2 })).status).toBe(403);
+    await prisma.fiscalPeriod.update({ where: { id: period.id }, data: { status: 'OPEN' } });
+    const approvals = await Promise.all([
+      api(`${draftPath}/approve`, owner.token, { expectedRevision: 2 }),
+      api(`${draftPath}/approve`, owner.token, { expectedRevision: 2 }),
+    ]);
+    expect(approvals.map((response) => response.status)).toEqual([201, 201]);
+    expect(approvals[0].body).toEqual(approvals[1].body);
+    const posted = approvals[0].body;
+    expect(posted).toMatchObject({ status: 'POSTED', journalId: expect.any(String) });
+    expect((await api(payrollPath, manager.token, { ...salary, expectedRevision: 2 })).status).toBe(409);
+    expect(await prisma.journalLine.findMany({
+      where: { journalEntryId: posted.journalId }, include: { account: { select: { code: true } } },
+    })).toEqual(expect.arrayContaining([
+      expect.objectContaining({ debitPaise: 110000n, account: { code: '6030' } }),
+      expect.objectContaining({ creditPaise: 5000n, account: { code: '2240' } }),
+      expect.objectContaining({ creditPaise: 105000n, account: { code: '2310' } }),
+    ]));
+    await expect(prisma.payrollLine.deleteMany({ where: { runId: posted.id } })).rejects.toThrow('Posted payroll lines are immutable');
+    const slip = await fetch(`${baseUrl}${draftPath}/payslips/${record.body.id}`, {
+      headers: { Authorization: `Bearer ${manager.token}` },
+    });
+    expect(slip.status).toBe(200);
+    expect(slip.headers.get('content-type')).toContain('application/pdf');
+    expect(slip.headers.get('cache-control')).toBe('no-store');
+    expect(Buffer.from(await slip.arrayBuffer()).subarray(0, 5).toString()).toBe('%PDF-');
   });
 });
