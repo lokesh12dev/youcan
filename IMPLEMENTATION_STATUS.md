@@ -239,3 +239,13 @@
 - **Verification** — Final fresh PostgreSQL `forge_test` applied 11 migrations. Backend TypeScript and build passed, 25 unit tests and 41 E2E tests passed. Flutter analysis and 27 tests passed on the recovered frontend. Owner web lint reported two warnings and zero errors. Production web build and TypeScript passed. Chrome verified CRM and inbox at 390×844. Pixel 8 verified rejected password, sign-in and process restart. Native iOS remains `IMPLEMENTED BUT UNVERIFIED` because full Xcode is unavailable.
 
 See [the independent audit](docs/verification/FORGE_MASTER_VERIFICATION_REPORT.md) and [integration checkpoint](docs/verification/API_INTEGRATION_MATRIX.md).
+
+### Workstream A infrastructure batch (2026-12-04)
+
+- **Clerk development integration** — `INTENTIONALLY DEFERRED` pending approval of the [migration plan](docs/integrations/CLERK_MIGRATION_PLAN.md). Audited the existing password, token, identifier, Flutter and BFF contracts. The selected account configuration remains unverified.
+- **Media registry and private FORGE provider** — `IMPLEMENTED AND VERIFIED` in isolated QA. Added upload reservations, checksum and actual file inspection, scoped deduplication, authorized private byte ranges and deletion. Authenticated training attachments are checked against the active assignment. Automated storage retention cleanup remains open.
+- **Cloudinary publisher** — `IMPLEMENTED BUT UNVERIFIED` against the real provider. Only reviewed public catalog media is eligible. A hard application pilot cap and publisher usage API are in place. Provider-disabled paths and local fallback passed in QA.
+- **Owner Phase 7** — `PARTIALLY IMPLEMENTED`. Added one-time OAuth state and branch checks, simulated token expiry, renewal and disconnection, and stricter account eligibility at dispatch. Actual Meta authorization, delivery and full consent and deletion acceptance remain open.
+- **Owner Phase 8A** — `PARTIALLY IMPLEMENTED`. Added a supplier ledger view of the existing payables and authorized settlements. Historical balances and cross-organization denial were verified. PO, GRN, stock and accounting integration gates in 8B–8F remain open.
+
+Migration `0012_media_asset_registry` applied as migration 12 on isolated PostgreSQL. Backend TypeScript, build, 25 unit tests and 44 E2E tests passed. Owner web compiled with zero lint errors and two existing warnings. Flutter analysis and all 27 tests passed on the current frontend. See [integration evidence](docs/integrations/INTEGRATION_TEST_EVIDENCE.md).

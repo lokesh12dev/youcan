@@ -8,3 +8,5 @@
 6. Close Phase 11 with staging rehearsal, backup restore, monitoring, role isolation and reviewed deployment. Production payments and live messaging require authorization.
 
 The integration checkpoint consists of the Workstream A branch, its documented API contracts, dated test evidence, and the OpenCode branch diff once it is available. Changes to shared application contracts and schema migrations should be reconciled there.
+
+The infrastructure batch added local authenticated media, an optional Cloudinary public catalog adapter and a supplier history view. OpenCode's integration starts from the [frontend API contract](../integrations/FRONTEND_API_CONTRACT.md). Clerk development implementation follows the [migration approval](../integrations/CLERK_MIGRATION_PLAN.md). Phase 8B purchasing and the remaining Meta consent and data deletion checks are next backend gates.

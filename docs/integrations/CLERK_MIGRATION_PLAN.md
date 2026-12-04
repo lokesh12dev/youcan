@@ -1,0 +1,14 @@
+# Clerk migration approval
+
+The proposal uses the selected development instance and leaves FORGE user IDs and all business foreign keys in PostgreSQL. The first authorized implementation should add an identity link with unique (issuer, Clerk subject) and unique (provider, FORGE user ID), linked and revoked timestamps, state, verified proof source and audit. Clerk external IDs can reference the FORGE ID to reconcile retries. They never grant business access by themselves.
+
+1. Run a read-only, aggregate-only audit of identifier conflicts and verification provenance in an authorized environment. Keep password hashes, identity rows and migration logs private.
+2. Prove an isolated test fixture can import bcrypt cost-10 digests. Preserve verified vs unverified identifier semantics. Legacy records without proof must verify their identity. For OAuth-only accounts, require verified provider continuity or an authenticated legacy session plus verified Clerk proof. Quarantine conflicts and unsupported hashes for review or verified password reset.
+3. Require an explicit, idempotent link transaction after verified proof of both identities. Use uniqueness and a durable migration receipt to prevent duplicate links or FORGE users. Never link by matching an unverified identifier.
+4. Stage separate Clerk and legacy token profiles. Harden sessions, verified email, recovery, logout, revocation, provider SDK compatibility and account switching in isolated QA. Preserve the original login appearance. Keep Google, Apple, MFA and Clerk Organizations configuration under separate approval.
+5. Accept signed lifecycle webhooks using raw request bytes, timestamp verification and event-ID receipts in the same transaction as link or profile changes. Revocation disables the mapping and active sessions. A user deletion event enters a privacy and retention workflow and does not cascade into accounting or other retained business data.
+6. After pilot approval, move small cohorts, check duplicate and failure counts, and allow legacy login rollback per cohort. On rollback, stop accepting Clerk tokens for that cohort, invalidate bridge sessions, keep reconciliation receipts and restore the previous client entry point. Do not delete or rewind FORGE rows.
+
+Approval requested for development-only implementation using the selected instance and synthetic identity fixtures. Real user imports, provider configuration changes, paid options, production deployment and active-session cutover require separate approval. If the CLI is required for the approved work, authenticate from the host terminal with `npx -y clerk@latest auth login`. Do not put keys in chat.
+
+[Clerk migration guidance](https://clerk.com/docs/guides/development/migrating/plan-your-migration) · [Backend hash import contract](https://clerk.com/docs/reference/backend/user/create-user)

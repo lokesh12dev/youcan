@@ -1,0 +1,7 @@
+# Media security
+
+- Upload completion requires the FORGE JWT and a signed, ten-minute upload permission tied to the actor, reserved asset ID and expected content hash. Exact byte count and SHA-256 are verified on the server. The provider signing secret stays server-side.
+- JPEG, PNG or WebP images must decode and fit within 5 MiB and 12 megapixels. H.264 MP4 is restricted to 20 MiB and three minutes and inspected with ffprobe on a temporary local file. An unavailable inspector fails closed for videos. SVG, audio-only uploads and arbitrary document formats are excluded from this API.
+- Owner-only avatar access and current coaching assignment checks are enforced on reads and byte ranges. Unrelated users, including owners, cannot retrieve private member files. A coaching upload rechecks the assignment at completion. The registry stores no public URL for private media.
+- Private responses use no-store caching and content sniffing protection. Published variants are explicitly public and have a fixed set of widths. No private content is sent to Cloudinary. A future private-cloud pilot would need authenticated delivery for originals and derivatives, an expiry or a proxy, and separate authorization.
+- File deletion hides the row before removing bytes. Repeated deletes can clean up a previous filesystem failure. Deleting a FORGE identity removes access to its private media by clearing ownership. Automated retention and orphan-file cleanup remain an operational gate for deployment.

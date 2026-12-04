@@ -684,6 +684,12 @@ describe('FORGE Owner OS Phase 3 — Finance Ops, Banking, Debt Center, Clients,
     expect(badLoanExp.status).toBe(400);
 
     // 2. Unpaid Expense -> AP Payable created & settled cleanly
+    const supplier = await api<{ id: string }>('POST', `/owner/organizations/${orgAId}/finance/suppliers`, {
+      token: ownerAToken,
+      body: { legalEntityId: entityAId, name: 'TANGEDCO Power', category: 'UTILITY' },
+    });
+    expect(supplier.status).toBe(201);
+    const ledgerPath = `/owner/organizations/${orgAId}/finance/suppliers/${supplier.body.id}/ledger`;
     const unpaidExp = await api<{ expense: { payableDocument: { id: string } } }>(
       'POST',
       `/owner/organizations/${orgAId}/finance/expenses`,
@@ -693,6 +699,7 @@ describe('FORGE Owner OS Phase 3 — Finance Ops, Banking, Debt Center, Clients,
           legalEntityId: entityAId,
           branchId: branchA1Id,
           categoryId: utilCat.id,
+          supplierId: supplier.body.id,
           payeeName: 'TANGEDCO Power',
           isPaid: false,
           expenseDate: '2026-04-20',
@@ -724,6 +731,20 @@ describe('FORGE Owner OS Phase 3 — Finance Ops, Banking, Debt Center, Clients,
     );
     expect(settlePay.status).toBe(201);
     expect(settlePay.body.payableStatus).toBe('PAID');
+    const historicalLedger = await api('GET', `${ledgerPath}?asOf=2026-04-21`, { token: accountantAToken });
+    expect(historicalLedger.status).toBe(200);
+    expect(historicalLedger.body).toMatchObject({
+      supplier: { id: supplier.body.id },
+      totalOutstanding: { amountPaiseStr: '30000' },
+      items: [{ id: payableId, statusAsOf: 'UNPAID', payments: [] }],
+    });
+    const paidLedger = await api('GET', `${ledgerPath}?asOf=2026-04-22`, { token: accountantAToken });
+    expect(paidLedger.status).toBe(200);
+    expect(paidLedger.body).toMatchObject({
+      totalOutstanding: { amountPaiseStr: '0' },
+      items: [{ id: payableId, statusAsOf: 'PAID', payments: [{ amount: { amountPaiseStr: '30000' } }] }],
+    });
+    expect((await api('GET', ledgerPath.replace(orgAId, orgBId), { token: ownerBToken })).status).toBe(404);
 
     // 3. Household shared phone warning without merging identities
     const houseCust = await api<{

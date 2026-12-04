@@ -753,6 +753,7 @@ export class CommunicationController {
       ctx.organizationId,
       user.userId,
       dto,
+      ctx,
     );
   }
 
@@ -790,7 +791,8 @@ export class CommunicationController {
       ctx.organizationId,
       user.userId,
       accountId,
-      dto.action as 'DISCONNECT' | 'REVOKE_TOKEN' | 'EXPIRE_TOKEN' | 'RECONNECT_SIM' | 'REFRESH_TOKEN' | 'WEBHOOK_ERROR',
+      dto.action,
+      ctx,
     );
   }
 

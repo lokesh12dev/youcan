@@ -1,0 +1,11 @@
+# FORGE media architecture
+
+PostgreSQL migration `0012_media_asset_registry` records upload reservations, stable FORGE IDs, content hashes, scoped deduplication, detected format and dimensions, duration, provider metadata, catalog provenance and deletion state. The registry authorizes content access. A folder name provides organization within the public catalog only.
+
+The upload path stages originals on a configured private filesystem using an atomic write. Media authorization stays on the FORGE API. The Cloudinary adapter is disabled by default. A designated owner can separately publish a reviewed catalog original from the local copy using a server-signed SDK upload. Approval requires the exact SHA-256, category, original source, rights declaration and intended screen. The publisher verifies returned identity, version, resource type, format, length and response signature before attaching the CDN URLs to the registry. Upload failure leaves the authorized local original available. Use the authorized local content endpoint if the CDN later fails.
+
+Catalog namespaces are `forge/brand`, `forge/onboarding`, `forge/athletes`, `forge/avatars`, `forge/exercises`, `forge/anatomy`, `forge/workouts`, `forge/programs`, `forge/nutrition`, `forge/recipes`, `forge/ingredients`, `forge/icons`, `forge/articles`, `forge/trainer` and `forge/owner`. These are for catalog assets with verified publication rights. A private avatar or coaching attachment always stays in local protected storage. Financial attachments continue to use the existing financial attachment routes and retention rules. Bundled exercise assets and existing recipe routes remain in use.
+
+Configuration stays server-side. Use `FORGE_MEDIA_STORAGE_DIR` for the protected media volume. Cloud publication additionally uses `FORGE_MEDIA_ENABLE_CLOUDINARY`, `FORGE_MEDIA_CATALOG_PUBLISHER_USER_ID`, `FORGE_MEDIA_CATALOG_APPROVALS` and the three `CLOUDINARY_*` variables supplied through approved local secret configuration. No plan change or remote upload has occurred. Operator removal, CDN invalidation and registry reconciliation are required before deleting a published item locally.
+
+[Cloudinary upload reference](https://cloudinary.com/documentation/image_upload_api_reference) · [Delivery types](https://cloudinary.com/documentation/upload_parameters)

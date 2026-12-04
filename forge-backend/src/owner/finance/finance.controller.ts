@@ -518,6 +518,21 @@ export class FinanceController {
     return this.expensesService.createSupplier(orgId, user.userId, dto);
   }
 
+  @Get('suppliers/:supplierId/ledger')
+  @RequireOwnerPermissions('DEBT_READ')
+  supplierLedger(
+    @OwnerContext() scope: OwnerResolvedContext,
+    @Param('supplierId') supplierId: string,
+    @Query('branchId') branchId?: string,
+    @Query('asOf') asOf?: string,
+    @Query('after') after?: string,
+    @Query('limit') limit?: string,
+  ) {
+    return this.debtService.supplierLedger(scope, supplierId, {
+      branchId, asOf, after, limit: limit === undefined ? undefined : Number(limit),
+    });
+  }
+
   @Get('expenses')
   @RequireOwnerPermissions('DEBT_READ')
   listExpenses(

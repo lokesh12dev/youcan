@@ -6,7 +6,7 @@ import {
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { ChannelConnectionState, ConsentScopeType } from '@prisma/client';
+import { ChannelAccount, ChannelConnectionState, ConsentScopeType, OAuthAuthorizationAttempt } from '@prisma/client';
 import * as crypto from 'crypto';
 import { isInstagramLiveEnabled } from '../../auth/auth.constants';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -24,6 +24,20 @@ const ALLOWED_MINIMAL_IG_SCOPES = new Set([
   'instagram_business_basic',
   'instagram_business_manage_messages',
 ]);
+
+type InstagramOAuthCallbackInput = {
+  state: string;
+  code?: string;
+  redirectUri?: string;
+  branchIds?: string[];
+  simulatedProfile?: {
+    instagramAccountId: string;
+    username: string;
+    displayName?: string;
+    accountType?: 'BUSINESS' | 'CREATOR';
+    humanAgentAuthorized?: boolean;
+  };
+};
 
 @Injectable()
 export class InstagramOAuthIdentityService {
@@ -142,19 +156,8 @@ export class InstagramOAuthIdentityService {
   async completeOAuthCallback(
     organizationId: string,
     actorUserId: string,
-    dto: {
-      state: string;
-      code?: string;
-      redirectUri?: string;
-      branchIds?: string[];
-      simulatedProfile?: {
-        instagramAccountId: string;
-        username: string;
-        displayName?: string;
-        accountType?: 'BUSINESS' | 'CREATOR';
-        humanAgentAuthorized?: boolean;
-      };
-    },
+    dto: InstagramOAuthCallbackInput,
+    scope?: OwnerResolvedContext,
   ) {
     const stateHash = this.cryptoSvc.hashToken((dto.state || '').trim());
     const attempt = await this.prisma.oAuthAuthorizationAttempt.findUnique({
@@ -181,11 +184,45 @@ export class InstagramOAuthIdentityService {
       throw new ForbiddenException('OAuth callback redirectUri mismatch.');
     }
 
-    const isSim = Boolean(dto.simulatedProfile) || !isInstagramLiveEnabled();
     if (!dto.simulatedProfile && !dto.code) {
       throw new BadRequestException('Either live OAuth code or simulatedProfile is required.');
     }
+    if (!dto.simulatedProfile && !isInstagramLiveEnabled()) {
+      throw new ForbiddenException('Live Instagram authorization is disabled.');
+    }
+    if (!attempt.branchId || (dto.branchIds && (
+      dto.branchIds.length !== 1 || dto.branchIds[0] !== attempt.branchId
+    ))) {
+      throw new ForbiddenException('OAuth callback must retain its original branch assignment.');
+    }
+    if (scope) resolveEffectiveBranchFilter(scope, attempt.branchId, false);
 
+    const now = new Date();
+    const claim = await this.prisma.oAuthAuthorizationAttempt.updateMany({
+      where: { id: attempt.id, status: 'PENDING', consumedAt: null, expiresAt: { gt: now } },
+      data: { status: 'PROCESSING', consumedAt: now },
+    });
+    if (claim.count !== 1) throw new ConflictException('OAuth state already consumed or expired.');
+    try {
+      return await this.completeClaimedOAuth(
+        organizationId, actorUserId, { ...attempt, branchId: attempt.branchId }, dto,
+      );
+    } catch (error) {
+      await this.prisma.oAuthAuthorizationAttempt.updateMany({
+        where: { id: attempt.id, status: 'PROCESSING' },
+        data: { status: 'REJECTED', failureReason: 'OAuth authorization could not be completed.' },
+      });
+      throw error;
+    }
+  }
+
+  private async completeClaimedOAuth(
+    organizationId: string,
+    actorUserId: string,
+    attempt: OAuthAuthorizationAttempt & { branchId: string },
+    dto: InstagramOAuthCallbackInput,
+  ) {
+    const isSim = Boolean(dto.simulatedProfile);
     let instagramAccountId = '';
     let accountUsername = '';
     let displayName = '';
@@ -230,41 +267,28 @@ export class InstagramOAuthIdentityService {
     }
 
     // Prevent another org from claiming an already-bound Instagram Professional Account ID!
-    const existingGlobalBinding = await this.prisma.providerAccountAuthorization.findUnique({
-      where: {
-        provider_instagramAccountId: {
-          provider: 'META_INSTAGRAM',
-          instagramAccountId,
-        },
-      },
-    });
-    if (existingGlobalBinding && existingGlobalBinding.organizationId !== organizationId) {
-      throw new ConflictException(
-        'This Instagram Professional Account is already authorized to another FORGE organization.',
-      );
-    }
-
     const encryptedToken = this.cryptoSvc.encryptSecret(plainAccessToken);
     const keyVer = this.cryptoSvc.getCurrentKeyVersion();
-    const targetBranches =
-      dto.branchIds && dto.branchIds.length > 0
-        ? dto.branchIds
-        : attempt.branchId
-          ? [attempt.branchId]
-          : [];
+    const targetBranch = attempt.branchId;
     const capsJson = JSON.stringify(this.igProvider.getCapabilities('MOCK'));
     const nextConnState: ChannelConnectionState = isSim ? 'SIMULATED' : 'CONNECTED';
 
     const saved = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT 1 FROM (SELECT pg_advisory_xact_lock(hashtextextended(${'forge-ig-oauth:' + instagramAccountId}, 0))) AS lock`;
+      const existing = await tx.providerAccountAuthorization.findUnique({
+        where: { provider_instagramAccountId: { provider: 'META_INSTAGRAM', instagramAccountId } },
+        include: { channelAccount: { include: { branchAssignments: true } } },
+      });
+      if (existing && (existing.organizationId !== organizationId || existing.isSimulated !== isSim ||
+        !existing.channelAccount.branchAssignments.some((branch) => branch.branchId === targetBranch))) {
+        throw new ConflictException('Instagram identity already has a different account or branch binding.');
+      }
       await tx.oAuthAuthorizationAttempt.update({
         where: { id: attempt.id },
-        data: { status: 'COMPLETED', consumedAt: new Date() },
+        data: { status: 'COMPLETED' },
       });
 
-      let channelAcc = existingGlobalBinding
-        ? await tx.channelAccount.findUnique({ where: { id: existingGlobalBinding.channelAccountId } })
-        : null;
-
+      let channelAcc: ChannelAccount | undefined = existing?.channelAccount;
       if (!channelAcc) {
         channelAcc = await tx.channelAccount.create({
           data: {
@@ -291,11 +315,9 @@ export class InstagramOAuthIdentityService {
             createdByUserId: actorUserId,
           },
         });
-        for (const bId of targetBranches) {
-          await tx.channelBranchAssignment.create({
-            data: { organizationId, channelAccountId: channelAcc.id, branchId: bId, isDefault: false },
-          });
-        }
+        await tx.channelBranchAssignment.create({
+          data: { organizationId, channelAccountId: channelAcc.id, branchId: targetBranch, isDefault: true },
+        });
       } else {
         channelAcc = await tx.channelAccount.update({
           where: { id: channelAcc.id },
@@ -371,7 +393,7 @@ export class InstagramOAuthIdentityService {
 
     await this.auditService.record({
       organizationId,
-      branchId: targetBranches[0],
+      branchId: targetBranch,
       actorUserId,
       action: 'IG_ACCOUNT_AUTHORIZED',
       resourceType: 'CHANNEL_ACCOUNT',
@@ -427,12 +449,19 @@ export class InstagramOAuthIdentityService {
     actorUserId: string,
     accountId: string,
     action: 'DISCONNECT' | 'REVOKE_TOKEN' | 'EXPIRE_TOKEN' | 'WEBHOOK_ERROR' | 'RECONNECT_SIM' | 'REFRESH_TOKEN',
+    scope?: OwnerResolvedContext,
   ) {
     const acc = await this.prisma.channelAccount.findFirst({
       where: { id: accountId, organizationId, channelType: 'INSTAGRAM_META' },
-      include: { providerAuthorization: true },
+      include: { providerAuthorization: true, branchAssignments: { select: { branchId: true } } },
     });
     if (!acc) throw new NotFoundException('Instagram channel account not found.');
+    if (scope && !scope.hasAllBranchAccess && (
+      !acc.branchAssignments.length ||
+      acc.branchAssignments.some(({ branchId }) => !scope.allowedBranchIds.includes(branchId))
+    )) {
+      throw new ForbiddenException('Access to all branches assigned to this account is required.');
+    }
 
     const now = new Date();
     let nextState: ChannelConnectionState = acc.connectionState;
@@ -498,14 +527,17 @@ export class InstagramOAuthIdentityService {
     }
 
     const updated = await this.prisma.$transaction(async (tx) => {
-      const ch = await tx.channelAccount.update({
-        where: { id: acc.id },
+      const change = await tx.channelAccount.updateMany({
+        where: { id: acc.id, updatedAt: acc.updatedAt, connectionState: acc.connectionState },
         data: {
           connectionState: nextState,
           lastErrorText: cancelPendingJobs || nextState === 'WEBHOOK_ERROR' ? detail : null,
           lastSyncedAt: now,
         },
       });
+      if (change.count !== 1) {
+        throw new ConflictException('Instagram account changed while processing this action.');
+      }
       if (acc.providerAuthorization) {
         await tx.providerAccountAuthorization.update({
           where: { id: acc.providerAuthorization.id },
@@ -541,7 +573,7 @@ export class InstagramOAuthIdentityService {
           detail,
         },
       });
-      return ch;
+      return tx.channelAccount.findUniqueOrThrow({ where: { id: acc.id } });
     });
 
     this.gateway.publishEvent(organizationId, 'channel:status', {

@@ -15,6 +15,7 @@ import {
   IsArray,
   IsBoolean,
   IsEnum,
+  IsIn,
   IsInt,
   IsNotEmpty,
   IsObject,
@@ -646,10 +647,13 @@ export class CreateSimulatedInstagramDto {
   humanAgentAuthorized?: boolean;
 }
 
+export const INSTAGRAM_HEALTH_ACTIONS = [
+  'DISCONNECT', 'REVOKE_TOKEN', 'EXPIRE_TOKEN', 'WEBHOOK_ERROR', 'RECONNECT_SIM', 'REFRESH_TOKEN',
+] as const;
+
 export class UpdateInstagramHealthDto {
-  @IsString()
-  @IsNotEmpty()
-  action!: 'DISCONNECT' | 'MARK_LIMITED' | 'MARK_EXPIRED' | 'RESTORE_FULL';
+  @IsIn(INSTAGRAM_HEALTH_ACTIONS)
+  action!: (typeof INSTAGRAM_HEALTH_ACTIONS)[number];
 
   @IsOptional()
   @IsBoolean()

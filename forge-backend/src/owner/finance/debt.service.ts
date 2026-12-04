@@ -366,6 +366,8 @@ export class DebtService {
       asOf?: string;
       overdueOnly?: boolean;
       status?: string;
+      supplierId?: string;
+      includePaid?: boolean;
     },
     ownerCtx?: OwnerResolvedContext,
   ) {
@@ -384,6 +386,7 @@ export class DebtService {
     const docs = await this.prisma.payableDocument.findMany({
       where: {
         legalEntityId: legalEntity.id,
+        supplierId: filters.supplierId,
         status: filters.status ? filters.status : { not: 'CANCELLED' },
         issueDate: { lte: asOfDate },
         ...(branchId ? { branchId } : {}),
@@ -396,7 +399,7 @@ export class DebtService {
           select: { id: true, amountPaise: true, paymentDate: true, settlementNumber: true },
         },
       },
-      orderBy: [{ dueDate: 'asc' }, { issueDate: 'asc' }],
+      orderBy: [{ dueDate: 'asc' }, { issueDate: 'asc' }, { id: 'asc' }],
     });
 
     const bucketTotals: Record<AgingBucketKey, bigint> = {
@@ -425,6 +428,10 @@ export class DebtService {
       outstanding: ReturnType<typeof toMoney>;
       expenseId: string | null;
       attachmentId: string | null;
+      payments?: Array<{
+        id: string; settlementNumber: string; paymentDate: string; amount: ReturnType<typeof toMoney>;
+      }>;
+      statusAsOf?: 'PAID' | 'PARTIAL' | 'UNPAID';
     }> = [];
 
     for (const p of docs) {
@@ -433,7 +440,7 @@ export class DebtService {
         ? p.totalPaise - settledAsOf
         : p.outstandingPaise;
 
-      if (!filters.status && outstandingAsOf <= 0n) continue;
+      if (!filters.status && !filters.includePaid && outstandingAsOf <= 0n) continue;
 
       const { bucket, daysOverdue } = this.classifyAgingBucket(
         p.dueDate,
@@ -464,6 +471,15 @@ export class DebtService {
         outstanding: toMoney(outstandingAsOf, cur, exp),
         expenseId: p.expenseId,
         attachmentId: p.attachmentId,
+        ...(filters.supplierId ? {
+          statusAsOf: outstandingAsOf <= 0n ? 'PAID' : settledAsOf > 0n ? 'PARTIAL' : 'UNPAID',
+          payments: p.settlements.map((payment) => ({
+            id: payment.id,
+            settlementNumber: payment.settlementNumber,
+            paymentDate: formatDateIso(payment.paymentDate),
+            amount: toMoney(payment.amountPaise, cur, exp),
+          })),
+        } : {}),
       });
     }
 
@@ -479,6 +495,37 @@ export class DebtService {
       overdueTotal: toMoney(overdueTotalPaise, cur, exp),
       aging,
       items,
+    };
+  }
+
+  async supplierLedger(
+    scope: OwnerResolvedContext,
+    supplierId: string,
+    query: { branchId?: string; asOf?: string; after?: string; limit?: number },
+  ) {
+    const supplier = await this.prisma.supplierContact.findFirst({
+      where: { id: supplierId, organizationId: scope.organizationId },
+      select: { id: true, name: true, category: true, legalEntityId: true, isActive: true },
+    });
+    if (!supplier) throw new NotFoundException('Supplier not found.');
+
+    const ledger = await this.listPayables(scope.organizationId, {
+      legalEntityId: supplier.legalEntityId,
+      supplierId,
+      branchId: query.branchId,
+      asOf: query.asOf ?? formatDateIso(new Date()),
+      includePaid: true,
+    }, scope);
+    const index = query.after ? ledger.items.findIndex((payable) => payable.id === query.after) : -1;
+    if (query.after && index < 0) throw new BadRequestException('Supplier ledger cursor is invalid.');
+    const limit = query.limit ?? 50;
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+      throw new BadRequestException('limit must be an integer between 1 and 100.');
+    }
+    const items = ledger.items.slice(index + 1, index + 1 + limit);
+    return {
+      ...ledger, supplier, items,
+      nextCursor: index + 1 + limit < ledger.items.length ? items[items.length - 1].id : null,
     };
   }
 

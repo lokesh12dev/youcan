@@ -110,7 +110,8 @@ export class InstagramPolicyService {
       }),
     ]);
 
-    if (!account || !conversation) {
+    if (!account || account.channelType !== 'INSTAGRAM_META' || !conversation ||
+        conversation.channelAccountId !== account.id || conversation.channelType !== 'INSTAGRAM_META') {
       return this.finish(input, {
         allowed: false,
         policyVersion: POLICY_VERSION,
@@ -136,7 +137,7 @@ export class InstagramPolicyService {
         providerAuth.permissionsHealth === 'EXPIRED' ||
         Boolean(providerAuth.revokedAt));
 
-    if (!usableState || tokenExpired || authRevoked || !account.isActive) {
+    if (!providerAuth || !usableState || tokenExpired || authRevoked || !account.isActive || account.outgoingPaused) {
       const code = tokenExpired
         ? 'IG_TOKEN_EXPIRED'
         : authRevoked

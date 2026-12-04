@@ -2,6 +2,7 @@ import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import * as crypto from 'crypto';
 import { AppModule } from '../src/app.module';
+import { InstagramOAuthIdentityService } from '../src/owner/communication/instagram-oauth-identity.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 
 describe('Owner Phase 7 Instagram & Unified Inbox E2E', () => {
@@ -308,5 +309,53 @@ describe('Owner Phase 7 Instagram & Unified Inbox E2E', () => {
       { token: memberToken },
     );
     expect(forbiddenRes.status).toBe(403);
+  });
+
+  it('consumes simulated OAuth state once and observes token expiry, renewal, and disconnect', async () => {
+    const owner = await prisma.organization.findUniqueOrThrow({
+      where: { id: orgId }, select: { ownerUserId: true },
+    });
+    const service = app.get(InstagramOAuthIdentityService);
+    const state = await service.startOAuthAuthorization(orgId, owner.ownerUserId, { branchIds: [branchId] });
+    const endpoint = `/owner/organizations/${orgId}/communication/instagram/oauth/callback`;
+    expect((await api('POST', endpoint, {
+      token: ownerToken, body: { state: state.state, code: 'qa-code-with-live-disabled' },
+    })).status).toBe(403);
+
+    const input = {
+      state: state.state,
+      simulatedProfile: {
+        instagramAccountId: 'qa_' + crypto.randomUUID(),
+        username: 'qa_oauth',
+      },
+    };
+    const attempts = await Promise.allSettled([
+      service.completeOAuthCallback(orgId, owner.ownerUserId, input),
+      service.completeOAuthCallback(orgId, owner.ownerUserId, input),
+    ]);
+    expect(attempts.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+    const accepted = attempts.find((result) => result.status === 'fulfilled');
+    const rejected = attempts.find((result) => result.status === 'rejected');
+    expect(rejected?.reason.getStatus()).toBe(409);
+    const account = accepted?.value.channelAccount;
+    expect(account?.connectionState).toBe('SIMULATED');
+    expect(await prisma.channelBranchAssignment.count({
+      where: { channelAccountId: account?.id, branchId, isDefault: true },
+    })).toBe(1);
+
+    const health = `/owner/organizations/${orgId}/communication/instagram/accounts/${account?.id}/health`;
+    for (const [action, expected] of [
+      ['EXPIRE_TOKEN', 'TOKEN_EXPIRED'], ['REFRESH_TOKEN', 'SIMULATED'], ['DISCONNECT', 'DISCONNECTED'],
+    ]) {
+      const response = await api('POST', health, { token: ownerToken, body: { action } });
+      expect(response.status).toBe(201);
+      expect(response.body.channelAccount.connectionState).toBe(expected);
+    }
+    const localAuthorization = await prisma.providerAccountAuthorization.findUnique({
+      where: { channelAccountId: account?.id },
+      select: { revokedAt: true, tokenEncrypted: true },
+    });
+    expect(localAuthorization?.revokedAt).toBeTruthy();
+    expect(localAuthorization?.tokenEncrypted).toBeNull();
   });
 });
