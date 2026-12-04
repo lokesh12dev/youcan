@@ -5,9 +5,12 @@ import {
   HttpException,
   HttpStatus,
   Injectable,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { AuthGuard } from '@nestjs/passport';
+import type { Request } from 'express';
+import { ClerkDevService, clerkAuthorizationToken } from './clerk/clerk-dev.service';
 import { isOwnerConsoleEnabled, isPhase2Enabled } from './auth.constants';
 import {
   AuthenticatedUser,
@@ -21,7 +24,7 @@ import {
 
 @Injectable()
 export class JwtAuthGuard extends AuthGuard('jwt') {
-  constructor(private readonly reflector: Reflector) {
+  constructor(private readonly reflector: Reflector, private readonly clerk: ClerkDevService) {
     super();
   }
 
@@ -32,6 +35,16 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
     ]);
     if (isPublic) {
       return true;
+    }
+    const request = context.switchToHttp().getRequest<Request & { user?: AuthenticatedUser }>();
+    const authorization = request.headers.authorization;
+    if (authorization && /^Clerk(?:\s|$)/i.test(authorization)) {
+      const token = clerkAuthorizationToken(authorization);
+      if (!token) throw new UnauthorizedException('Invalid Clerk authorization.');
+      return this.clerk.authenticate(token).then((user) => {
+        request.user = user;
+        return true;
+      });
     }
     return super.canActivate(context);
   }

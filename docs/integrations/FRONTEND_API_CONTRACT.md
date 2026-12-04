@@ -1,6 +1,23 @@
 # OpenCode integration contract
 
-HTTP routes are relative to `/api/v1`. Keep using the current FORGE bearer and `GET /auth/me` for identity, role and profile. `PATCH /auth/me` retains its current fields. Clerk flows are planned and require approval.
+HTTP routes are relative to `/api/v1`. Keep using the current FORGE bearer and `GET /auth/me` for identity, role and profile. `PATCH /auth/me` retains its current fields. The Clerk adapter is available for isolated development QA.
+
+## Clerk development authentication
+
+Registration, verification, password sign-in and password recovery run in Clerk. After Clerk issues an active session, send its current token as `Authorization: Clerk <session-token>` for the FORGE HTTP API. Request a fresh session token from Clerk on restore. `GET /auth/me` returns the existing FORGE identity and effective app role. Legacy sign-in continues to use `Authorization: Bearer <forge-token>`.
+
+| Endpoint | Request and response |
+| --- | --- |
+| POST /auth/clerk/enroll | Use the Clerk authorization header. A verified synthetic subject approved as `NEW_CLIENT` receives `{userId, linked: true}` and a PostgreSQL `CLIENT` role. The same request returns the same ID. |
+| POST /auth/clerk/link | Send a FORGE bearer issued in the past five minutes plus `X-Forge-Clerk-Token: <session-token>`. The allowlist must pair this exact Clerk subject with the signed-in FORGE user ID. Returns `{userId, linked: true}`. |
+| POST /auth/logout | For Clerk authorization, revokes the FORGE session locally and requests Clerk revocation. Returns `{loggedOut: true, providerRevoked}`. A false provider result requires the caller to complete provider sign-out. |
+| POST /auth/clerk/webhook | Server-to-server. Requires the selected Clerk instance and a verified signature over the original request bytes. Session removal and user deletion revoke Clerk access. Linked FORGE records are preserved. |
+
+The adapter returns 404 when disabled, 401 for invalid or revoked tokens and unlinked identities, 403 for an unverified synthetic address or unauthorized link, 409 for an identity or email conflict, and 503 for unavailable provider configuration or session lookup. Keep the user signed out if restore fails. Existing real-time sockets still use FORGE bearer tokens.
+
+Set the server-only environment in `forge-backend/.env.example` for a loopback PostgreSQL database named `forge_test`. Use the selected development instance, include the frontend origin in `FORGE_CLERK_DEV_AUTHORIZED_PARTIES`, and make each synthetic primary email a verified `forge-qa-…+clerk_test@example.com` address. Keep the Clerk secret and webhook signing key on the server. The frontend test instance must provide an origin claim in its Clerk session token. The local fixture tests do not establish whether the selected instance or the Flutter SDK flow meets this requirement.
+
+## Media
 
 | Endpoint | Request and response |
 | --- | --- |

@@ -790,6 +790,7 @@ model User {
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
+  clerkDevIdentity       ClerkDevIdentity?
   mediaAssets            MediaAsset[]
   ownedGyms              Gym[]              @relation("GymOwner")
   memberships            GymMembership[]    @relation("ClientMemberships")
@@ -5543,4 +5544,41 @@ model MediaAsset {
 
   @@index([ownerUserId, createdAt])
   @@index([purpose, status])
+}
+
+model ClerkDevIdentity {
+  id          String   @id @default(cuid())
+  issuer      String
+  subject     String
+  userId      String?  @unique
+  linkedVia   String
+  linkedAt    DateTime @default(now())
+  revokedAt   DateTime?
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@unique([issuer, subject])
+}
+
+enum ClerkDevRevocationKind {
+  IDENTITY
+  SESSION
+}
+
+model ClerkDevRevocation {
+  issuer     String
+  kind       ClerkDevRevocationKind
+  providerId String
+  createdAt  DateTime @default(now())
+
+  @@id([issuer, kind, providerId])
+}
+
+model ClerkDevWebhookReceipt {
+  issuer    String
+  eventId   String
+  eventType String
+  createdAt DateTime @default(now())
+
+  @@id([issuer, eventId])
 }

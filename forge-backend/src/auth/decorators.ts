@@ -16,6 +16,9 @@ export interface AuthenticatedUser {
   role: string;
   email: string | null;
   name: string;
+  authSource?: 'clerk';
+  authSessionId?: string;
+  authIssuedAt?: number;
 }
 
 export const Public = () => SetMetadata(IS_PUBLIC_KEY, true);

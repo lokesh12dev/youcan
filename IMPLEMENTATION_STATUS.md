@@ -249,3 +249,8 @@ See [the independent audit](docs/verification/FORGE_MASTER_VERIFICATION_REPORT.m
 - **Owner Phase 8A** — `PARTIALLY IMPLEMENTED`. Added a supplier ledger view of the existing payables and authorized settlements. Historical balances and cross-organization denial were verified. PO, GRN, stock and accounting integration gates in 8B–8F remain open.
 
 Migration `0012_media_asset_registry` applied as migration 12 on isolated PostgreSQL. Backend TypeScript, build, 25 unit tests and 44 E2E tests passed. Owner web compiled with zero lint errors and two existing warnings. Flutter analysis and all 27 tests passed on the current frontend. See [integration evidence](docs/integrations/INTEGRATION_TEST_EVIDENCE.md).
+
+### Workstream A Clerk development adapter (2026-12-04)
+
+- **Backend registration mapping, account linking, role and organization isolation, session revocation and raw signed webhooks** — `IMPLEMENTED AND VERIFIED` on local PostgreSQL `forge_test`. Prisma applied migrations 0001–0013. `npm run test:e2e -- --runTestsByPath test/clerk-dev.e2e-spec.ts` returned exit 0 with 5 tests passing. Tests use RSA fixture tokens, the Clerk verification SDK and fixture responses for the Clerk session and user API.
+- **Selected Clerk development instance and provider-managed registration, verification, password sign-in and recovery** — `IMPLEMENTED BUT UNVERIFIED` for instance integration. Clerk CLI identity check exited 1 and requires sign-in. The instance connection, native session restoration and real webhook delivery remain unverified. Production cutover remains `INTENTIONALLY DEFERRED`.

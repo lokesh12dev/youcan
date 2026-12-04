@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, Patch, Post } from '@nestjs/common';
 import {
   GoogleLoginDto,
   LoginDto,
@@ -8,11 +8,12 @@ import {
   VerifyOtpDto,
 } from './auth.dto';
 import { AuthService } from './auth.service';
+import { ClerkDevService } from './clerk/clerk-dev.service';
 import { AuthenticatedUser, CurrentUser, Public, RateLimit } from './decorators';
 
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly authService: AuthService) {}
+  constructor(private readonly authService: AuthService, private readonly clerk: ClerkDevService) {}
 
   @Public()
   @RateLimit(10, 60)
@@ -64,11 +65,15 @@ export class AuthController {
 
   @Post('logout')
   logout(@CurrentUser() user: AuthenticatedUser) {
+    if (user.authSource === 'clerk') return this.clerk.logout(user);
     return this.authService.logout(user.userId);
   }
 
   @Delete('me')
   deleteAccount(@CurrentUser() user: AuthenticatedUser) {
+    if (user.authSource === 'clerk') {
+      throw new ForbiddenException('Account deletion is unavailable for Clerk QA sessions.');
+    }
     return this.authService.deleteAccount(user.userId);
   }
 }
