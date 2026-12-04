@@ -790,6 +790,7 @@ model User {
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
+  mediaAssets            MediaAsset[]
   ownedGyms              Gym[]              @relation("GymOwner")
   memberships            GymMembership[]    @relation("ClientMemberships")
   trainedClients         GymMembership[]    @relation("TrainerClients")
@@ -5492,4 +5493,54 @@ model InventoryWarehouse {
   branch Branch @relation(fields: [organizationId, branchId], references: [organizationId, id], onDelete: Cascade)
 
   @@unique([organizationId, branchId, code])
+}
+
+enum MediaAssetStatus {
+  PENDING
+  READY
+  DELETED
+}
+
+enum MediaAssetPurpose {
+  AVATAR
+  COACHING_ATTACHMENT
+  CATALOG
+}
+
+model MediaAsset {
+  id                 String            @id @default(cuid())
+  ownerUserId        String?
+  gymId              String?
+  coachPeerId        String?
+  purpose            MediaAssetPurpose
+  category           String
+  status             MediaAssetStatus  @default(PENDING)
+  sha256             String
+  bytes              Int
+  dedupKey           String?           @unique
+  pendingUntil       DateTime?
+  mimeType           String?
+  format             String?
+  width              Int?
+  height             Int?
+  durationMs         Int?
+  storageKey         String?
+  provider           String            @default("LOCAL")
+  providerAssetId    String?
+  publicId           String?
+  providerVersion    String?
+  providerCloud      String?
+  resourceType       String?
+  deliveryType       String            @default("FORGE_AUTHENTICATED")
+  originalSource     String?
+  usageAuthorization String?
+  intendedScreen     String?
+  createdAt          DateTime          @default(now())
+  readyAt            DateTime?
+  deletedAt          DateTime?
+
+  owner User? @relation(fields: [ownerUserId], references: [id], onDelete: SetNull)
+
+  @@index([ownerUserId, createdAt])
+  @@index([purpose, status])
 }

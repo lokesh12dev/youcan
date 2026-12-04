@@ -12,6 +12,7 @@ import { FormModule } from './form/form.module';
 import { GymsModule } from './gyms/gyms.module';
 import { HealthController } from './health.controller';
 import { LearnModule } from './learn/learn.module';
+import { MediaModule } from './media/media.module';
 import { OwnerModule } from './owner/owner.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { SpaceModule } from './space/space.module';
@@ -25,6 +26,7 @@ import { WorkoutsModule } from './workouts/workouts.module';
     FormModule,
     GymsModule,
     LearnModule,
+    MediaModule,
     WorkoutsModule,
     OwnerModule,
     SpaceModule,

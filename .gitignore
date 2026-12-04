@@ -53,3 +53,7 @@ Gym exercise  copy/Exercise Library/*
 !Gym exercise  copy/Exercise Library/Exercise Catalog.csv
 !Gym exercise  copy/Exercise Library/Library Guide.md
 !Gym exercise  copy/Exercise Library/Muscle and Workout Index.md
+
+# Local protected media
+.media_private/
+.media_private_test/

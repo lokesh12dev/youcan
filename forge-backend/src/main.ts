@@ -24,7 +24,8 @@ async function bootstrap() {
     origin: corsOrigins,
     credentials: true,
     methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Forge-Media-Upload', 'Range'],
+    exposedHeaders: ['Accept-Ranges', 'Content-Range'],
   });
 
   app.use((_req: Request, res: Response, next: NextFunction) => {
