@@ -16,6 +16,8 @@ import {
 import { Response } from 'express';
 import { AuthenticatedUser, CurrentUser } from '../auth/decorators';
 import { OwnerAuditService } from '../owner/audit/owner-audit.service';
+import { RedeemDocumentAccessDto } from '../owner/communication/communication.dto';
+import { InstagramOAuthIdentityService } from '../owner/communication/instagram-oauth-identity.service';
 import { BillingService } from '../owner/finance/billing.service';
 import {
   addDaysUtc,
@@ -42,6 +44,7 @@ export class MemberPortalController {
     private readonly attendanceService: AttendanceAccessService,
     private readonly billingService: BillingService,
     private readonly auditService: OwnerAuditService,
+    private readonly instagramOAuthService: InstagramOAuthIdentityService,
   ) {}
 
   private async getLinkedCustomersForUser(userId: string) {
@@ -603,5 +606,16 @@ export class MemberPortalController {
       contractNumber: contract.contractNumber,
       suggestedRenewalStartDate: formatDateIso(nextExpiry),
     };
+  }
+
+  @Post('document-access/redeem')
+  redeemDocumentAccess(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: RedeemDocumentAccessDto,
+  ) {
+    return this.instagramOAuthService.redeemDocumentAccessForMember(
+      user.userId,
+      dto.token,
+    );
   }
 }

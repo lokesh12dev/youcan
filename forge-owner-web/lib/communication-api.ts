@@ -576,4 +576,27 @@ export const communicationApi = {
       serverTime: string;
     }>(`/owner/organizations/${orgId}/communication/events/since${buildQs({ since })}`);
   },
+  createSimulatedInstagramAccount(orgId: string, body: { displayName?: string; username?: string; branchId?: string; humanAgentAuthorized?: boolean }) {
+    return bffRequest<{ channelAccount: ChannelAccountDto }>(`/owner/organizations/${orgId}/communication/instagram/simulate-account`, {
+      method: 'POST',
+      body,
+    });
+  },
+  listExternalIdentities(orgId: string, linkStatus?: string) {
+    return bffRequest<{ identities: Array<Record<string, unknown>> }>(
+      `/owner/organizations/${orgId}/communication/identities${buildQs({ linkStatus })}`,
+    );
+  },
+  linkExternalIdentity(orgId: string, identityId: string, body: { action: 'LINK' | 'UNLINK' | 'REJECT'; contactId?: string; customerId?: string }) {
+    return bffRequest(`/owner/organizations/${orgId}/communication/identities/${identityId}/link`, {
+      method: 'POST',
+      body,
+    });
+  },
+  generateInstagramPlanDraft(orgId: string, conversationId: string) {
+    return bffRequest<{ hasPlans: boolean; draftText: string }>(
+      `/owner/organizations/${orgId}/communication/conversations/${conversationId}/ig-plan-draft`,
+      { method: 'POST' },
+    );
+  },
 };

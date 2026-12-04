@@ -29,9 +29,13 @@ import { OwnerRbacGuard } from '../rbac/owner-rbac.guard';
 import {
   AssignConversationDto,
   CampaignDecisionDto,
+  CompleteInstagramOAuthDto,
   CreateCampaignDto,
   CreateChannelAccountDto,
+  CreateDocumentAccessLinkDto,
+  CreateSimulatedInstagramDto,
   EvaluateOptOutMessageDto,
+  LinkExternalIdentityDto,
   PreviewTemplateDto,
   ProcessQueueDto,
   ReconcileUnknownJobDto,
@@ -41,9 +45,12 @@ import {
   SetEmergencyPauseDto,
   SimulateAckEventDto,
   SimulateInboundInboxMessageDto,
+  SimulateInstagramWebhookDto,
+  StartInstagramOAuthDto,
   TestAutomationWorkflowDto,
   UpdateChannelAccountDto,
   UpdateConversationDto,
+  UpdateInstagramHealthDto,
   UpdateOrgCommPolicyDto,
   UploadAttachmentBase64Dto,
   UpsertAutomationWorkflowDto,
@@ -56,6 +63,8 @@ import { CommunicationInboxService } from './communication-inbox.service';
 import { CommunicationQueueBillingService } from './communication-queue-billing.service';
 import { CommunicationTemplatesService } from './communication-templates.service';
 import { CommunicationWorkflowsService } from './communication-workflows.service';
+import { InstagramInboundService } from './instagram-inbound.service';
+import { InstagramOAuthIdentityService } from './instagram-oauth-identity.service';
 
 @Phase2Only()
 @OwnerConsoleOnly()
@@ -70,6 +79,8 @@ export class CommunicationController {
     private readonly queueBillingService: CommunicationQueueBillingService,
     private readonly workflowsService: CommunicationWorkflowsService,
     private readonly gateway: CommunicationGateway,
+    private readonly instagramOAuthService: InstagramOAuthIdentityService,
+    private readonly instagramInboundService: InstagramInboundService,
   ) {}
 
   // ---------- CHANNELS, DIAGNOSTICS & EMERGENCY PAUSE ----------
@@ -175,6 +186,8 @@ export class CommunicationController {
     @Query('status') status?: string,
     @Query('branchId') branchId?: string,
     @Query('channelAccountId') channelAccountId?: string,
+    @Query('channelType') channelType?: string,
+    @Query('windowStatus') windowStatus?: string,
     @Query('search') search?: string,
     @Query('limit') limit?: string,
   ) {
@@ -186,6 +199,8 @@ export class CommunicationController {
         status,
         branchId,
         channelAccountId,
+        channelType,
+        windowStatus,
         search,
         limit: limit ? Number(limit) : undefined,
       },
@@ -702,5 +717,153 @@ export class CommunicationController {
       events: this.gateway.getEventsSince(ctx.organizationId, since),
       serverTime: new Date().toISOString(),
     };
+  }
+
+  // ---------- OWNER PHASE 7: INSTAGRAM OAUTH, IDENTITIES, PLAN DRAFT & SECURE DOCS ----------
+
+  @Post('instagram/oauth/start')
+  @OrgScopeFrom('params', 'orgId')
+  @BranchScopeFrom('body', 'branchId', true)
+  @RequireOwnerPermissions('CHANNEL_CONFIG_WRITE')
+  startInstagramOAuth(
+    @CurrentUser() user: AuthenticatedUser,
+    @OwnerContext() ctx: OwnerResolvedContext,
+    @Body() dto: StartInstagramOAuthDto,
+  ) {
+    return this.instagramOAuthService.startOAuthAuthorization(
+      ctx.organizationId,
+      user.userId,
+      {
+        branchIds: dto.branchId ? [dto.branchId] : [],
+        loginMode: dto.loginMode,
+        redirectUri: dto.redirectUri,
+      },
+    );
+  }
+
+  @Post('instagram/oauth/callback')
+  @OrgScopeFrom('params', 'orgId')
+  @RequireOwnerPermissions('CHANNEL_CONFIG_WRITE')
+  completeInstagramOAuth(
+    @CurrentUser() user: AuthenticatedUser,
+    @OwnerContext() ctx: OwnerResolvedContext,
+    @Body() dto: CompleteInstagramOAuthDto,
+  ) {
+    return this.instagramOAuthService.completeOAuthCallback(
+      ctx.organizationId,
+      user.userId,
+      dto,
+    );
+  }
+
+  @Post('instagram/simulate-account')
+  @OrgScopeFrom('params', 'orgId')
+  @BranchScopeFrom('body', 'branchId', true)
+  @RequireOwnerPermissions('CHANNEL_CONFIG_WRITE')
+  createSimulatedInstagramAccount(
+    @CurrentUser() user: AuthenticatedUser,
+    @OwnerContext() ctx: OwnerResolvedContext,
+    @Body() dto: CreateSimulatedInstagramDto,
+  ) {
+    return this.instagramOAuthService.createSimulatedInstagramAccount(
+      ctx.organizationId,
+      user.userId,
+      {
+        displayName: dto.displayName || 'FORGE Instagram',
+        username: dto.username || 'forge_fitness_sim',
+        branchIds: dto.branchId ? [dto.branchId] : [],
+        humanAgentAuthorized: dto.humanAgentAuthorized,
+      },
+    );
+  }
+
+  @Post('instagram/accounts/:accountId/health')
+  @OrgScopeFrom('params', 'orgId')
+  @RequireOwnerPermissions('CHANNEL_CONFIG_WRITE')
+  updateInstagramHealth(
+    @CurrentUser() user: AuthenticatedUser,
+    @OwnerContext() ctx: OwnerResolvedContext,
+    @Param('accountId') accountId: string,
+    @Body() dto: UpdateInstagramHealthDto,
+  ) {
+    return this.instagramOAuthService.disconnectOrUpdateInstagramHealth(
+      ctx.organizationId,
+      user.userId,
+      accountId,
+      dto.action as 'DISCONNECT' | 'REVOKE_TOKEN' | 'EXPIRE_TOKEN' | 'RECONNECT_SIM' | 'REFRESH_TOKEN' | 'WEBHOOK_ERROR',
+    );
+  }
+
+  @Post('instagram/simulate-webhook')
+  @OrgScopeFrom('params', 'orgId')
+  @RequireOwnerPermissions('CHANNEL_CONFIG_WRITE')
+  simulateInstagramWebhook(
+    @OwnerContext() ctx: OwnerResolvedContext,
+    @Body() dto: SimulateInstagramWebhookDto,
+  ) {
+    return this.instagramInboundService.simulateInstagramWebhook(
+      ctx.organizationId,
+      dto.channelAccountId,
+      dto.payload,
+    );
+  }
+
+  @Get('identities')
+  @OrgScopeFrom('params', 'orgId')
+  @RequireOwnerPermissions('INBOX_READ')
+  listExternalIdentities(
+    @OwnerContext() ctx: OwnerResolvedContext,
+    @Query('linkStatus') linkStatus?: string,
+  ) {
+    return this.instagramOAuthService.listExternalIdentities(ctx.organizationId, {
+      status: linkStatus,
+    });
+  }
+
+  @Post('identities/:identityId/link')
+  @OrgScopeFrom('params', 'orgId')
+  @RequireOwnerPermissions('INBOX_WRITE')
+  linkOrUnlinkExternalIdentity(
+    @CurrentUser() user: AuthenticatedUser,
+    @OwnerContext() ctx: OwnerResolvedContext,
+    @Param('identityId') identityId: string,
+    @Body() dto: LinkExternalIdentityDto,
+  ) {
+    return this.instagramOAuthService.linkOrUnlinkExternalIdentity(
+      ctx.organizationId,
+      user.userId,
+      identityId,
+      dto,
+    );
+  }
+
+  @Post('documents/access-link')
+  @OrgScopeFrom('params', 'orgId')
+  @RequireOwnerPermissions('INBOX_WRITE')
+  createDocumentAccessLink(
+    @CurrentUser() user: AuthenticatedUser,
+    @OwnerContext() ctx: OwnerResolvedContext,
+    @Body() dto: CreateDocumentAccessLinkDto,
+  ) {
+    return this.instagramOAuthService.createProtectedDocumentAccess(
+      ctx.organizationId,
+      user.userId,
+      dto,
+      ctx,
+    );
+  }
+
+  @Post('conversations/:conversationId/ig-plan-draft')
+  @OrgScopeFrom('params', 'orgId')
+  @RequireOwnerPermissions('INBOX_READ')
+  generateInstagramPlanDraft(
+    @OwnerContext() ctx: OwnerResolvedContext,
+    @Param('conversationId') conversationId: string,
+  ) {
+    return this.inboxService.generateInstagramPlanReplyDraft(
+      ctx.organizationId,
+      conversationId,
+      ctx,
+    );
   }
 }

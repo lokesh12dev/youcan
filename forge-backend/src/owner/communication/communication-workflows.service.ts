@@ -81,6 +81,81 @@ const DEFAULT_PHASE6_WORKFLOWS = [
     delayMinutes: 0,
     stopConditions: { trialCancelled: true, customerOptedOut: true },
   },
+  {
+    code: 'WF-F-IG-INQUIRY-AUTO-REPLY',
+    name: 'Workflow F: Instagram Enquiry Auto-Ack',
+    description: 'Tags new Instagram DM enquiries, assigns branch SLA, and prepares factual plan draft (respects 24h window).',
+    triggerEvent: 'IG_INBOUND_RECEIVED',
+    conditions: { channelType: 'INSTAGRAM_GRAPH', windowOpen: true },
+    actions: [
+      { actionType: 'ASSIGN_CONVERSATION_TAG', params: { categoryTag: 'NEW_LEAD' } },
+      { actionType: 'INTERNAL_NOTIFICATION', params: { summary: 'New Instagram DM enquiry received' } },
+    ],
+    delayMinutes: 0,
+    stopConditions: { customerOptedOut: true, windowExpired: true },
+  },
+  {
+    code: 'WF-G-IG-AD-REFERRAL-FOLLOWUP',
+    name: 'Workflow G: Click-to-Direct Ad 7d Nurture',
+    description: 'Follows up on Click-to-Direct Instagram ad referrals within the verified 7-day ad window.',
+    triggerEvent: 'IG_AD_REFERRAL',
+    conditions: { windowSource: 'AD_CLICK_7D' },
+    actions: [
+      { actionType: 'CREATE_CRM_FOLLOWUP_TASK', params: { title: 'Follow up Instagram Click-to-Direct ad lead', priority: 'HIGH' } },
+      { actionType: 'INTERNAL_NOTIFICATION', params: { summary: 'Click-to-Direct Ad lead captured (7d window)' } },
+    ],
+    delayMinutes: 0,
+    stopConditions: { leadConverted: true, customerOptedOut: true },
+  },
+  {
+    code: 'WF-H-IG-STORY-MENTION-THANKS',
+    name: 'Workflow H: Instagram Story Mention Engagement',
+    description: 'Creates appreciation task / draft when a member or prospect mentions the gym in an Instagram Story.',
+    triggerEvent: 'IG_STORY_MENTION',
+    conditions: { channelType: 'INSTAGRAM_GRAPH' },
+    actions: [
+      { actionType: 'ASSIGN_CONVERSATION_TAG', params: { categoryTag: 'STORY_MENTION' } },
+      { actionType: 'INTERNAL_NOTIFICATION', params: { summary: 'Instagram Story mention received — reply within 24h' } },
+    ],
+    delayMinutes: 0,
+    stopConditions: { customerOptedOut: true },
+  },
+  {
+    code: 'WF-I-IG-PRICE-TRIAL-NURTURE',
+    name: 'Workflow I: Instagram Price/Trial Enquiry SLA',
+    description: 'Routes Instagram price/trial enquiries to branch sales with a factual plan summary draft.',
+    triggerEvent: 'IG_PRICE_TRIAL_ENQUIRY',
+    conditions: { detectedIntentIn: ['PRICE_ENQUIRY', 'TRIAL_BOOKING'] },
+    actions: [
+      { actionType: 'CREATE_CRM_FOLLOWUP_TASK', params: { title: 'Send IG trial invite & factual plan summary', priority: 'HIGH' } },
+    ],
+    delayMinutes: 0,
+    stopConditions: { trialBooked: true, customerOptedOut: true },
+  },
+  {
+    code: 'WF-J-IG-HUMAN-HANDOFF-SLA',
+    name: 'Workflow J: Instagram Human Handoff Escalation',
+    description: 'Flags complex Instagram threads for manual human support (HUMAN_AGENT tag is manual-only).',
+    triggerEvent: 'IG_HUMAN_HANDOFF',
+    conditions: { manualOnly: true },
+    actions: [
+      { actionType: 'INTERNAL_NOTIFICATION', params: { summary: 'Instagram thread escalated to human agent desk' } },
+    ],
+    delayMinutes: 0,
+    stopConditions: { resolved: true },
+  },
+  {
+    code: 'WF-K-IG-WINDOW-EXPIRING-ALERT',
+    name: 'Workflow K: Instagram 24h Window Expiring Alert',
+    description: 'Alerts staff internally before an unanswered Instagram 24h messaging window closes.',
+    triggerEvent: 'IG_WINDOW_EXPIRING',
+    conditions: { unanswered: true },
+    actions: [
+      { actionType: 'INTERNAL_NOTIFICATION', params: { summary: 'Instagram 24h response window closing soon' } },
+    ],
+    delayMinutes: 0,
+    stopConditions: { humanReplied: true },
+  },
 ];
 
 @Injectable()
@@ -95,12 +170,17 @@ export class CommunicationWorkflowsService {
   ) {}
 
   async ensureDefaultWorkflows(organizationId: string, actorUserId: string) {
-    const existing = await this.prisma.automationWorkflow.count({
-      where: { organizationId },
-    });
-    if (existing > 0) return;
+    const existingCodes = new Set(
+      (
+        await this.prisma.automationWorkflow.findMany({
+          where: { organizationId },
+          select: { code: true },
+        })
+      ).map((w) => w.code),
+    );
 
     for (const def of DEFAULT_PHASE6_WORKFLOWS) {
+      if (existingCodes.has(def.code)) continue;
       const wf = await this.prisma.automationWorkflow.create({
         data: {
           organizationId,
@@ -603,37 +683,63 @@ export class CommunicationWorkflowsService {
       ? resolveEffectiveBranchFilter(ownerCtx, branchId, true)
       : branchId;
 
-    const [conversations, messages, jobs, leadsConvertedCount] = await Promise.all([
-      this.prisma.businessConversation.findMany({
-        where: {
-          organizationId,
-          ...(effBranch ? { OR: [{ branchId: effBranch }, { branchId: null }] } : {}),
-        },
-        include: {
-          assignedTo: { select: { id: true, name: true } },
-          channelAccount: { select: { id: true, displayName: true, providerMode: true } },
-        },
-      }),
-      this.prisma.businessMessage.findMany({
-        where: { organizationId, isInternalNote: false },
-        select: { direction: true, state: true, isSimulated: true },
-      }),
-      this.prisma.outboundMessageJob.findMany({
-        where: {
-          organizationId,
-          ...(effBranch ? { branchId: effBranch } : {}),
-        },
-        select: { status: true },
-      }),
-      this.prisma.crmLeadRecord.count({
-        where: {
-          organizationId,
-          status: 'CONVERTED',
-          originalSource: 'WHATSAPP',
-          ...(effBranch ? { branchId: effBranch } : {}),
-        },
-      }),
-    ]);
+    const [conversations, messages, jobs, leadsConvertedCount, igLeadsCreated, igLeadsConverted, referrals, windowEvents] =
+      await Promise.all([
+        this.prisma.businessConversation.findMany({
+          where: {
+            organizationId,
+            ...(effBranch ? { OR: [{ branchId: effBranch }, { branchId: null }] } : {}),
+          },
+          include: {
+            assignedTo: { select: { id: true, name: true } },
+            channelAccount: {
+              select: { id: true, displayName: true, channelType: true, providerMode: true },
+            },
+          },
+        }),
+        this.prisma.businessMessage.findMany({
+          where: { organizationId, isInternalNote: false },
+          select: { direction: true, state: true, isSimulated: true },
+        }),
+        this.prisma.outboundMessageJob.findMany({
+          where: {
+            organizationId,
+            ...(effBranch ? { branchId: effBranch } : {}),
+          },
+          select: { status: true },
+        }),
+        this.prisma.crmLeadRecord.count({
+          where: {
+            organizationId,
+            status: 'CONVERTED',
+            originalSource: 'WHATSAPP',
+            ...(effBranch ? { branchId: effBranch } : {}),
+          },
+        }),
+        this.prisma.crmLeadRecord.count({
+          where: {
+            organizationId,
+            originalSource: 'INSTAGRAM',
+            ...(effBranch ? { branchId: effBranch } : {}),
+          },
+        }),
+        this.prisma.crmLeadRecord.count({
+          where: {
+            organizationId,
+            status: 'CONVERTED',
+            originalSource: 'INSTAGRAM',
+            ...(effBranch ? { branchId: effBranch } : {}),
+          },
+        }),
+        this.prisma.communicationReferral.findMany({
+          where: { organizationId },
+          select: { sourceType: true, isAdExtended7d: true },
+        }),
+        this.prisma.messagingWindowEvent.findMany({
+          where: { organizationId },
+          select: { outcome: true },
+        }),
+      ]);
 
     const openConvs = conversations.filter((c) => c.status === 'OPEN');
     const unansweredConvs = openConvs.filter((c) => !c.firstHumanResponseAt);
@@ -690,6 +796,9 @@ export class CommunicationWorkflowsService {
       staffWorkload.set(c.assignedToUserId, cur);
     }
 
+    const waConvs = conversations.filter((c) => c.channelType === 'WHATSAPP_OPENWA');
+    const igConvs = conversations.filter((c) => c.channelType === 'INSTAGRAM_META');
+
     return {
       summary: {
         totalConversations: conversations.length,
@@ -698,6 +807,42 @@ export class CommunicationWorkflowsService {
         avgFirstHumanResponseSec,
         avgResolutionSec,
         whatsAppLeadsConverted: leadsConvertedCount,
+        instagramLeadsCreated: igLeadsCreated,
+        instagramLeadsConverted: igLeadsConverted,
+      },
+      channelBreakdown: {
+        whatsapp: {
+          total: waConvs.length,
+          open: waConvs.filter((c) => c.status === 'OPEN').length,
+          unread: waConvs.filter((c) => c.unreadCount > 0).length,
+          leadsConverted: leadsConvertedCount,
+        },
+        instagram: {
+          total: igConvs.length,
+          open: igConvs.filter((c) => c.status === 'OPEN').length,
+          unread: igConvs.filter((c) => c.unreadCount > 0).length,
+          leadsCreated: igLeadsCreated,
+          leadsConverted: igLeadsConverted,
+        },
+      },
+      adVsOrganic: {
+        adClicks7d: referrals.filter((r) => r.isAdExtended7d || r.sourceType === 'CLICK_TO_IG_AD').length,
+        organicDm: referrals.filter((r) => r.sourceType === 'ORGANIC_DM').length,
+        storyReplies: referrals.filter((r) => r.sourceType === 'STORY_REPLY').length,
+        storyMentions: referrals.filter((r) => r.sourceType === 'STORY_MENTION').length,
+        refLinksAndIcebreakers: referrals.filter(
+          (r) => r.sourceType === 'REF_LINK' || r.sourceType === 'ICEBREAKER',
+        ).length,
+      },
+      policyWindowMetrics: {
+        allowedStandard24h: windowEvents.filter((e) => e.outcome === 'ALLOWED').length,
+        allowedAd7d: windowEvents.filter((e) => e.outcome === 'ALLOWED_AD_7D').length,
+        allowedHumanAgent: windowEvents.filter((e) => e.outcome === 'ALLOWED_HUMAN_AGENT').length,
+        blockedExpired: windowEvents.filter((e) => e.outcome === 'BLOCKED_EXPIRED').length,
+        blockedAutomationHumanAgent: windowEvents.filter(
+          (e) => e.outcome === 'BLOCKED_AUTOMATION_HUMAN_AGENT',
+        ).length,
+        blockedBulk: windowEvents.filter((e) => e.outcome === 'BLOCKED_UNSUPPORTED_BULK').length,
       },
       deliveryBreakdown,
       queueHealth: {

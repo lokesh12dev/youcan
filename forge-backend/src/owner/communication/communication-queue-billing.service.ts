@@ -19,6 +19,7 @@ import { CrmQuotesConversionService } from '../crm/crm-quotes-conversion.service
 import { BillingService } from '../finance/billing.service';
 import { formatDateIso, resolveEffectiveBranchFilter } from '../finance/finance.helpers';
 import { buildBrandedFinancialPdf } from '../finance/pdf-generator.util';
+import { MetaInstagramProviderAdapter } from '../messaging/meta-instagram-provider.adapter';
 import { MockMessagingProvider } from '../messaging/mock-messaging.provider';
 import { OutboundDispatchResult } from '../messaging/messaging-provider.port';
 import { OpenWaProviderAdapter } from '../messaging/openwa-provider.adapter';
@@ -36,6 +37,7 @@ import { CommunicationInboxService } from './communication-inbox.service';
 import { maskPhoneNumber } from './communication-lifecycle.util';
 import { CommunicationTemplatesService } from './communication-templates.service';
 import { CommunicationGateway } from './communication.gateway';
+import { InstagramPolicyService } from './instagram-policy.service';
 
 @Injectable()
 export class CommunicationQueueBillingService {
@@ -46,6 +48,8 @@ export class CommunicationQueueBillingService {
     private readonly quotesService: CrmQuotesConversionService,
     private readonly mockProvider: MockMessagingProvider,
     private readonly openWaProvider: OpenWaProviderAdapter,
+    private readonly metaInstagramProvider: MetaInstagramProviderAdapter,
+    private readonly instagramPolicy: InstagramPolicyService,
     private readonly consentService: CommunicationConsentService,
     private readonly templatesService: CommunicationTemplatesService,
     private readonly channelsService: CommunicationChannelsService,
@@ -672,18 +676,54 @@ export class CommunicationQueueBillingService {
       }
     }
 
+    if (channelAccount?.channelType === 'INSTAGRAM_META' && job.conversationId) {
+      const igPolicy = await this.instagramPolicy.evaluateOutbound({
+        organizationId: job.organizationId,
+        channelAccountId: job.channelAccountId,
+        conversationId: job.conversationId,
+        jobId: job.id,
+        messageKind:
+          (payload.messageKind as 'TEXT' | 'IMAGE' | 'DOCUMENT' | 'AUDIO' | 'VIDEO') ||
+          'TEXT',
+        purpose: 'OPERATIONAL',
+        isManualHumanReply: false,
+        isBulkCampaign: false,
+        requestHumanAgentTag: payload.policyTag === 'HUMAN_AGENT',
+        recordAuditEvent: true,
+      });
+      if (!igPolicy.allowed) {
+        await this.markJobTerminal(
+          job,
+          'SUPPRESSED',
+          'SUPPRESSED',
+          `${igPolicy.outcome}: ${igPolicy.reasonDetail}`,
+          'INSTAGRAM_POLICY',
+        );
+        return {
+          jobId: job.id,
+          status: 'SUPPRESSED',
+          deliveryState: 'SUPPRESSED',
+          detail: igPolicy.reasonDetail,
+        };
+      }
+    }
+
     const adapter =
-      channelAccount?.providerMode === 'OPENWA' && isOpenWaLiveEnabled()
-        ? this.openWaProvider
-        : this.mockProvider;
+      channelAccount?.channelType === 'INSTAGRAM_META'
+        ? this.metaInstagramProvider
+        : channelAccount?.providerMode === 'OPENWA' && isOpenWaLiveEnabled()
+          ? this.openWaProvider
+          : this.mockProvider;
 
     const dispatchOut: OutboundDispatchResult = await adapter.sendMessage({
       organizationId: job.organizationId,
       branchId: job.branchId || 'ORG',
       channel:
-        channelAccount?.providerMode === 'OPENWA'
-          ? 'WHATSAPP_OPENWA'
-          : 'WHATSAPP_MOCK',
+        channelAccount?.channelType === 'INSTAGRAM_META'
+          ? 'INSTAGRAM_META'
+          : channelAccount?.providerMode === 'OPENWA'
+            ? 'WHATSAPP_OPENWA'
+            : 'WHATSAPP_MOCK',
       channelAccountId: job.channelAccountId,
       providerSessionId: channelAccount?.providerSessionId ?? undefined,
       recipientAddress: eligibility.chatId || job.recipientAddress,
@@ -698,6 +738,10 @@ export class CommunicationQueueBillingService {
       quotedProviderMessageId:
         typeof payload.quotedProviderMessageId === 'string'
           ? payload.quotedProviderMessageId
+          : undefined,
+      policyTag:
+        typeof payload.policyTag === 'string'
+          ? (payload.policyTag as 'STANDARD' | 'AD_EXTENDED_7D' | 'HUMAN_AGENT')
           : undefined,
       idempotencyKey: job.idempotencyKey,
       hasExplicitConsent: true,
@@ -752,9 +796,11 @@ export class CommunicationQueueBillingService {
               fromState: 'QUEUED',
               toState: 'PROVIDER_ACCEPTED',
               evidenceSource:
-                adapter.providerName === 'MockMessagingProvider'
-                  ? 'MOCK_PROVIDER'
-                  : 'OPENWA_HTTP',
+                adapter.providerName === 'MetaInstagramGraphProvider'
+                  ? 'META_INSTAGRAM_API'
+                  : adapter.providerName === 'MockMessagingProvider'
+                    ? 'MOCK_PROVIDER'
+                    : 'OPENWA_HTTP',
               providerStatus: dispatchOut.deliveryState,
               detail: dispatchOut.detail,
             },
@@ -1195,6 +1241,11 @@ export class CommunicationQueueBillingService {
       branchId: dto.branchId,
       ownerCtx,
     });
+    if (channelAccount.channelType === 'INSTAGRAM_META') {
+      throw new ConflictException(
+        'BLOCKED_UNSUPPORTED_BULK: Bulk promotional campaigns are not permitted on Instagram Messaging API.',
+      );
+    }
     const org = await this.prisma.organization.findUniqueOrThrow({ where: { id: organizationId } });
 
     let tplVerBody = dto.customBodyText?.trim() || '';

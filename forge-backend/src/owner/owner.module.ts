@@ -27,6 +27,8 @@ import { CommunicationQueueBillingService } from './communication/communication-
 import { CommunicationTemplatesService } from './communication/communication-templates.service';
 import { CommunicationWorkflowsService } from './communication/communication-workflows.service';
 import { CommunicationController } from './communication/communication.controller';
+import { InstagramInboundService } from './communication/instagram-inbound.service';
+import { InstagramWebhookController } from './communication/instagram-webhook.controller';
 import { CommunicationGateway } from './communication/communication.gateway';
 import { InstagramOAuthIdentityService } from './communication/instagram-oauth-identity.service';
 import { InstagramPolicyService } from './communication/instagram-policy.service';
@@ -70,6 +72,7 @@ import { OwnerRbacGuard } from './rbac/owner-rbac.guard';
     CrmController,
     CommunicationController,
     OpenWaWebhookController,
+    InstagramWebhookController,
     MemberPortalController,
     OwnerController, // legacy /owner/legacy/* preserved for backward reference
   ],
@@ -118,6 +121,7 @@ import { OwnerRbacGuard } from './rbac/owner-rbac.guard';
     CommunicationWorkflowsService,
     InstagramPolicyService,
     InstagramOAuthIdentityService,
+    InstagramInboundService,
   ],
   exports: [
     OwnerAuditService,
@@ -147,6 +151,7 @@ import { OwnerRbacGuard } from './rbac/owner-rbac.guard';
     CommunicationWorkflowsService,
     InstagramPolicyService,
     InstagramOAuthIdentityService,
+    InstagramInboundService,
   ],
 })
 export class OwnerModule {}

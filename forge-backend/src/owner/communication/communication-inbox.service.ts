@@ -14,6 +14,7 @@ import {
   ConsentScopeType,
   CrmContactMethodKind,
   CrmInboundChannel,
+  MessagingChannelType,
   Prisma,
 } from '@prisma/client';
 import * as crypto from 'crypto';
@@ -43,6 +44,7 @@ import { CommunicationConsentService } from './communication-consent.service';
 import { canAdvanceMessageState } from './communication-lifecycle.util';
 import { CommunicationTemplatesService } from './communication-templates.service';
 import { CommunicationGateway } from './communication.gateway';
+import { InstagramPolicyService } from './instagram-policy.service';
 
 const MAX_INBOUND_WEBHOOK_BYTES = 512 * 1024;
 const MAX_MEDIA_BYTES = 5 * 1024 * 1024;
@@ -63,6 +65,7 @@ export class CommunicationInboxService {
     private readonly gateway: CommunicationGateway,
     private readonly mockProvider: MockMessagingProvider,
     private readonly openWaProvider: OpenWaProviderAdapter,
+    private readonly instagramPolicy: InstagramPolicyService,
   ) {
     const configuredDir = process.env.PRIVATE_UPLOADS_DIR?.trim();
     const fallbackDir =
@@ -1201,6 +1204,8 @@ export class CommunicationInboxService {
       status?: string;
       branchId?: string;
       channelAccountId?: string;
+      channelType?: string;
+      windowStatus?: string;
       search?: string;
       limit?: number;
     },
@@ -1210,6 +1215,27 @@ export class CommunicationInboxService {
       ? resolveEffectiveBranchFilter(ownerCtx, query.branchId, true)
       : query.branchId;
 
+    const now = new Date();
+    const channelTypeFilter =
+      query.channelType &&
+      (query.channelType === 'WHATSAPP_OPENWA' ||
+        query.channelType === 'INSTAGRAM_META')
+        ? (query.channelType as MessagingChannelType)
+        : undefined;
+
+    const windowStatusUpper = (query.windowStatus || '').toUpperCase();
+    const windowWhere: Prisma.BusinessConversationWhereInput =
+      windowStatusUpper === 'OPEN_WINDOW'
+        ? { windowExpiresAt: { gt: now } }
+        : windowStatusUpper === 'AD_EXTENDED_7D'
+          ? { windowSource: 'AD_CLICK_7D', windowExpiresAt: { gt: now } }
+          : windowStatusUpper === 'EXPIRED'
+            ? {
+                channelType: MessagingChannelType.INSTAGRAM_META,
+                OR: [{ windowExpiresAt: null }, { windowExpiresAt: { lte: now } }],
+              }
+            : {};
+
     const where: Prisma.BusinessConversationWhereInput = {
       organizationId,
       ...(effBranch
@@ -1218,6 +1244,8 @@ export class CommunicationInboxService {
           ? { branchId: { in: ownerCtx.allowedBranchIds } }
           : {}),
       ...(query.channelAccountId ? { channelAccountId: query.channelAccountId } : {}),
+      ...(channelTypeFilter ? { channelType: channelTypeFilter } : {}),
+      ...windowWhere,
       ...(query.status ? { status: query.status as BusinessConversationStatus } : {}),
       ...(query.search
         ? {
@@ -1273,6 +1301,17 @@ export class CommunicationInboxService {
             status: true,
             detectedIntent: true,
             currentStage: { select: { name: true, code: true } },
+          },
+        },
+        referrals: {
+          orderBy: { firstInboundAt: 'desc' },
+          take: 1,
+          select: {
+            id: true,
+            sourceType: true,
+            adId: true,
+            adTitle: true,
+            isAdExtended7d: true,
           },
         },
       },
@@ -1487,16 +1526,57 @@ export class CommunicationInboxService {
       }
     }
 
-    const activeSuppression = await this.prisma.contactSuppression.findFirst({
-      where: {
-        organizationId,
-        isActive: true,
-        OR: [
-          ...(conv.contactId ? [{ contactId: conv.contactId }] : []),
-          ...(conv.customerId ? [{ customerId: conv.customerId }] : []),
-        ],
-      },
-    });
+    const [activeSuppression, referrals, windowEvents, externalIdentity] =
+      await Promise.all([
+        this.prisma.contactSuppression.findFirst({
+          where: {
+            organizationId,
+            isActive: true,
+            OR: [
+              ...(conv.contactId ? [{ contactId: conv.contactId }] : []),
+              ...(conv.customerId ? [{ customerId: conv.customerId }] : []),
+            ],
+          },
+        }),
+        this.prisma.communicationReferral.findMany({
+          where: { organizationId, conversationId: conv.id },
+          orderBy: { firstInboundAt: 'desc' },
+          take: 10,
+        }),
+        this.prisma.messagingWindowEvent.findMany({
+          where: { organizationId, conversationId: conv.id },
+          orderBy: { evaluatedAt: 'desc' },
+          take: 10,
+        }),
+        this.prisma.externalContactIdentity.findUnique({
+          where: {
+            organizationId_channelType_externalScopedId: {
+              organizationId,
+              channelType: conv.channelType,
+              externalScopedId: conv.externalThreadId,
+            },
+          },
+          include: {
+            contact: { select: { id: true, contactCode: true, fullName: true } },
+            customer: { select: { id: true, customerCode: true, fullName: true } },
+          },
+        }),
+      ]);
+
+    const instagramPolicy =
+      conv.channelType === MessagingChannelType.INSTAGRAM_META
+        ? await this.instagramPolicy.evaluateOutbound({
+            organizationId,
+            channelAccountId: conv.channelAccountId,
+            conversationId: conv.id,
+            actorUserId,
+            messageKind: 'TEXT',
+            purpose: 'ENQUIRY',
+            isManualHumanReply: true,
+            requestHumanAgentTag: false,
+            recordAuditEvent: false,
+          })
+        : null;
 
     const leadSafe = conv.lead
       ? {
@@ -1520,6 +1600,10 @@ export class CommunicationInboxService {
       messages,
       customerContext,
       suppression: activeSuppression,
+      referrals,
+      windowEvents,
+      externalIdentity,
+      instagramPolicy,
     };
   }
 
@@ -1689,6 +1773,25 @@ export class CommunicationInboxService {
       );
     }
 
+    let policyTagUsed: string | null = null;
+    if (conv.channelType === MessagingChannelType.INSTAGRAM_META) {
+      const igPolicy = await this.instagramPolicy.evaluateOutbound({
+        organizationId,
+        channelAccountId: conv.channelAccountId,
+        conversationId: conv.id,
+        actorUserId,
+        messageKind: 'TEXT',
+        purpose: 'ENQUIRY',
+        isManualHumanReply: true,
+        requestHumanAgentTag: Boolean(dto.useHumanAgentTag),
+        recordAuditEvent: true,
+      });
+      if (!igPolicy.allowed) {
+        throw new ConflictException(`${igPolicy.outcome}: ${igPolicy.reasonDetail}`);
+      }
+      policyTagUsed = igPolicy.policyTagUsed;
+    }
+
     const idempotencyKey =
       dto.idempotencyKey?.trim() ||
       `conv:${conv.id}:${crypto.randomBytes(6).toString('hex')}`;
@@ -1723,6 +1826,15 @@ export class CommunicationInboxService {
         include: { message: true },
       });
       if (!att) throw new NotFoundException('Staged attachment not found.');
+      if (
+        conv.channelType === MessagingChannelType.INSTAGRAM_META &&
+        (att.message.messageKind === 'DOCUMENT' ||
+          att.mimeType === 'application/pdf')
+      ) {
+        throw new BadRequestException(
+          'Direct PDF/document attachments are not supported on Instagram Messaging API. Issue a protected Document Access link instead.',
+        );
+      }
       attachmentMeta = {
         attachmentId: att.id,
         messageKind: att.message.messageKind,
@@ -1745,6 +1857,7 @@ export class CommunicationInboxService {
           bodyText: finalBody,
           replyToMessageId: dto.replyToMessageId ?? null,
           quotedProviderMessageId,
+          policyTagUsed,
           state: 'QUEUED',
           templateVersionId,
           idempotencyKey,
@@ -1781,6 +1894,7 @@ export class CommunicationInboxService {
             quotedProviderMessageId,
             attachmentId: attachmentMeta?.attachmentId ?? null,
             messageKind: attachmentMeta?.messageKind ?? 'TEXT',
+            policyTag: policyTagUsed,
             simulateOutcome: dto.simulateOutcome ?? 'NORMAL',
           }),
           status: 'PENDING',
@@ -1828,5 +1942,69 @@ export class CommunicationInboxService {
     });
 
     return { internalNote: false, message: msg, job };
+  }
+
+  /**
+   * 7D Social CRM: Generate factual membership plan reply draft from real database records (never invents prices).
+   */
+  async generateInstagramPlanReplyDraft(
+    organizationId: string,
+    conversationId: string,
+    ownerCtx: OwnerResolvedContext,
+  ) {
+    const conv = await this.prisma.businessConversation.findFirst({
+      where: { id: conversationId, organizationId },
+      include: {
+        branch: { select: { id: true, name: true, code: true } },
+        organization: { select: { name: true, baseCurrency: true, currencyExponent: true } },
+      },
+    });
+    if (!conv) throw new NotFoundException('Conversation not found.');
+    if (
+      conv.branchId &&
+      !ownerCtx.hasAllBranchAccess &&
+      !ownerCtx.allowedBranchIds.includes(conv.branchId)
+    ) {
+      throw new ForbiddenException('Branch access denied.');
+    }
+
+    const plans = await this.prisma.membershipPlan.findMany({
+      where: {
+        organizationId,
+        isActive: true,
+        ...(conv.branchId
+          ? { OR: [{ branchId: conv.branchId }, { branchId: null }] }
+          : {}),
+      },
+      orderBy: { pricePaise: 'asc' },
+      take: 5,
+    });
+
+    if (plans.length === 0) {
+      return {
+        hasPlans: false,
+        draftText: `Hi! Thanks for reaching out to ${conv.organization.name}. Please share your preferred branch or fitness goals and our team will share our latest membership options.`,
+        plans: [],
+      };
+    }
+
+    const cur = conv.organization.baseCurrency || 'INR';
+    const lines = plans.map((p) => {
+      const amount = (Number(p.pricePaise) / Math.pow(10, conv.organization.currencyExponent || 2)).toFixed(0);
+      return `• ${p.name} (${p.durationDays} days): ${cur} ${amount}`;
+    });
+    const branchLabel = conv.branch ? ` at ${conv.branch.name}` : '';
+    const draftText = `Hi! Here are our active membership plans${branchLabel}:\n${lines.join('\n')}\nWould you like to book a free gym tour or trial session?`;
+
+    return {
+      hasPlans: true,
+      draftText,
+      plans: plans.map((p) => ({
+        id: p.id,
+        name: p.name,
+        durationDays: p.durationDays,
+        pricePaise: p.pricePaise,
+      })),
+    };
   }
 }

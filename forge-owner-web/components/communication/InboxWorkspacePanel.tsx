@@ -60,6 +60,7 @@ export function InboxWorkspacePanel({
   pushToast: (msg: string, tone: 'success' | 'error' | 'info') => void;
 }) {
   const [viewFilter, setViewFilter] = useState<'ALL' | 'UNREAD' | 'UNASSIGNED' | 'MINE' | 'REVIEW'>('ALL');
+  const [channelFilter, setChannelFilter] = useState<'ALL' | 'WHATSAPP_OPENWA' | 'INSTAGRAM_META'>('ALL');
   const [statusFilter, setStatusFilter] = useState<'OPEN' | 'RESOLVED' | ''>('OPEN');
   const [branchFilter, setBranchFilter] = useState('');
   const [searchText, setSearchText] = useState('');
@@ -100,8 +101,9 @@ export function InboxWorkspacePanel({
         view: viewFilter,
         status: statusFilter || undefined,
         branchId: branchFilter || undefined,
+        channelType: channelFilter === 'ALL' ? undefined : channelFilter,
         search: searchText.trim() || undefined,
-      });
+      } as Parameters<typeof communicationApi.listConversations>[1]);
       const convRows = Array.isArray(res?.conversations) ? res.conversations : [];
       setConversations(convRows);
       setCounts(res?.counts ?? {});
@@ -113,7 +115,7 @@ export function InboxWorkspacePanel({
     } finally {
       setLoadingList(false);
     }
-  }, [orgId, viewFilter, statusFilter, branchFilter, searchText, selectedId, pushToast]);
+  }, [orgId, viewFilter, channelFilter, statusFilter, branchFilter, searchText, selectedId, pushToast]);
 
   const loadDetail = useCallback(
     async (convId: string) => {

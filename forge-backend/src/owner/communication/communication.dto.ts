@@ -263,6 +263,10 @@ export class SendInboxMessageDto {
   @IsString()
   @MaxLength(20)
   simulateOutcome?: 'NORMAL' | 'TIMEOUT' | 'ERROR';
+
+  @IsOptional()
+  @IsBoolean()
+  useHumanAgentTag?: boolean;
 }
 
 export class UploadAttachmentBase64Dto {
@@ -570,6 +574,10 @@ export class ProcessQueueDto {
   @IsString()
   @MaxLength(20)
   simulateOutcome?: 'NORMAL' | 'TIMEOUT' | 'ERROR';
+
+  @IsOptional()
+  @IsBoolean()
+  useHumanAgentTag?: boolean;
 }
 
 export class ReconcileUnknownJobDto {
@@ -581,4 +589,125 @@ export class ReconcileUnknownJobDto {
   @IsString()
   @MaxLength(200)
   note?: string;
+}
+
+export class StartInstagramOAuthDto {
+  @IsOptional()
+  @IsString()
+  branchId?: string;
+
+  @IsOptional()
+  @IsString()
+  channelAccountId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(30)
+  loginMode?: 'INSTAGRAM_LOGIN' | 'FACEBOOK_LOGIN';
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(400)
+  redirectUri?: string;
+}
+
+export class CompleteInstagramOAuthDto {
+  @IsString()
+  @IsNotEmpty()
+  state!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  code!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(400)
+  redirectUri?: string;
+}
+
+export class CreateSimulatedInstagramDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  displayName?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  username?: string;
+
+  @IsOptional()
+  @IsString()
+  branchId?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  humanAgentAuthorized?: boolean;
+}
+
+export class UpdateInstagramHealthDto {
+  @IsString()
+  @IsNotEmpty()
+  action!: 'DISCONNECT' | 'MARK_LIMITED' | 'MARK_EXPIRED' | 'RESTORE_FULL';
+
+  @IsOptional()
+  @IsBoolean()
+  humanAgentAuthorized?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  note?: string;
+}
+
+export class SimulateInstagramWebhookDto {
+  @IsString()
+  @IsNotEmpty()
+  channelAccountId!: string;
+
+  @IsObject()
+  payload!: Record<string, unknown>;
+}
+
+export class LinkExternalIdentityDto {
+  @IsString()
+  @IsNotEmpty()
+  action!: 'LINK' | 'UNLINK' | 'REJECT';
+
+  @IsOptional()
+  @IsString()
+  contactId?: string;
+
+  @IsOptional()
+  @IsString()
+  customerId?: string;
+}
+
+export class CreateDocumentAccessLinkDto {
+  @IsString()
+  @IsNotEmpty()
+  documentType!: 'INVOICE' | 'PAYMENT_RECEIPT' | 'QUOTATION' | 'CREDIT_NOTE';
+
+  @IsString()
+  @IsNotEmpty()
+  documentId!: string;
+
+  @IsOptional()
+  @IsString()
+  conversationId?: string;
+
+  @IsOptional()
+  @IsString()
+  confirmedContactId?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  sendInConversation?: boolean;
+}
+
+export class RedeemDocumentAccessDto {
+  @IsString()
+  @IsNotEmpty()
+  token!: string;
 }
