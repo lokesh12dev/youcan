@@ -45,7 +45,7 @@ class ExerciseEntry {
   final String mediaType;
   final double? durationSeconds;
 
-  String? get photo => ForgeAssets.exercisePhoto(name);
+  String? get photo => ForgeAssets.exercisePhotoById(assetId);
 }
 
 /// Reference 06: full-bleed editorial card with an overline, display title and

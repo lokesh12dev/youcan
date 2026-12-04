@@ -45,25 +45,38 @@ class ForgeAssets {
 
   // ----------------------------------------------------- exercise photos
   static const String exPushUps = '$_base/exercise_photos/exe_07_01.png';
-  static const String exBenchPress = '$_base/exercise_photos/exe_07_02.png';
+
+  /// Reference card overline says "Bench Press", but the photographed movement
+  /// is a standing dumbbell curl. Named for what the pixels show.
+  static const String exStandingCurl =
+      '$_base/exercise_photos/exe_07_02.png';
   static const String exLunges = '$_base/exercise_photos/exe_07_03.png';
-  static const String exBicepCurls = '$_base/exercise_photos/exe_07_04.png';
+
+  /// Dark standing gym frame; movement is not distinctive enough to map to a
+  /// named exercise. Kept for editorial surfaces only.
+  static const String exStandingGym = '$_base/exercise_photos/exe_07_04.png';
   static const String exSquats = '$_base/exercise_photos/exe_07_05.png';
   static const String exAbWheel = '$_base/exercise_photos/ath_02_03.png';
 
-  /// Photo for an exercise name, or `null` when the reference set has no
-  /// matching photograph. Callers must fall back to an icon — never to a
-  /// photo of a different movement.
-  static String? exercisePhoto(String name) {
-    final n = name.toLowerCase();
-    if (n.contains('push') && n.contains('up')) return exPushUps;
-    if (n.contains('bench')) return exBenchPress;
-    if (n.contains('lunge')) return exLunges;
-    if (n.contains('curl')) return exBicepCurls;
-    if (n.contains('squat')) return exSquats;
-    if (n.contains('ab wheel') || n.contains('ab rollout')) return exAbWheel;
-    return null;
-  }
+  /// Reviewed `Exercise.assetId` → reference photograph.
+  ///
+  /// Matching is by immutable, zero-padded asset id from the seeded catalog,
+  /// never by substring. Only rows whose photograph visibly depicts the same
+  /// movement are listed; every other exercise falls back to an icon tile.
+  /// (Substring matching previously mapped "Leg Curl" to the curl photo and
+  /// "Bench Press" to a standing-curl frame.)
+  static const Map<String, String> _photoByStableId = {
+    '034': exSquats, // Barbell Back Squat
+    '069': exStandingCurl, // Standing Biceps Curl Variations
+    '119': exPushUps, // Push-Up Technique
+    '195': exPushUps, // Push-Up Technique
+    '315': exPushUps, // Push-Up Technique
+  };
+
+  /// Photo for a stable exercise `assetId`, or `null` when the reviewed set
+  /// has no matching photograph. Never returns a photo of another movement.
+  static String? exercisePhotoById(String assetId) =>
+      _photoByStableId[assetId];
 
   // ------------------------------------------------------------- anatomy
   static const String anatomyFront = '$_base/anatomy/ana_03_01.png';
