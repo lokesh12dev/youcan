@@ -270,3 +270,7 @@ Migration `0012_media_asset_registry` applied as migration 12 on isolated Postgr
 - **Phase 8 pre-bill purchase returns** — `IMPLEMENTED AND VERIFIED` with migration 0021. Isolated E2E verified tenant scope, concurrent replay, rejection after billing, net three-way matching after return, and preservation of the ₹1.73 inventory-to-GL reconciliation. The return debited GRNI by ₹0.22, debited purchase return variance by ₹0.01 and credited inventory by ₹0.23. Billed returns and supplier credit notes remain open.
 - **Phase 8 tax-exclusive purchase bills and retail sales** — `IMPLEMENTED AND VERIFIED` with migration 0022. The integration test verified ₹0.06 input GST and ₹1.80 output IGST using legal-entity tax codes, mismatch rejection and unchanged net stock valuation. Existing tax-free idempotency keys retain their original fingerprints. Tax-inclusive pricing remains open.
 - **Meta deletion status** — `IMPLEMENTED AND VERIFIED` in the simulator. The callback now returns a usable code-gated status URL and the endpoint exposes only the status. Eight Phase 7 E2E cases passed. Retention review, physical provider-data purge and live Meta acceptance remain open.
+
+### Workstream A Phase 9 foundation (2026-12-05)
+
+- **Employee register, shifts and completed attendance** — `IMPLEMENTED AND VERIFIED` on migration 0023. One isolated E2E verified branch, organization and role isolation, local-day hire boundaries, concurrent shift idempotency, overlap rejection and immutable attendance retries. Payroll, commissions and trainer self-service punches remain open.

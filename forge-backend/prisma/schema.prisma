@@ -782,6 +782,9 @@ enum AutomationWorkflowExecutionStatus {
 }
 
 model User {
+  employeesCreated Employee[]
+  shiftsScheduled EmployeeShift[] @relation("ShiftScheduler")
+  staffAttendanceRecorded StaffAttendance[] @relation("AttendanceRecorder")
   postedPurchaseReturns PurchaseReturn[]
   equipmentCreated EquipmentAsset[]
   equipmentMaintenance EquipmentMaintenance[]
@@ -1166,6 +1169,7 @@ model LegalEntity {
 }
 
 model Branch {
+  employees Employee[]
   equipment EquipmentAsset[]
   purchaseRequests PurchaseRequest[]
   id             String       @id @default(cuid())
@@ -6068,4 +6072,54 @@ model PurchaseReturnLine {
 
   @@unique([purchaseReturnId, receiptLineId])
   @@index([receiptLineId])
+}
+
+model Employee {
+  id             String   @id @default(cuid())
+  organizationId String
+  branchId       String
+  createdById    String
+  code           String
+  fullName       String
+  jobTitle       String
+  hiredOn        DateTime @db.Date
+  createdAt      DateTime @default(now())
+
+  branch    Branch @relation(fields: [organizationId, branchId], references: [organizationId, id], onDelete: Restrict)
+  createdBy User @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  shifts    EmployeeShift[]
+
+  @@unique([organizationId, code])
+  @@index([organizationId, branchId, id])
+}
+
+model EmployeeShift {
+  id             String   @id @default(cuid())
+  employeeId     String
+  scheduledById  String
+  startsAt       DateTime @db.Timestamptz(3)
+  endsAt         DateTime @db.Timestamptz(3)
+  idempotencyKey String
+  createdAt      DateTime @default(now())
+
+  employee    Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  scheduledBy User @relation("ShiftScheduler", fields: [scheduledById], references: [id], onDelete: Restrict)
+  attendance  StaffAttendance?
+
+  @@unique([employeeId, idempotencyKey])
+  @@index([employeeId, startsAt, endsAt])
+}
+
+model StaffAttendance {
+  id                 String @id @default(cuid())
+  shiftId            String @unique
+  recordedById       String
+  checkedInAt        DateTime? @db.Timestamptz(3)
+  checkedOutAt       DateTime? @db.Timestamptz(3)
+  note               String?
+  absent             Boolean @default(false)
+  createdAt          DateTime @default(now())
+
+  shift      EmployeeShift @relation(fields: [shiftId], references: [id], onDelete: Restrict)
+  recordedBy User @relation("AttendanceRecorder", fields: [recordedById], references: [id], onDelete: Restrict)
 }

@@ -1,0 +1,107 @@
+import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { randomUUID } from 'node:crypto';
+import { AppModule } from '../src/app.module';
+import { PrismaService } from '../src/prisma/prisma.service';
+
+describe('Owner Phase 9 staff foundation', () => {
+  let app: INestApplication;
+  let prisma: PrismaService;
+  let baseUrl: string;
+
+  beforeAll(async () => {
+    process.env.ENABLE_PHASE2_WORKSPACES = 'true';
+    process.env.ENABLE_OWNER_CONSOLE = 'true';
+    const module = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    app = module.createNestApplication();
+    app.useGlobalPipes(new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true }));
+    await app.listen(0, '127.0.0.1');
+    baseUrl = await app.getUrl();
+    prisma = app.get(PrismaService);
+  });
+
+  afterAll(async () => {
+    await app?.close();
+  });
+
+  async function api(path: string, token?: string, body?: object) {
+    const response = await fetch(baseUrl + path, {
+      method: body ? 'POST' : 'GET',
+      headers: {
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(body ? { 'Content-Type': 'application/json' } : {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    return { status: response.status, body: await response.json() };
+  }
+
+  async function account(role: 'OWNER' | 'CLIENT' | 'TRAINER') {
+    const email = `${randomUUID()}@forge.local`;
+    const password = 'FORGE-staff-test-29';
+    const registered = await api('/auth/register', undefined, { email, password, name: 'Staff QA' });
+    expect(registered.status).toBe(201);
+    const id: string = registered.body.user.id;
+    await prisma.user.update({ where: { id }, data: { role } });
+    const login = await api('/auth/login', undefined, { identifier: email, password });
+    expect(login.status).toBe(201);
+    return { id, token: login.body.accessToken as string };
+  }
+
+  it('restricts staff records to authorized branches and serializes schedules and attendance', async () => {
+    const owner = await account('OWNER');
+    const manager = await account('CLIENT');
+    const trainer = await account('TRAINER');
+    const outside = await account('OWNER');
+    const created = await api('/owner/organizations', owner.token, { name: 'Staff test', baseCurrency: 'INR' });
+    expect(created.status).toBe(201);
+    const orgId = created.body.organization.id;
+    const branchId = created.body.branch.id;
+    const branch = await prisma.branch.findUniqueOrThrow({ where: { id: branchId } });
+    const other = await prisma.branch.create({
+      data: { organizationId: orgId, legalEntityId: branch.legalEntityId, code: 'STAFF02', name: 'Receiving branch' },
+    });
+    await prisma.orgMembership.createMany({ data: [
+      { organizationId: orgId, userId: manager.id, role: 'HR_MANAGER', scopeMode: 'SELECTED_BRANCHES' },
+      { organizationId: orgId, userId: trainer.id, role: 'TRAINER', scopeMode: 'ALL_BRANCHES' },
+    ] });
+    const membership = await prisma.orgMembership.findFirstOrThrow({ where: { organizationId: orgId, userId: manager.id } });
+    await prisma.orgMembership.update({
+      where: { id: membership.id }, data: { branchScopes: { create: { branchId } } },
+    });
+
+    const path = `/owner/organizations/${orgId}/branches/${branchId}/hr/employees`;
+    expect((await api(path, trainer.token)).status).toBe(403);
+    expect((await api(path, outside.token)).status).toBe(403);
+    expect((await api(path.replace(branchId, other.id), manager.token)).status).toBe(403);
+    const employee = {
+      code: ' st-01 ', fullName: 'Synthetic Staff', jobTitle: 'Coach', hiredOn: '2026-01-12',
+    };
+    const record = await api(path, manager.token, employee);
+    expect(record.status).toBe(201);
+    expect(record.body).toMatchObject({ code: 'ST-01', fullName: employee.fullName });
+    expect((await api(path, manager.token, employee)).status).toBe(409);
+
+    const shiftPath = `${path}/${record.body.id}/shifts`;
+    const shift = {
+      idempotencyKey: 'qa-staff-shift-01',
+      startsAt: '2026-01-12T02:00:00+05:30', endsAt: '2026-01-12T10:00:00+05:30',
+    };
+    const concurrent = await Promise.all([api(shiftPath, manager.token, shift), api(shiftPath, manager.token, shift)]);
+    expect(concurrent.map((row) => row.status)).toEqual([201, 201]);
+    expect(concurrent[0].body).toEqual(concurrent[1].body);
+    expect(concurrent[0].body.startsAt).toBe('2026-01-11T20:30:00.000Z');
+    const competing = await api(shiftPath, manager.token, { ...shift, idempotencyKey: 'qa-staff-overlap' });
+    expect(competing.status).toBe(409);
+
+    const attendancePath = `${shiftPath}/${concurrent[0].body.id}/attendance`;
+    const punch = { absent: false, checkedInAt: shift.startsAt, checkedOutAt: shift.endsAt };
+    expect((await api(attendancePath, trainer.token, punch)).status).toBe(403);
+    expect((await api(attendancePath, manager.token, { absent: true, checkedInAt: shift.startsAt })).status).toBe(400);
+    const attendance = await api(attendancePath, manager.token, punch);
+    expect(attendance.status).toBe(201);
+    expect((await api(attendancePath, manager.token, punch)).body.id).toBe(attendance.body.id);
+    expect((await api(attendancePath, manager.token, { absent: true })).status).toBe(409);
+    expect((await api(shiftPath, manager.token)).body.items[0].attendance.id).toBe(attendance.body.id);
+  });
+});

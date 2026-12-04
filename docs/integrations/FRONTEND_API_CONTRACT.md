@@ -103,3 +103,9 @@ Amounts are decimal strings. Financial postings use the existing journal engine 
 ## Purchase returns
 
 Use `/owner/organizations/:orgId/branches/:branchId/purchasing/receipts/:receiptId/returns`. POST requires `PURCHASING_WRITE` and `INVENTORY_WRITE`. Send `{idempotencyKey, postingDate, reason, lines: [{receiptLineId, quantityMilli}]}`. A return reduces the original receipt warehouse using moving-average cost and reverses the corresponding unbilled vendor accrual. Account 6140 records any valuation difference. The next exact-match bill uses the remaining receipt quantity and net receipt cost. GET requires `PURCHASING_READ` and supports `after`. Returns against already billed quantities require a future supplier credit workflow. Returned quantities do not reopen the original purchase order for replacement stock.
+
+## Phase 9 staff and shifts
+
+Use `/owner/organizations/:orgId/branches/:branchId/hr/employees`. GET requires `HR_READ`. POST requires `HR_WRITE` and accepts `{code, fullName, jobTitle, hiredOn}`. `GET /:id/shifts` returns attendance records for authorized viewers. `POST /:id/shifts` takes `{idempotencyKey, startsAt, endsAt}` using timestamps with time zone offsets. Hire dates are compared against the shift's date in the branch time zone.
+
+`POST /:id/shifts/:shiftId/attendance` requires `HR_WRITE` and takes `{absent, checkedInAt?, checkedOutAt?, note?}`. Both timestamps are required for completed attendance. An absence requires no timestamps and a completed shift. The API rejects overlap and conflicting retries. Staff management remains separate from member attendance and private fitness data.
