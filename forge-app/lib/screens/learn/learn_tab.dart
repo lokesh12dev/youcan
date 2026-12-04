@@ -34,129 +34,12 @@ class _LearnTabState extends State<LearnTab> {
   int _liftReps = 8;
   String _goal = 'Maintain';
 
-  List<Map<String, dynamic>> _workouts = [
-    {
-      'title': 'Beginner Full-Body Foundation',
-      'goal': 'Muscle Building',
-      'level': 'Beginner',
-      'location': 'Gym',
-      'daysPerWeek': 3,
-      'summary': '3-day compound foundation with form cues and low joint stress.',
-    },
-    {
-      'title': 'Home Bodyweight Fat Loss',
-      'goal': 'Fat Loss',
-      'level': 'Beginner',
-      'location': 'Home',
-      'daysPerWeek': 4,
-      'summary': 'Zero-equipment circuit designed for small spaces and AI Form Cam.',
-    },
-    {
-      'title': 'Push / Pull / Legs Hypertrophy',
-      'goal': 'Strength',
-      'level': 'Intermediate',
-      'location': 'Both',
-      'daysPerWeek': 6,
-      'summary': 'High-volume split with Gym/Home dumbbell swap support.',
-    },
-  ];
-
-  List<Map<String, dynamic>> _articles = [
-    {
-      'title': 'Good Soreness vs. Joint Pain: A Beginner Guide',
-      'category': 'Common Mistakes',
-      'readMinutes': 4,
-      'summary': 'How to tell muscle fatigue (DOMS) apart from shoulder/lower-back impingement.',
-    },
-    {
-      'title': 'Progressive Overload Without Ego Lifting',
-      'category': 'Training Science',
-      'readMinutes': 5,
-      'summary': 'Why adding 1 rep or 2.5 kg with clean form beats heavy half-reps.',
-    },
-    {
-      'title': 'Protein Timing & Creatine Myths Debunked',
-      'category': 'Supplements',
-      'readMinutes': 3,
-      'summary': 'What actually matters: total daily protein (1.6–2.0 g/kg) and 5g creatine.',
-    },
-  ];
-
-  List<Map<String, dynamic>> _diets = [
-    {
-      'title': 'Budget Indian High-Protein Cut',
-      'goal': 'Cutting',
-      'dietType': 'Budget',
-      'dailyCalories': 1850,
-      'proteinGrams': 135,
-      'carbsGrams': 190,
-      'fatsGrams': 55,
-      'summary': 'Built on eggs, soya chunks, paneer, curd, dal, and oats under ₹180/day.',
-    },
-    {
-      'title': 'Vegetarian Lean Bulk',
-      'goal': 'Bulking',
-      'dietType': 'Vegetarian',
-      'dailyCalories': 2650,
-      'proteinGrams': 150,
-      'carbsGrams': 340,
-      'fatsGrams': 75,
-      'summary': 'Paneer, tofu, whey, peanut butter, rice, and whole-wheat rotis.',
-    },
-    {
-      'title': 'Balanced Maintenance (Non-Veg)',
-      'goal': 'Maintenance',
-      'dietType': 'Non-Vegetarian',
-      'dailyCalories': 2200,
-      'proteinGrams': 155,
-      'carbsGrams': 240,
-      'fatsGrams': 65,
-      'summary': 'Chicken breast, whole eggs, fish, rice, and seasonal sabzi.',
-    },
-  ];
-
-  List<Map<String, dynamic>> _recipes = [
-    {
-      'title': 'Masala Oats & 3 Boiled Eggs',
-      'mealType': 'Breakfast',
-      'calories': 520,
-      'proteinGrams': 28,
-      'carbsGrams': 54,
-      'fatsGrams': 18,
-      'prepMinutes': 10,
-      'ingredients': '60g rolled oats, 3 whole eggs, onion, tomato, spices',
-    },
-    {
-      'title': 'Grilled Chicken & Jeera Rice Bowl',
-      'mealType': 'Lunch',
-      'calories': 760,
-      'proteinGrams': 48,
-      'carbsGrams': 82,
-      'fatsGrams': 20,
-      'prepMinutes': 20,
-      'ingredients': '180g chicken breast, 200g rice, 1 tsp ghee, raita',
-    },
-    {
-      'title': 'Paneer Bhurji Whole-Wheat Wrap',
-      'mealType': 'Dinner',
-      'calories': 660,
-      'proteinGrams': 36,
-      'carbsGrams': 64,
-      'fatsGrams': 24,
-      'prepMinutes': 15,
-      'ingredients': '150g low-fat paneer, 2 whole-wheat rotis, capsicum',
-    },
-    {
-      'title': 'Soya Chunks & Sprouts Post-Workout Salad',
-      'mealType': 'Post-Workout',
-      'calories': 410,
-      'proteinGrams': 42,
-      'carbsGrams': 44,
-      'fatsGrams': 5,
-      'prepMinutes': 12,
-      'ingredients': '60g soya chunks, 100g moong sprouts, lemon, chaat masala',
-    },
-  ];
+  List<Map<String, dynamic>> _workouts = [];
+  List<Map<String, dynamic>> _articles = [];
+  List<Map<String, dynamic>> _diets = [];
+  List<Map<String, dynamic>> _recipes = [];
+  final Map<int, String> _sectionErrors = {};
+  final Set<int> _loadingSections = {};
 
   @override
   void initState() {
@@ -165,21 +48,82 @@ class _LearnTabState extends State<LearnTab> {
   }
 
   Future<void> _syncFromBackend() async {
+    await Future.wait(List.generate(4, _loadSection));
+  }
+
+  Future<void> _loadSection(int index) async {
+    if (_loadingSections.contains(index)) return;
+    setState(() {
+      _loadingSections.add(index);
+      _sectionErrors.remove(index);
+    });
     try {
-      final w = await widget.api.fetchLearnList('workouts');
-      final a = await widget.api.fetchLearnList('articles');
-      final d = await widget.api.fetchLearnList('diet-plans');
-      final r = await widget.api.fetchLearnList('recipes');
+      final rows = await widget.api.fetchLearnList(
+        const ['workouts', 'articles', 'diet-plans', 'recipes'][index],
+      );
       if (!mounted) return;
       setState(() {
-        if (w.isNotEmpty) _workouts = w;
-        if (a.isNotEmpty) _articles = a;
-        if (d.isNotEmpty) _diets = d;
-        if (r.isNotEmpty) _recipes = r;
+        switch (index) {
+          case 0:
+            _workouts = rows;
+            break;
+          case 1:
+            _articles = rows;
+            break;
+          case 2:
+            _diets = rows;
+            break;
+          case 3:
+            _recipes = rows;
+            break;
+        }
+        _loadingSections.remove(index);
       });
-    } on ApiException {
-      // Keep bundled curriculum offline.
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _sectionErrors[index] = error.message;
+        _loadingSections.remove(index);
+      });
     }
+  }
+
+  Widget _buildCatalog() {
+    if (_segment == 4) return _buildTools();
+    final index = _segment;
+    if (_loadingSections.contains(index)) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    final error = _sectionErrors[index];
+    final rows = [_workouts, _articles, _diets, _recipes][index];
+    if (error != null || rows.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(error == null ? Icons.menu_book_outlined : Icons.cloud_off,
+                  size: 36),
+              const SizedBox(height: 12),
+              Text(error == null ? 'No content available yet.' : 'Could not load content. $error',
+                  textAlign: TextAlign.center),
+              const SizedBox(height: 12),
+              OutlinedButton(
+                onPressed: () => _loadSection(index),
+                child: const Text('Retry'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    return switch (index) {
+      0 => _buildWorkouts(),
+      1 => _buildArticles(),
+      2 => _buildDiets(),
+      _ => _buildRecipes(),
+    };
   }
 
   double get _bmi => _weightKg / ((_heightCm / 100) * (_heightCm / 100));
@@ -187,7 +131,7 @@ class _LearnTabState extends State<LearnTab> {
   double get _tdee => _bmr * 1.55;
   double get _targetCalories =>
       _goal == 'Cut' ? _tdee - 400 : _goal == 'Bulk' ? _tdee + 350 : _tdee;
-  double get _estimated1Rm => _liftWeight * (1 + _liftReps / 30);
+  double get _estimated1Rm => _liftReps == 1 ? _liftWeight : _liftWeight * (1 + _liftReps / 30);
   double get _bodyFatPct {
     final diff = math.max(10.0, _waistCm - _neckCm);
     final bf = 495 / (1.0324 - 0.19077 * (math.log(diff) / math.ln10) + 0.15456 * (math.log(_heightCm) / math.ln10)) - 450;
@@ -228,13 +172,7 @@ class _LearnTabState extends State<LearnTab> {
         ),
         const SizedBox(height: 8),
         Expanded(
-          child: switch (_segment) {
-            0 => _buildWorkouts(),
-            1 => _buildArticles(),
-            2 => _buildDiets(),
-            3 => _buildRecipes(),
-            _ => _buildTools(),
-          },
+          child: _buildCatalog(),
         ),
       ],
     );
