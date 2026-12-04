@@ -14,3 +14,9 @@ Workstream A continued from `1391027` in its original separate worktree. The rec
 Follow [the frontend contract](FRONTEND_API_CONTRACT.md) and [Clerk migration approval](CLERK_MIGRATION_PLAN.md).
 
 Final commands passed: Prisma validate, generate, migrate deploy and migrate status; backend TypeScript and Nest build; 25 backend unit tests and 44 backend E2E tests across 14 suites. The targeted media, Instagram and supplier finance suites passed 12 tests, and the final full suite included the publisher quota and usage checks.
+
+## Workstream A regression, 2026-12-05
+
+The isolated backend checkpoint replayed 24 PostgreSQL migrations and passed 53 E2E and 28 unit tests after the NestJS and CSV parser upgrade. Type checking, the production build and both HTTP readiness probes passed. The production npm audit reported zero findings. Flutter analysis and 27 tests passed. Owner web lint, build and type checking passed with two existing lint warnings.
+
+Fixture evidence covers Clerk linking and role isolation, Cloudinary publisher validation, the Meta Unified Inbox simulator, and branch-scoped purchasing, stock, equipment and payroll. The selected Clerk and Cloudinary accounts still require authenticated access. Real messaging, production payments and deployment were disabled throughout QA.
