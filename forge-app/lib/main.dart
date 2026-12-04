@@ -8,11 +8,13 @@ import 'core/storage/offline_vault.dart';
 import 'core/storage/secure_token_store.dart';
 import 'core/storage/sync_service.dart';
 import 'features/owner/pocket_owner_shell.dart';
+import 'models/onboarding_profile.dart';
 import 'models/user_role.dart';
 import 'screens/auth/auth_screen.dart';
 import 'screens/shell/main_shell.dart';
 import 'services/api_client.dart';
 import 'theme/forge_theme.dart';
+import 'visual/screens/onboarding/onboarding_flow.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -49,6 +51,7 @@ class _ForgeFitnessAppState extends State<ForgeFitnessApp> {
   String? _temporaryAccessToken;
   bool _initializing = true;
   bool _preferMemberMode = false;
+  bool _onboardingPending = false;
   String? _authNotice;
 
   bool get _ownerFeatureEnabled =>
@@ -107,7 +110,35 @@ class _ForgeFitnessAppState extends State<ForgeFitnessApp> {
     if (!mounted) return;
     setState(() {
       _session = activeSession;
+      _onboardingPending = _readOnboardingPending(activeSession);
       _initializing = false;
+    });
+  }
+
+  /// Onboarding has no server completion field yet. A device-local `pending`
+  /// marker written at sign-up resumes setup after a restart; skipping or
+  /// finishing clears it. Only individual members are gated.
+  bool _readOnboardingPending(ForgeSession? session) {
+    if (session == null || session.role != UserRole.client) return false;
+    final raw = _vault.loadOnboarding(session.userId);
+    if (raw == null) return false;
+    return OnboardingProfile.fromJson(raw).pending;
+  }
+
+  Future<void> _handleSignedUp(ForgeSession session) async {
+    if (session.role != UserRole.client) return;
+    final profile = OnboardingProfile(pending: true);
+    await _vault.saveOnboarding(session.userId, profile.toJson());
+  }
+
+  Future<void> _completeOnboarding(ForgeSession updated) async {
+    if (_temporaryAccessToken == null) {
+      await _vault.saveSession(updated);
+    }
+    if (!mounted) return;
+    setState(() {
+      _session = updated;
+      _onboardingPending = false;
     });
   }
 
@@ -144,6 +175,7 @@ class _ForgeFitnessAppState extends State<ForgeFitnessApp> {
     setState(() {
       _session = session;
       _preferMemberMode = false;
+      _onboardingPending = _readOnboardingPending(session);
       _authNotice = null;
     });
   }
@@ -174,6 +206,7 @@ class _ForgeFitnessAppState extends State<ForgeFitnessApp> {
     setState(() {
       _session = null;
       _preferMemberMode = false;
+      _onboardingPending = false;
       _authNotice = null;
     });
   }
@@ -200,6 +233,9 @@ class _ForgeFitnessAppState extends State<ForgeFitnessApp> {
         _ownerFeatureEnabled &&
         _session!.role == UserRole.owner &&
         !_preferMemberMode;
+    final showOnboarding = _session != null &&
+        _session!.role == UserRole.client &&
+        _onboardingPending;
 
     return MaterialApp(
       title: 'Forge Fitness',
@@ -216,7 +252,15 @@ class _ForgeFitnessAppState extends State<ForgeFitnessApp> {
           ? AuthScreen(
               api: _api,
               initialNotice: _authNotice,
+              onSignedUp: _handleSignedUp,
               onAuthenticated: _handleAuthenticated,
+            )
+          : showOnboarding
+          ? OnboardingFlow(
+              session: _session!,
+              vault: _vault,
+              sync: _sync,
+              onCompleted: _completeOnboarding,
             )
           : showPocketOwner
           ? PocketOwnerShell(

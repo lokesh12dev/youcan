@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import '../../core/storage/offline_vault.dart';
 import '../../core/storage/sync_service.dart';
 import '../../models/user_role.dart';
 import '../../services/api_client.dart';
 import '../../theme/forge_theme.dart';
+import '../../visual/screens/onboarding/onboarding_flow.dart';
 import '../../visual/screens/profile_screen.dart';
 import 'member_portal_screen.dart';
 
@@ -11,6 +13,7 @@ class SettingsTab extends StatefulWidget {
     super.key,
     required this.session,
     required this.api,
+    required this.vault,
     required this.sync,
     required this.onSessionUpdated,
     required this.onLogout,
@@ -18,6 +21,7 @@ class SettingsTab extends StatefulWidget {
 
   final ForgeSession session;
   final ForgeApiClient api;
+  final OfflineVault vault;
   final SyncService sync;
   final Future<void> Function(ForgeSession updated) onSessionUpdated;
   final Future<void> Function({bool deleteAccount}) onLogout;
@@ -59,6 +63,22 @@ class _SettingsTabState extends State<SettingsTab> {
         SnackBar(content: Text(e.message)),
       );
     }
+  }
+
+  Future<void> _openTrainingSetup() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (routeContext) => OnboardingFlow(
+          session: widget.session,
+          vault: widget.vault,
+          sync: widget.sync,
+          onCompleted: (updated) async {
+            await widget.onSessionUpdated(updated);
+            if (routeContext.mounted) Navigator.of(routeContext).pop();
+          },
+        ),
+      ),
+    );
   }
 
   Future<void> _confirmDeleteAccount() async {
@@ -211,6 +231,25 @@ class _SettingsTabState extends State<SettingsTab> {
                     ),
                   ],
                 ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Card(
+              child: ListTile(
+                key: const Key('settings-training-setup-btn'),
+                leading: const Icon(
+                  Icons.tune_rounded,
+                  color: ForgeColors.charcoal,
+                ),
+                title: const Text(
+                  'Training Setup',
+                  style: TextStyle(fontWeight: FontWeight.w800),
+                ),
+                subtitle: const Text(
+                  'Goal, equipment and schedule — saved on this device only',
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: _busy ? null : _openTrainingSetup,
               ),
             ),
             const SizedBox(height: 10),

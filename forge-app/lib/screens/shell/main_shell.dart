@@ -55,6 +55,7 @@ class _MainShellState extends State<MainShell> {
       SettingsTab(
         session: widget.session,
         api: widget.api,
+        vault: widget.vault,
         sync: widget.sync,
         onSessionUpdated: widget.onSessionUpdated,
         onLogout: widget.onLogout,

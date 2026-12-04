@@ -600,6 +600,7 @@ class SyncService {
           synced++;
         } else if (action == 'UPDATE_PREFS') {
           await api.updateMe(
+            name: payload['name']?.toString(),
             hidePhoneNumber: payload['hidePhoneNumber'] as bool?,
             preferredUnits: payload['preferredUnits']?.toString(),
             preferredTheme: payload['preferredTheme']?.toString(),
@@ -635,6 +636,7 @@ class SyncService {
   ) async {
     try {
       await api.updateMe(
+        name: prefs['name']?.toString(),
         hidePhoneNumber: prefs['hidePhoneNumber'] as bool?,
         preferredUnits: prefs['preferredUnits']?.toString(),
         preferredTheme: prefs['preferredTheme']?.toString(),

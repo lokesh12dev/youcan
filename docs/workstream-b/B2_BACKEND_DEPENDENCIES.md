@@ -63,6 +63,22 @@ exist on `User`.
 **on device only** and labels them “Saved on this device — profile sync
 pending”.
 
+**Flutter fallback implemented (B2.2):**
+
+- `lib/visual/screens/onboarding/onboarding_flow.dart` — six steps
+  (goal, experience, equipment, schedule, body, avatar) plus review.
+- `lib/models/onboarding_profile.dart` — device-local shape:
+  `goal`, `experience`, `equipment[]`, `daysPerWeek`, `preferredWeekdays[]`,
+  `birthday`, `heightCm`, `weightKg`, `artworkAvatarId`, `skipped`,
+  `completed`, `completedAt`, `pending`.
+- `lib/core/storage/offline_vault.dart` — encrypted Hive box
+  `forge_onboarding_v1`, key `onboarding_<userId>`, included in
+  `wipeUserData`.
+- `name` and `preferredUnits` are real `PATCH /auth/me` fields and are queued
+  as `UPDATE_PREFS` when offline; the other fields never leave the device.
+- `artworkAvatarId` identifies one of six bundled FORGE portraits. It is
+  **not** `avatarUrl` and must not be mapped to it.
+
 ### D2 — Avatar upload (high priority)
 
 **Blocked screen:** avatar chooser finishing step.

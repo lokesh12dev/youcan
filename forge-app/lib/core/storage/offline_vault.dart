@@ -12,6 +12,7 @@ class OfflineVault {
   static const _workoutBoxName = 'forge_workouts_v1';
   static const _planBoxName = 'forge_workout_plans_v1';
   static const _draftBoxName = 'forge_workout_draft_v1';
+  static const _onboardingBoxName = 'forge_onboarding_v1';
   static const _activeSessionKey = 'active_session';
 
   final SecureTokenStore tokenStore;
@@ -21,6 +22,7 @@ class OfflineVault {
   Box<String>? _workoutBox;
   Box<String>? _planBox;
   Box<String>? _draftBox;
+  Box<String>? _onboardingBox;
   bool _initialized = false;
 
   bool get isOpen =>
@@ -30,7 +32,8 @@ class OfflineVault {
       (_outboxBox?.isOpen ?? false) &&
       (_workoutBox?.isOpen ?? false) &&
       (_planBox?.isOpen ?? false) &&
-      (_draftBox?.isOpen ?? false);
+      (_draftBox?.isOpen ?? false) &&
+      (_onboardingBox?.isOpen ?? false);
 
   /// Initializes encrypted Hive boxes.
   /// Pass [storagePath] in unit/integration tests for real disk isolation.
@@ -70,6 +73,10 @@ class OfflineVault {
       _draftBoxName,
       encryptionCipher: cipher,
     );
+    _onboardingBox = await Hive.openBox<String>(
+      _onboardingBoxName,
+      encryptionCipher: cipher,
+    );
     _initialized = true;
   }
 
@@ -80,6 +87,7 @@ class OfflineVault {
     await _workoutBox?.close();
     await _planBox?.close();
     await _draftBox?.close();
+    await _onboardingBox?.close();
     await Hive.close();
     _sessionBox = null;
     _foodBox = null;
@@ -87,6 +95,7 @@ class OfflineVault {
     _workoutBox = null;
     _planBox = null;
     _draftBox = null;
+    _onboardingBox = null;
     _initialized = false;
   }
 
@@ -221,6 +230,34 @@ class OfflineVault {
     await _draftBox!.delete(_draftKey(userId));
   }
 
+  String _onboardingKey(String userId) => 'onboarding_$userId';
+
+  /// Returns the device-local onboarding answers, or null when the member has
+  /// never started setup on this device.
+  Map<String, dynamic>? loadOnboarding(String userId) {
+    if (!isOpen) return null;
+    final raw = _onboardingBox!.get(_onboardingKey(userId));
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      return Map<String, dynamic>.from(jsonDecode(raw) as Map);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> saveOnboarding(
+    String userId,
+    Map<String, dynamic> profile,
+  ) async {
+    if (!isOpen) return;
+    await _onboardingBox!.put(_onboardingKey(userId), jsonEncode(profile));
+  }
+
+  Future<void> clearOnboarding(String userId) async {
+    if (!isOpen) return;
+    await _onboardingBox!.delete(_onboardingKey(userId));
+  }
+
   Future<void> wipeUserData(String userId) async {
     if (!isOpen) return;
     await clearSession();
@@ -228,6 +265,7 @@ class OfflineVault {
     await _workoutBox!.delete(_workoutsKey(userId));
     await _planBox!.delete(_plansKey(userId));
     await _draftBox!.delete(_draftKey(userId));
+    await _onboardingBox!.delete(_onboardingKey(userId));
     final prefix = '${userId}_';
     final keysToDelete = _foodBox!.keys
         .where((k) => k.toString().startsWith(prefix))
