@@ -149,6 +149,7 @@ enum JournalSourceType {
   MEMBERSHIP_PLAN_CHANGE
   MEMBERSHIP_CANCELLATION
   PT_SESSION_DELIVERY
+  GOODS_RECEIPT
 }
 
 enum FinancialAccountKind {
@@ -774,6 +775,7 @@ enum AutomationWorkflowExecutionStatus {
 }
 
 model User {
+  goodsReceived GoodsReceipt[]
   requestedPurchases PurchaseRequest[] @relation("PurchaseRequester")
   decidedPurchases PurchaseRequest[] @relation("PurchaseApprover")
   issuedPurchases PurchaseOrder[]
@@ -1875,6 +1877,7 @@ model FinancialDocumentReference {
 }
 
 model JournalEntry {
+  goodsReceipt GoodsReceipt?
   id               String            @id @default(cuid())
   organizationId   String
   legalEntityId    String
@@ -5477,6 +5480,8 @@ model DataDeletionRequest {
 }
 
 model InventoryProduct {
+  stockBalances WarehouseStock[]
+  stockMovements StockMovement[]
   purchaseRequestLines PurchaseRequestLine[]
   id             String   @id @default(cuid())
   organizationId String
@@ -5491,6 +5496,9 @@ model InventoryProduct {
 }
 
 model InventoryWarehouse {
+  receipts GoodsReceipt[]
+  stockBalances WarehouseStock[]
+  stockMovements StockMovement[]
   id             String   @id @default(cuid())
   organizationId String
   branchId       String
@@ -5639,6 +5647,7 @@ model PurchaseRequestLine {
 }
 
 model PurchaseOrder {
+  receipts GoodsReceipt[]
   id             String   @id @default(cuid())
   requestId      String   @unique
   supplierId     String
@@ -5656,6 +5665,7 @@ model PurchaseOrder {
 }
 
 model PurchaseOrderLine {
+  receiptLines GoodsReceiptLine[]
   id                 String @id @default(cuid())
   orderId            String
   requestLineId      String @unique
@@ -5666,4 +5676,73 @@ model PurchaseOrderLine {
   requestLine  PurchaseRequestLine @relation(fields: [requestLineId], references: [id], onDelete: Restrict)
 
   @@index([orderId])
+}
+
+model GoodsReceipt {
+  id               String   @id @default(cuid())
+  orderId          String
+  warehouseId      String
+  receivedById     String
+  receivedDate     DateTime @db.Date
+  createdAt        DateTime @default(now())
+  idempotencyKey   String
+  receiptHash      String
+  supplierDeliveryReference String?
+  totalMinor       BigInt
+  journalId        String?  @unique
+
+  order       PurchaseOrder      @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  warehouse   InventoryWarehouse @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
+  receivedBy  User               @relation(fields: [receivedById], references: [id], onDelete: Restrict)
+  journal     JournalEntry?      @relation(fields: [journalId], references: [id], onDelete: Restrict)
+  lines       GoodsReceiptLine[]
+
+  @@unique([orderId, idempotencyKey])
+}
+
+model GoodsReceiptLine {
+  id                String @id @default(cuid())
+  receiptId         String
+  orderLineId       String
+  quantityMilli     Int
+  receivedCostMinor BigInt
+
+  receipt   GoodsReceipt      @relation(fields: [receiptId], references: [id], onDelete: Restrict)
+  orderLine PurchaseOrderLine @relation(fields: [orderLineId], references: [id], onDelete: Restrict)
+  movement  StockMovement?
+
+  @@unique([receiptId, orderLineId])
+  @@index([orderLineId])
+}
+
+model WarehouseStock {
+  warehouseId       String
+  productId         String
+  quantityMilli     BigInt
+  stockValueMinor   BigInt
+  updatedAt         DateTime @updatedAt
+
+  warehouse InventoryWarehouse @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
+  product   InventoryProduct   @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@id([warehouseId, productId])
+}
+
+model StockMovement {
+  id                  String   @id @default(cuid())
+  warehouseId         String
+  productId           String
+  receiptLineId       String?  @unique
+  kind                String
+  postingDate         DateTime @db.Date
+  createdAt           DateTime @default(now())
+  quantityDeltaMilli  BigInt
+  valuationDeltaMinor BigInt
+
+  warehouse   InventoryWarehouse @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
+  product     InventoryProduct   @relation(fields: [productId], references: [id], onDelete: Restrict)
+  receiptLine GoodsReceiptLine?  @relation(fields: [receiptLineId], references: [id], onDelete: Restrict)
+
+  @@index([warehouseId, createdAt])
+  @@index([warehouseId, productId, postingDate])
 }

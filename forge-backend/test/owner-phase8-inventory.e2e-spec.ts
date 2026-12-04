@@ -128,7 +128,7 @@ describe('Owner inventory setup', () => {
     })).toBe(1);
   });
 
-  it('orders an approved branch request once with exact totals and no general ledger posting', async () => {
+  it('orders an approved request and atomically reconciles concurrent partial receipts with stock and the ledger', async () => {
     const owner = await account('OWNER');
     const manager = await account('CLIENT');
     const outsideOwner = await account('OWNER');
@@ -207,5 +207,69 @@ describe('Owner inventory setup', () => {
     expect((await api(`${requests}?status=ORDERED`, manager.token)).body.items).toHaveLength(1);
     expect(await prisma.journalEntry.count({ where: { organizationId: org.id } })).toBe(journalsBefore);
     expect(await prisma.payableDocument.count({ where: { organizationId: org.id } })).toBe(payablesBefore);
+
+    const initialized = await api(`${base}/accounting/initialize`, owner.token, { legalEntityId: branch.legalEntityId });
+    expect(initialized.status).toBe(201);
+    const periods = await prisma.fiscalPeriod.findMany({
+      where: { legalEntityId: branch.legalEntityId }, orderBy: { startDate: 'asc' }, take: 2,
+    });
+    expect(periods).toHaveLength(2);
+    const openDate = periods[0].startDate.toISOString().slice(0, 10);
+    const closedDate = periods[1].startDate.toISOString().slice(0, 10);
+    await prisma.fiscalPeriod.update({ where: { id: periods[1].id }, data: { status: 'LOCKED' } });
+
+    const warehousePath = `${base}/branches/${org.branchId}/inventory/warehouses`;
+    const warehouse = await api(warehousePath, manager.token, { code: 'MAIN', name: 'Stockroom' });
+    expect(warehouse.status).toBe(201);
+    const externalWarehouse = await api(`/owner/organizations/${outside.id}/branches/${outside.branchId}/inventory/warehouses`,
+      outsideOwner.token, { code: 'MAIN', name: 'Outside stockroom' });
+    expect(externalWarehouse.status).toBe(201);
+
+    const receiptPath = `${base}/branches/${org.branchId}/purchasing/orders/${issued[0].body.id}/receipts`;
+    const orderLineId = issued[0].body.lines.find((line: { requestLineId: string }) => line.requestLineId === request.lines[0].id).id;
+    const receipt = {
+      idempotencyKey: 'qa-goods-first',
+      receivedDate: openDate,
+      warehouseId: warehouse.body.id,
+      lines: [{ orderLineId, quantityMilli: 500 }],
+    };
+    expect((await api(receiptPath, manager.token, { ...receipt, warehouseId: externalWarehouse.body.id })).status).toBe(400);
+    expect((await api(receiptPath, manager.token, { ...receipt, receivedDate: closedDate })).status).toBe(403);
+    expect(await prisma.goodsReceipt.count({ where: { orderId: issued[0].body.id } })).toBe(0);
+    const stocked = await Promise.all([api(receiptPath, manager.token, receipt), api(receiptPath, manager.token, receipt)]);
+    expect(stocked.map((result) => result.status)).toEqual([201, 201]);
+    expect(stocked[1].body).toEqual(stocked[0].body);
+    expect(stocked[0].body).toMatchObject({ totalMinor: '51', warehouseId: warehouse.body.id });
+    expect((await api(receiptPath, manager.token, { ...receipt, receivedDate: closedDate })).status).toBe(409);
+    const remainder = {
+      ...receipt, idempotencyKey: 'qa-goods-second', lines: [{ orderLineId, quantityMilli: 1000 }],
+    };
+    const competing = await Promise.all([
+      api(receiptPath, manager.token, remainder),
+      api(receiptPath, manager.token, { ...remainder, idempotencyKey: 'qa-goods-competing' }),
+    ]);
+    expect(competing.map((row) => row.status).sort()).toEqual([201, 409]);
+    expect(competing.find((row) => row.status === 201)?.body.totalMinor).toBe('101');
+    expect((await api(receiptPath, outsideOwner.token)).status).toBe(403);
+    expect((await api(receiptPath, manager.token)).body.items).toHaveLength(2);
+
+    const stock = await api(`${warehousePath}/${warehouse.body.id}/stock`, manager.token);
+    expect(stock.body.items).toHaveLength(1);
+    expect(stock.body.items[0]).toMatchObject({ productId: first.body.id, quantityMilli: '1500', stockValueMinor: '152' });
+    const movements = await prisma.stockMovement.findMany({ where: { warehouseId: warehouse.body.id } });
+    expect(movements.reduce((sum, movement) => sum + movement.valuationDeltaMinor, 0n)).toBe(152n);
+    expect(movements).toHaveLength(2);
+    const journals = await prisma.journalLine.groupBy({
+      where: { journalEntry: { organizationId: org.id, sourceType: 'GOODS_RECEIPT', status: 'POSTED' } },
+      by: ['accountId'],
+      _sum: { debitPaise: true, creditPaise: true },
+    });
+    const accounts = await prisma.account.findMany({
+      where: { legalEntityId: branch.legalEntityId, code: { in: ['1200', '2090'] } },
+    });
+    expect(journals.find((row) => row.accountId === accounts.find((a) => a.code === '1200')?.id)?._sum)
+      .toEqual({ debitPaise: 152n, creditPaise: 0n });
+    expect(journals.find((row) => row.accountId === accounts.find((a) => a.code === '2090')?.id)?._sum)
+      .toEqual({ debitPaise: 0n, creditPaise: 152n });
   });
 });

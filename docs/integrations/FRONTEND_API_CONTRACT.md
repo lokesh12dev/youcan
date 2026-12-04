@@ -56,3 +56,9 @@ The following paths start at `/owner/organizations/:orgId/branches/:branchId/pur
 | POST /:id/order | `PURCHASING_WRITE` | Send `{supplierId, lines: [{requestLineId, unitPriceMinor}]}` with every approved request line. The supplier must be active in the branch's legal entity. Returns the attached order. |
 
 Price and total minor units are decimal strings. Line totals round half up from milliunit quantities. The order total is the sum of the rounded line totals. Issuing the same order concurrently returns the same order ID. Changed payloads on reused request keys and changes to issued orders return 409. Submissions, decisions and orders do not post journals or create payables.
+
+## Goods receipts and stock
+
+Use the same owner organization and branch prefix. `POST /purchasing/orders/:orderId/receipts` requires `PURCHASING_WRITE` and `INVENTORY_WRITE`. Send `{idempotencyKey, warehouseId, receivedDate, supplierDeliveryReference?, lines: [{orderLineId, quantityMilli}]}`. Dates use YYYY-MM-DD in an open fiscal period. The warehouse must belong to the order's branch. The same payload and key return the same receipt. Over-receipts and changed replays return 409. The response contains receipt and line IDs, `totalMinor`, each line's `receivedCostMinor`, and `journalId` when the receipt has value.
+
+`GET /purchasing/orders/:orderId/receipts` requires `PURCHASING_READ`. `GET /inventory/warehouses/:warehouseId/stock` requires `INVENTORY_READ` and supports an `after` product cursor. It returns `{items, nextCursor}`, with quantity and value as decimal strings. Partial receipts allocate cumulative rounding so the sum of receipts equals the order line. Positive-value receipts debit Inventory (1200) and credit Goods Received Not Billed (2090) in the existing accounting engine.
