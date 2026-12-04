@@ -153,6 +153,7 @@ enum JournalSourceType {
   STOCK_TRANSFER
   STOCK_ISSUE
   STOCK_COUNT
+  RETAIL_SALE
 }
 
 enum FinancialAccountKind {
@@ -778,6 +779,7 @@ enum AutomationWorkflowExecutionStatus {
 }
 
 model User {
+  postedRetailSales RetailSale[]
   stockOperations StockOperation[]
   inventoryTransfers InventoryTransfer[]
   postedPurchaseBills PurchaseBill[]
@@ -1883,6 +1885,7 @@ model FinancialDocumentReference {
 }
 
 model JournalEntry {
+  retailSale RetailSale?
   stockOperation StockOperation?
   inventoryTransfer InventoryTransfer?
   purchaseBill PurchaseBill?
@@ -2048,6 +2051,7 @@ model FinancialAttachment {
 }
 
 model BankAccountProfile {
+  retailSales RetailSale[]
   id                         String               @id @default(cuid())
   organizationId             String
   legalEntityId              String
@@ -5491,6 +5495,7 @@ model DataDeletionRequest {
 }
 
 model InventoryProduct {
+  retailSaleLines RetailSaleLine[]
   stockOperationLines StockOperationLine[]
   stockBalances WarehouseStock[]
   stockMovements StockMovement[]
@@ -5508,6 +5513,7 @@ model InventoryProduct {
 }
 
 model InventoryWarehouse {
+  retailSales RetailSale[]
   stockOperations StockOperation[]
   outboundTransfers InventoryTransfer[] @relation("SourceWarehouse")
   inboundTransfers InventoryTransfer[] @relation("DestinationWarehouse")
@@ -5752,6 +5758,7 @@ model StockMovement {
   receiptLineId       String?  @unique
   transferId          String?
   operationLineId     String? @unique
+  retailSaleLineId    String? @unique
   kind                String
   postingDate         DateTime @db.Date
   createdAt           DateTime @default(now())
@@ -5762,6 +5769,7 @@ model StockMovement {
   product     InventoryProduct   @relation(fields: [productId], references: [id], onDelete: Restrict)
   receiptLine GoodsReceiptLine?  @relation(fields: [receiptLineId], references: [id], onDelete: Restrict)
 
+  retailSaleLine RetailSaleLine? @relation(fields: [retailSaleLineId], references: [id], onDelete: Restrict)
   operationLine StockOperationLine? @relation(fields: [operationLineId], references: [id], onDelete: Restrict)
   transfer InventoryTransfer? @relation(fields: [transferId], references: [id], onDelete: Restrict)
 
@@ -5875,4 +5883,48 @@ model StockOperationLine {
   movement  StockMovement?
 
   @@unique([operationId, productId])
+}
+
+model RetailSale {
+  id                  String   @id @default(cuid())
+  warehouseId         String
+  financialAccountId  String
+  actorUserId         String
+  documentNumber      String
+  idempotencyKey      String
+  requestHash         String
+  paymentReference    String?
+  postingDate         DateTime @db.Date
+  createdAt           DateTime @default(now())
+  currency            String
+  totalMinor          BigInt
+  cogsMinor           BigInt
+  journalId           String   @unique
+
+  warehouse        InventoryWarehouse @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
+  financialAccount BankAccountProfile @relation(fields: [financialAccountId], references: [id], onDelete: Restrict)
+  actor            User @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+  journal          JournalEntry @relation(fields: [journalId], references: [id], onDelete: Restrict)
+  lines            RetailSaleLine[]
+
+  @@unique([warehouseId, idempotencyKey])
+  @@index([warehouseId, id])
+}
+
+model RetailSaleLine {
+  id                String @id @default(cuid())
+  saleId            String
+  productId         String
+  sku               String
+  productName       String
+  quantityMilli     Int
+  unitPriceMinor    BigInt
+  totalMinor        BigInt
+  cogsMinor         BigInt
+
+  sale     RetailSale @relation(fields: [saleId], references: [id], onDelete: Restrict)
+  product  InventoryProduct @relation(fields: [productId], references: [id], onDelete: Restrict)
+  movement StockMovement?
+
+  @@unique([saleId, productId])
 }

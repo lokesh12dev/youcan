@@ -42,6 +42,8 @@ import { DebtService } from './finance/debt.service';
 import { ExpensesBudgetsService } from './finance/expenses-budgets.service';
 import { FinanceController } from './finance/finance.controller';
 import { PaymentAdapterService } from './finance/payment-adapter.service';
+import { RetailSaleController } from './inventory/retail-sale.controller';
+import { RetailSaleService } from './inventory/retail-sale.service';
 import { StockOperationController } from './inventory/stock-operation.controller';
 import { StockOperationService } from './inventory/stock-operation.service';
 import { StockTransferController } from './inventory/stock-transfer.controller';
@@ -82,6 +84,7 @@ import { OwnerRbacGuard } from './rbac/owner-rbac.guard';
     InventoryController,
     StockTransferController,
     StockOperationController,
+    RetailSaleController,
     PurchasingController,
     GoodsReceiptController,
     PurchaseBillController,
@@ -102,6 +105,7 @@ import { OwnerRbacGuard } from './rbac/owner-rbac.guard';
     OwnerRbacGuard,
     StockTransferService,
     StockOperationService,
+    RetailSaleService,
     OwnerOrgsService,
     MockMessagingProvider,
     OpenWaProviderAdapter,

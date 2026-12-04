@@ -128,7 +128,7 @@ describe('Owner inventory setup', () => {
     })).toBe(1);
   });
 
-  it('reconciles purchasing, supplier settlement, transfers, issues and physical counts through the ledger', async () => {
+  it('reconciles purchasing, stock movements and retail COGS through the ledger', async () => {
     const owner = await account('OWNER');
     const manager = await account('CLIENT');
     const outsideOwner = await account('OWNER');
@@ -430,5 +430,32 @@ describe('Owner inventory setup', () => {
     });
     expect(valuation._sum.stockValueMinor).toBe(141n);
     expect(inventoryGl._sum.debitPaise! - inventoryGl._sum.creditPaise!).toBe(141n);
+
+    const salesPath = `${overflowPath}/retail-sales`;
+    const sale = {
+      idempotencyKey: 'qa-retail-sale-01', financialAccountId: bank.id,
+      postingDate: transferDate, paymentReference: 'LOCAL-RETAIL-QA',
+      lines: [{ productId: second.body.id, quantityMilli: 1000, unitPriceMinor: '200' }],
+    };
+    expect((await api(salesPath, manager.token, sale)).status).toBe(403);
+    expect((await api(salesPath, owner.token, { ...sale, postingDate: closedDate })).status).toBe(403);
+    const sales = await Promise.all([api(salesPath, owner.token, sale), api(salesPath, owner.token, sale)]);
+    expect(sales.map((result) => result.status)).toEqual([201, 201]);
+    expect(sales[0].body).toEqual(sales[1].body);
+    expect(sales[0].body).toMatchObject({ totalMinor: '200', cogsMinor: '25', currency: 'INR' });
+    expect((await api(salesPath, owner.token, { ...sale, idempotencyKey: 'qa-retail-over' })).status).toBe(409);
+    expect((await api(salesPath, owner.token)).body.items).toHaveLength(1);
+    const saleLedger = await prisma.journalLine.findMany({
+      where: { journalEntryId: sales[0].body.journalId }, include: { account: { select: { code: true } } },
+    });
+    expect(saleLedger).toEqual(expect.arrayContaining([
+      expect.objectContaining({ debitPaise: 200n, account: { code: '1020' } }),
+      expect.objectContaining({ creditPaise: 200n, account: { code: '4110' } }),
+      expect.objectContaining({ debitPaise: 25n, account: { code: '5010' } }),
+      expect.objectContaining({ creditPaise: 25n, account: { code: '1200' } }),
+    ]));
+    expect((await prisma.warehouseStock.aggregate({
+      where: { warehouse: { organizationId: org.id } }, _sum: { stockValueMinor: true },
+    }))._sum.stockValueMinor).toBe(116n);
   });
 });
