@@ -156,6 +156,7 @@ enum JournalSourceType {
   RETAIL_SALE
   EQUIPMENT_CAPITALIZATION
   EQUIPMENT_DISPOSAL
+  PURCHASE_RETURN
 }
 
 enum FinancialAccountKind {
@@ -781,6 +782,7 @@ enum AutomationWorkflowExecutionStatus {
 }
 
 model User {
+  postedPurchaseReturns PurchaseReturn[]
   equipmentCreated EquipmentAsset[]
   equipmentMaintenance EquipmentMaintenance[]
   equipmentPostings EquipmentPosting[]
@@ -1891,6 +1893,7 @@ model FinancialDocumentReference {
 }
 
 model JournalEntry {
+  purchaseReturn PurchaseReturn?
   equipmentPostings EquipmentPosting[]
   retailSale RetailSale?
   stockOperation StockOperation?
@@ -5708,6 +5711,7 @@ model PurchaseOrderLine {
 }
 
 model GoodsReceipt {
+  purchaseReturns PurchaseReturn[]
   id               String   @id @default(cuid())
   orderId          String
   warehouseId      String
@@ -5730,6 +5734,7 @@ model GoodsReceipt {
 }
 
 model GoodsReceiptLine {
+  purchaseReturnLines PurchaseReturnLine[]
   billLine PurchaseBillLine?
   id                String @id @default(cuid())
   receiptId         String
@@ -5766,6 +5771,7 @@ model StockMovement {
   transferId          String?
   operationLineId     String? @unique
   retailSaleLineId    String? @unique
+  purchaseReturnLineId String? @unique
   kind                String
   postingDate         DateTime @db.Date
   createdAt           DateTime @default(now())
@@ -5776,6 +5782,7 @@ model StockMovement {
   product     InventoryProduct   @relation(fields: [productId], references: [id], onDelete: Restrict)
   receiptLine GoodsReceiptLine?  @relation(fields: [receiptLineId], references: [id], onDelete: Restrict)
 
+  purchaseReturnLine PurchaseReturnLine? @relation(fields: [purchaseReturnLineId], references: [id], onDelete: Restrict)
   retailSaleLine RetailSaleLine? @relation(fields: [retailSaleLineId], references: [id], onDelete: Restrict)
   operationLine StockOperationLine? @relation(fields: [operationLineId], references: [id], onDelete: Restrict)
   transfer InventoryTransfer? @relation(fields: [transferId], references: [id], onDelete: Restrict)
@@ -6013,4 +6020,42 @@ model EquipmentPosting {
 
   @@unique([equipmentId, idempotencyKey])
   @@unique([equipmentId, kind, postingDate])
+}
+
+model PurchaseReturn {
+  id                String @id @default(cuid())
+  receiptId         String
+  actorUserId       String
+  idempotencyKey    String
+  requestHash       String
+  reason            String
+  postingDate       DateTime @db.Date
+  createdAt         DateTime @default(now())
+  vendorCreditMinor BigInt
+  stockCostMinor    BigInt
+  journalId         String? @unique
+
+  receipt GoodsReceipt @relation(fields: [receiptId], references: [id], onDelete: Restrict)
+  actor   User @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+  journal JournalEntry? @relation(fields: [journalId], references: [id], onDelete: Restrict)
+  lines   PurchaseReturnLine[]
+
+  @@unique([receiptId, idempotencyKey])
+  @@index([receiptId, id])
+}
+
+model PurchaseReturnLine {
+  id                String @id @default(cuid())
+  purchaseReturnId  String
+  receiptLineId     String
+  quantityMilli     Int
+  vendorCreditMinor BigInt
+  stockCostMinor    BigInt
+
+  purchaseReturn PurchaseReturn   @relation(fields: [purchaseReturnId], references: [id], onDelete: Restrict)
+  receiptLine    GoodsReceiptLine @relation(fields: [receiptLineId], references: [id], onDelete: Restrict)
+  movement       StockMovement?
+
+  @@unique([purchaseReturnId, receiptLineId])
+  @@index([receiptLineId])
 }

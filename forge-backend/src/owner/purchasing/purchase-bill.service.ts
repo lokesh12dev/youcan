@@ -6,6 +6,7 @@ import { AccountingPostingService } from '../accounting/accounting-posting.servi
 import { parseIsoDateStrict } from '../accounting/accounting.types';
 import { OwnerAuditService } from '../audit/owner-audit.service';
 import { allocateOperationalNumberTx } from '../finance/finance.helpers';
+import { lockSupplierPurchasing } from './purchase-locks';
 import { CreatePurchaseBillDto } from './purchase-bill.dto';
 
 type BillScope = { organizationId: string; branchId: string };
@@ -64,9 +65,7 @@ export class PurchaseBillService {
 
     return this.prisma.$transaction(async (tx) => {
       const order = await this.loadOrder(tx, scope, orderId);
-      // All postings for a supplier use the same lock, including duplicate invoice numbers on different orders.
-      const lockKey = `forge-purchase-bill:${order.supplierId}`;
-      await tx.$queryRaw`SELECT 1 FROM (SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))) AS lock`;
+      await lockSupplierPurchasing(tx, order.supplierId);
       const existing = await tx.purchaseBill.findUnique({
         where: { orderId_idempotencyKey: { orderId, idempotencyKey: dto.idempotencyKey } },
         include: billDetails,
@@ -92,20 +91,33 @@ export class PurchaseBillService {
       });
       const receivedById = new Map(received.map((line) => [line.id, line]));
       if (received.length !== lines.length) throw new BadRequestException('Select receipt lines for this purchase order.');
+      const receiptLineIds = lines.map((line) => line.receiptLineId);
+      const returns = await tx.purchaseReturnLine.groupBy({
+        by: ['receiptLineId'], where: { receiptLineId: { in: receiptLineIds } },
+        _sum: { quantityMilli: true, vendorCreditMinor: true },
+      });
+      const laterReturn = await tx.purchaseReturnLine.findFirst({
+        where: { receiptLineId: { in: receiptLineIds }, purchaseReturn: { postingDate: { gt: postingDate } } },
+        select: { id: true },
+      });
+      if (laterReturn) throw new ConflictException('The bill posting date precedes a matched purchase return.');
+      const returnedByLine = new Map(returns.map((line) => [line.receiptLineId, line._sum]));
       const matched = lines.map((line) => {
         const receiptLine = receivedById.get(line.receiptLineId)!;
         if (receiptLine.billLine) throw new ConflictException('One or more receipt lines have already been billed.');
         if (postingDate < receiptLine.receipt.receivedDate) {
           throw new ConflictException('The posting date may not precede the matched receipt.');
         }
-        if (receiptLine.quantityMilli !== line.quantityMilli ||
-            receiptLine.orderLine.unitPriceMinor !== BigInt(line.unitPriceMinor) ||
-            receiptLine.receivedCostMinor !== BigInt(line.netMinor)) {
+        const returned = returnedByLine.get(line.receiptLineId);
+        const matchedQuantity = receiptLine.quantityMilli - (returned?.quantityMilli ?? 0);
+        const matchedCost = receiptLine.receivedCostMinor - (returned?.vendorCreditMinor ?? 0n);
+        if (matchedQuantity !== line.quantityMilli ||
+            receiptLine.orderLine.unitPriceMinor !== BigInt(line.unitPriceMinor) || matchedCost !== BigInt(line.netMinor)) {
           throw new ConflictException('Invoice quantity, unit price or amount differs from the matched order and receipt.');
         }
         return {
           receiptLineId: line.receiptLineId, invoicedQuantityMilli: line.quantityMilli,
-          invoicedUnitPriceMinor: receiptLine.orderLine.unitPriceMinor, netMinor: receiptLine.receivedCostMinor,
+          invoicedUnitPriceMinor: receiptLine.orderLine.unitPriceMinor, netMinor: matchedCost,
         };
       });
       const netMinor = matched.reduce((sum, line) => sum + line.netMinor, 0n);

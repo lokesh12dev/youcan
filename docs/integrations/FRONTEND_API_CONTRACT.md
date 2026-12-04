@@ -99,3 +99,7 @@ Owners and accountants with `EQUIPMENT_FINANCE` can use the following endpoints:
 | POST /:id/disposal | Send `{idempotencyKey, date, proceedsMinor, financialAccountId?}`. Provide a cash or bank account for proceeds greater than zero. Earlier months must be depreciated before disposal. |
 
 Amounts are decimal strings. Financial postings use the existing journal engine and fiscal-period guard. Write-down methods, automated monthly jobs and unpaid capitalization remain open.
+
+## Purchase returns
+
+Use `/owner/organizations/:orgId/branches/:branchId/purchasing/receipts/:receiptId/returns`. POST requires `PURCHASING_WRITE` and `INVENTORY_WRITE`. Send `{idempotencyKey, postingDate, reason, lines: [{receiptLineId, quantityMilli}]}`. A return reduces the original receipt warehouse using moving-average cost and reverses the corresponding unbilled vendor accrual. Account 6140 records any valuation difference. The next exact-match bill uses the remaining receipt quantity and net receipt cost. GET requires `PURCHASING_READ` and supports `after`. Returns against already billed quantities require a future supplier credit workflow. Returned quantities do not reopen the original purchase order for replacement stock.

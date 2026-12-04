@@ -66,6 +66,8 @@ import { OwnerOrgsController } from './organizations/owner-orgs.controller';
 import { OwnerOrgsService } from './organizations/owner-orgs.service';
 import { GoodsReceiptController } from './purchasing/goods-receipt.controller';
 import { GoodsReceiptService } from './purchasing/goods-receipt.service';
+import { PurchaseReturnController } from './purchasing/purchase-return.controller';
+import { PurchaseReturnService } from './purchasing/purchase-return.service';
 import { PurchaseBillController } from './purchasing/purchase-bill.controller';
 import { PurchaseBillService } from './purchasing/purchase-bill.service';
 import { PurchasingController } from './purchasing/purchasing.controller';
@@ -91,6 +93,7 @@ import { OwnerRbacGuard } from './rbac/owner-rbac.guard';
     PurchasingController,
     GoodsReceiptController,
     PurchaseBillController,
+    PurchaseReturnController,
     OperationsController,
     CrmController,
     CommunicationController,
@@ -104,6 +107,7 @@ import { OwnerRbacGuard } from './rbac/owner-rbac.guard';
     PurchasingService,
     GoodsReceiptService,
     PurchaseBillService,
+    PurchaseReturnService,
     OwnerAccessService,
     OwnerRbacGuard,
     EquipmentService,

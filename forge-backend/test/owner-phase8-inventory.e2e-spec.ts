@@ -128,7 +128,7 @@ describe('Owner inventory setup', () => {
     })).toBe(1);
   });
 
-  it('reconciles purchasing, stock movements and retail COGS through the ledger', async () => {
+  it('reconciles purchasing, returns, stock movements and retail COGS through the ledger', async () => {
     const owner = await account('OWNER');
     const manager = await account('CLIENT');
     const outsideOwner = await account('OWNER');
@@ -457,6 +457,66 @@ describe('Owner inventory setup', () => {
     expect((await prisma.warehouseStock.aggregate({
       where: { warehouse: { organizationId: org.id } }, _sum: { stockValueMinor: true },
     }))._sum.stockValueMinor).toBe(116n);
+
+    const surplus = await api(`${overflowPath}/counts`, owner.token, {
+      idempotencyKey: 'qa-surplus-01', postingDate: transferDate, reason: 'Count adjustment fixture',
+      lines: [{ productId: second.body.id, expectedQuantityMilli: '200', countedQuantityMilli: '1200' }],
+    });
+    expect(surplus.status).toBe(201);
+    const secondLineId = issued[0].body.lines.find((line: { requestLineId: string }) => line.requestLineId === request.lines[1].id).id;
+    const furtherReceipt = await api(receiptPath, manager.token, {
+      idempotencyKey: 'qa-goods-for-return', receivedDate: transferDate, warehouseId: overflowWarehouse.body.id,
+      lines: [{ orderLineId: secondLineId, quantityMilli: 2500 }],
+    });
+    expect(furtherReceipt.body).toMatchObject({ totalMinor: '55' });
+    const returnBase = `${base}/branches/${org.branchId}/purchasing/receipts`;
+    const returnPath = `${returnBase}/${furtherReceipt.body.id}/returns`;
+    const returnDto = {
+      idempotencyKey: 'qa-purchase-return-01',
+      postingDate: transferDate, reason: 'Supplier agreed return',
+      lines: [{ receiptLineId: furtherReceipt.body.lines[0].id, quantityMilli: 1000 }],
+    };
+    expect((await api(returnPath, outsideOwner.token, returnDto)).status).toBe(403);
+    const billedReceipt = receipts[0];
+    expect((await api(`${returnBase}/${billedReceipt.id}/returns`, manager.token, {
+      ...returnDto, lines: [{ receiptLineId: billedReceipt.lines[0].id, quantityMilli: 100 }],
+    })).status).toBe(409);
+    const returns = await Promise.all([api(returnPath, manager.token, returnDto), api(returnPath, manager.token, returnDto)]);
+    expect(returns.map((row) => row.status)).toEqual([201, 201]);
+    expect(returns[0].body).toEqual(returns[1].body);
+    const returned = returns[0].body;
+    expect(returned).toMatchObject({ vendorCreditMinor: '22', stockCostMinor: '23' });
+    expect((await api(returnPath, manager.token)).body.items).toHaveLength(1);
+
+    const returnLedger = await prisma.journalLine.findMany({
+      where: { journalEntryId: returned.journalId }, include: { account: { select: { code: true } } },
+    });
+    expect(returnLedger).toEqual(expect.arrayContaining([
+      expect.objectContaining({ debitPaise: 22n, account: { code: '2090' } }),
+      expect.objectContaining({ debitPaise: 1n, account: { code: '6140' } }),
+      expect.objectContaining({ creditPaise: 23n, account: { code: '1200' } }),
+    ]));
+    const netBill = {
+      ...bill, idempotencyKey: 'qa-return-net-bill', supplierInvoiceNumber: 'QA-Invoice-Net-Return',
+      postingDate: transferDate, totalMinor: '33',
+      lines: [{ receiptLineId: furtherReceipt.body.lines[0].id, quantityMilli: 1500, unitPriceMinor: '22', netMinor: '33' }],
+    };
+    expect((await api(billPath, owner.token, { ...netBill, postingDate: openDate })).status).toBe(409);
+    expect((await api(billPath, owner.token, {
+      ...netBill, totalMinor: '55', lines: [{ ...netBill.lines[0], quantityMilli: 2500, netMinor: '55' }],
+    })).status).toBe(409);
+    expect((await api(billPath, owner.token, netBill)).body).toMatchObject({
+      netMinor: '33', payable: { outstandingMinor: '33' },
+    });
+    const finalValuation = await prisma.warehouseStock.aggregate({
+      where: { warehouse: { organizationId: org.id } }, _sum: { stockValueMinor: true },
+    });
+    const finalInventoryGl = await prisma.journalLine.aggregate({
+      where: { journalEntry: { organizationId: org.id, status: 'POSTED' }, account: { code: '1200' } },
+      _sum: { debitPaise: true, creditPaise: true },
+    });
+    expect(finalValuation._sum.stockValueMinor).toBe(173n);
+    expect(finalInventoryGl._sum.debitPaise! - finalInventoryGl._sum.creditPaise!).toBe(173n);
   });
 
   it('keeps the equipment register scoped and posts capitalization, depreciation and disposal once', async () => {
