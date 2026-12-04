@@ -100,11 +100,14 @@ export class InstagramTokenCryptoService {
     signedRequest: string,
     appSecret: string,
   ): DecodedMetaSignedRequest | null {
-    if (!signedRequest || !appSecret || !signedRequest.includes('.')) {
+    if (typeof signedRequest !== 'string' || !appSecret || signedRequest.length > 8192) {
       return null;
     }
-    const [encodedSig, payload] = signedRequest.split('.', 2);
-    if (!encodedSig || !payload) return null;
+    const [encodedSig, payload, ...extra] = signedRequest.split('.');
+    if (!encodedSig || !payload || extra.length || !/^[A-Za-z0-9_-]+$/.test(encodedSig) ||
+        !/^[A-Za-z0-9_-]+$/.test(payload)) {
+      return null;
+    }
 
     const sig = Buffer.from(this.normalizeBase64Url(encodedSig), 'base64');
     const expectedSig = crypto.createHmac('sha256', appSecret).update(payload, 'utf8').digest();
@@ -114,7 +117,8 @@ export class InstagramTokenCryptoService {
     try {
       const jsonStr = Buffer.from(this.normalizeBase64Url(payload), 'base64').toString('utf8');
       const parsed = JSON.parse(jsonStr) as DecodedMetaSignedRequest;
-      if (parsed.algorithm && String(parsed.algorithm).toUpperCase() !== 'HMAC-SHA256') {
+      if (parsed?.algorithm !== 'HMAC-SHA256' || typeof parsed.user_id !== 'string' ||
+          !/^[A-Za-z0-9_-]{1,160}$/.test(parsed.user_id)) {
         return null;
       }
       return parsed;

@@ -358,4 +358,38 @@ describe('Owner Phase 7 Instagram & Unified Inbox E2E', () => {
     expect(localAuthorization?.revokedAt).toBeTruthy();
     expect(localAuthorization?.tokenEncrypted).toBeNull();
   });
+
+  it('records one authentic deletion request, revokes the simulated authorization and preserves business records', async () => {
+    const authorization = await prisma.providerAccountAuthorization.findUniqueOrThrow({
+      where: { channelAccountId: igChannelAccountId },
+    });
+    const payload = Buffer.from(JSON.stringify({
+      algorithm: 'HMAC-SHA256', issued_at: Math.floor(Date.now() / 1000),
+      user_id: authorization.instagramAccountId,
+    })).toString('base64url');
+    const signature = crypto.createHmac('sha256', appSecret).update(payload).digest('base64url');
+    const signedRequest = `${signature}.${payload}`;
+    const request = { body: { signed_request: signedRequest } };
+    const endpoint = '/webhooks/instagram/data-deletion';
+    const journals = await prisma.journalEntry.count({ where: { organizationId: orgId } });
+    const inbox = await prisma.businessConversation.count({ where: { organizationId: orgId } });
+
+    expect((await api('POST', endpoint, { body: { signed_request: `bad.${payload}` } })).status).toBe(401);
+    expect((await api('POST', endpoint, { body: { signed_request: `${signedRequest}.extra` } })).status).toBe(401);
+    const responses = await Promise.all([api('POST', endpoint, request), api('POST', endpoint, request)]);
+    expect(responses.map((result) => result.status)).toEqual([200, 200]);
+    expect(responses[0].body).toEqual(responses[1].body);
+    expect(responses[0].body.revokedAccounts).toBe(1);
+    const requests = await prisma.dataDeletionRequest.findMany({
+      where: { confirmationCode: responses[0].body.confirmation_code },
+    });
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatchObject({ status: 'RECEIVED', completedAt: null });
+    expect(await prisma.channelAccount.findUnique({ where: { id: igChannelAccountId } }))
+      .toMatchObject({ connectionState: 'DISCONNECTED' });
+    expect(await prisma.providerAccountAuthorization.findUnique({ where: { channelAccountId: igChannelAccountId } }))
+      .toMatchObject({ permissionsHealth: 'REVOKED', tokenEncrypted: null, webhookSubscribed: false });
+    expect(await prisma.journalEntry.count({ where: { organizationId: orgId } })).toBe(journals);
+    expect(await prisma.businessConversation.count({ where: { organizationId: orgId } })).toBe(inbox);
+  });
 });

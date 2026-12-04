@@ -615,44 +615,48 @@ export class InstagramOAuthIdentityService {
     }
 
     const externalUserId = String(decoded.user_id);
-    const confirmationCode = `fgdel_${crypto.randomBytes(8).toString('hex')}`;
-    const matchingAuths = await this.prisma.providerAccountAuthorization.findMany({
-      where: { provider: 'META_INSTAGRAM', instagramAccountId: externalUserId },
-    });
+    const signedPayload = params.signedRequest.split('.')[1];
+    const confirmationCode = 'fgdel_' + crypto.createHmac('sha256', appSecret)
+      .update(`forge-meta-lifecycle:${params.mode}:${signedPayload}`).digest('hex').slice(0, 32);
+    const revokedAccounts = await this.prisma.$transaction(async (tx) => {
+      const lockKey = `forge-meta-lifecycle:${externalUserId}`;
+      await tx.$queryRaw`SELECT 1 FROM (SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))) AS lock`;
+      const existing = await tx.dataDeletionRequest.findUnique({ where: { confirmationCode } });
+      if (existing) return JSON.parse(existing.detailJson || '{}').revokedChannelCount ?? 0;
 
-    const orgId = matchingAuths[0]?.organizationId ?? null;
-    await this.prisma.$transaction(async (tx) => {
-      for (const a of matchingAuths) {
+      const authorization = await tx.providerAccountAuthorization.findUnique({
+        where: { provider_instagramAccountId: { provider: 'META_INSTAGRAM', instagramAccountId: externalUserId } },
+      });
+      const now = new Date();
+      if (authorization && !authorization.revokedAt) {
         await tx.providerAccountAuthorization.update({
-          where: { id: a.id },
+          where: { id: authorization.id },
           data: {
-            permissionsHealth: 'REVOKED',
-            tokenEncrypted: null,
-            revokedAt: new Date(),
+            permissionsHealth: 'REVOKED', tokenEncrypted: null, tokenExpiresAt: null,
+            webhookSubscribed: false, humanAgentAuthorized: false, revokedAt: now,
           },
         });
         await tx.channelAccount.update({
-          where: { id: a.channelAccountId },
+          where: { id: authorization.channelAccountId },
           data: {
             connectionState: 'DISCONNECTED',
             lastErrorText: `Meta ${params.mode} callback invoked by app-scoped user.`,
           },
         });
       }
+
+      const count = authorization ? 1 : 0;
+      const deauthorized = params.mode === 'DEAUTHORIZE';
       await tx.dataDeletionRequest.create({
         data: {
-          organizationId: orgId,
-          provider: 'META_INSTAGRAM',
-          externalUserId,
-          confirmationCode,
-          status: 'PURGED',
-          completedAt: new Date(),
-          detailJson: JSON.stringify({
-            mode: params.mode,
-            revokedChannelCount: matchingAuths.length,
-          }),
+          organizationId: authorization?.organizationId ?? null,
+          provider: 'META_INSTAGRAM', externalUserId, confirmationCode,
+          status: deauthorized ? 'DEAUTHORIZED' : 'RECEIVED',
+          completedAt: deauthorized ? now : null,
+          detailJson: JSON.stringify({ mode: params.mode, revokedChannelCount: count }),
         },
       });
+      return count;
     });
 
     const baseStatusUrl =
@@ -660,7 +664,7 @@ export class InstagramOAuthIdentityService {
     return {
       url: `${baseStatusUrl}/legal/meta-deletion?code=${confirmationCode}`,
       confirmation_code: confirmationCode,
-      revokedAccounts: matchingAuths.length,
+      revokedAccounts,
     };
   }
 
