@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import { ConsentScopeType, Prisma } from '@prisma/client';
-import { isOpenWaLiveEnabled } from '../../auth/auth.constants';
+import { ConsentScopeType, MessagingChannelType, Prisma } from '@prisma/client';
+import { isInstagramLiveEnabled, isOpenWaLiveEnabled } from '../../auth/auth.constants';
 import { PrismaService } from '../../prisma/prisma.service';
 import { OwnerAuditService } from '../audit/owner-audit.service';
 import { defaultNormalizeRecipientIdentity } from '../messaging/messaging-provider.port';
@@ -69,6 +69,8 @@ export class CommunicationConsentService {
       organizationId: string;
       contactId?: string | null;
       customerId?: string | null;
+      channelType?: MessagingChannelType | null;
+      externalIdentityId?: string | null;
       normalizedPhone?: string | null;
       externalJid?: string | null;
       scope?: ConsentScopeType;
@@ -80,15 +82,18 @@ export class CommunicationConsentService {
   ) {
     const scope = params.scope ?? ConsentScopeType.OPERATIONAL;
     const now = new Date();
+    const isGlobalStop = params.channelType == null || params.source.includes('STOP');
 
     const existingSuppression = await tx.contactSuppression.findFirst({
       where: {
         organizationId: params.organizationId,
         isActive: true,
+        ...(isGlobalStop ? { channelType: null } : { channelType: params.channelType }),
         OR: [
           ...(params.contactId ? [{ contactId: params.contactId }] : []),
           ...(params.customerId ? [{ customerId: params.customerId }] : []),
           ...(params.normalizedPhone ? [{ normalizedPhone: params.normalizedPhone }] : []),
+          ...(params.externalJid ? [{ externalJid: params.externalJid }] : []),
         ],
       },
     });
@@ -99,6 +104,8 @@ export class CommunicationConsentService {
           organizationId: params.organizationId,
           contactId: params.contactId ?? null,
           customerId: params.customerId ?? null,
+          channelType: isGlobalStop ? null : params.channelType ?? null,
+          externalIdentityId: params.externalIdentityId ?? null,
           normalizedPhone: params.normalizedPhone ?? null,
           externalJid: params.externalJid ?? null,
           reason: params.source.includes('STOP') ? 'STOP' : 'UNSUBSCRIBE',
@@ -114,6 +121,8 @@ export class CommunicationConsentService {
         organizationId: params.organizationId,
         contactId: params.contactId ?? null,
         customerId: params.customerId ?? null,
+        channelType: isGlobalStop ? null : params.channelType ?? null,
+        externalIdentityId: params.externalIdentityId ?? null,
         scope,
         action: 'STOP_DETECTED',
         source: params.source,
@@ -204,6 +213,7 @@ export class CommunicationConsentService {
       where: {
         organizationId: params.organizationId,
         status: { in: ['PENDING', 'LEASED'] },
+        ...(!isGlobalStop && params.channelType ? { channelType: params.channelType } : {}),
         OR: [
           ...(params.contactId ? [{ contactId: params.contactId }] : []),
           ...(params.customerId ? [{ customerId: params.customerId }] : []),
@@ -239,6 +249,7 @@ export class CommunicationConsentService {
     params: {
       contactId?: string;
       customerId?: string;
+      channelType?: MessagingChannelType;
       scope: ConsentScopeType;
       action: 'OPT_IN' | 'OPT_OUT' | 'LIFT_SUPPRESSION';
       reason?: string;
@@ -270,9 +281,10 @@ export class CommunicationConsentService {
           organizationId,
           contactId: contact?.id ?? null,
           customerId: customer?.id ?? null,
+          channelType: params.channelType ?? null,
           normalizedPhone: contact?.normalizedPhone ?? customer?.normalizedPhone ?? null,
           scope: params.scope,
-          source: 'MANUAL_STAFF',
+          source: params.channelType ? `MANUAL_STAFF_${params.channelType}` : 'MANUAL_STAFF',
           evidenceText: params.reason ?? 'Manual opt-out recorded by staff',
           actorUserId,
         }),
@@ -283,21 +295,31 @@ export class CommunicationConsentService {
         action: 'COMM_CONSENT_OPT_OUT',
         resourceType: 'CONSENT',
         resourceId: contact?.id ?? customer?.id,
-        metadata: { scope: params.scope, cancelledJobs: res.cancelledJobsCount },
+        metadata: {
+          scope: params.scope,
+          channelType: params.channelType ?? 'ALL',
+          cancelledJobs: res.cancelledJobsCount,
+        },
       });
       return { action: 'OPT_OUT', cancelledJobs: res.cancelledJobsCount };
     }
 
     // Re-consent or LIFT_SUPPRESSION requires explicit human permission check
     const now = new Date();
+    const isIgOnly = params.channelType === 'INSTAGRAM_META';
+    const isWaOnly = params.channelType === 'WHATSAPP_OPENWA';
     const scopeField =
       params.scope === 'PROMOTIONAL'
-        ? { promotionalOptIn: true }
+        ? isIgOnly
+          ? { instagramPromotionalOptIn: true, promotionalOptIn: true }
+          : { whatsappPromotionalOptIn: true, promotionalOptIn: true }
         : params.scope === 'FINANCIAL'
-          ? { paymentNoticesOptIn: true }
+          ? { paymentNoticesOptIn: true, ...(isWaOnly ? { whatsappOperationalOptIn: true } : {}) }
           : params.scope === 'MEMBERSHIP'
-            ? { membershipRemindersOptIn: true }
-            : { operationalOptIn: true };
+            ? { membershipRemindersOptIn: true, ...(isWaOnly ? { whatsappOperationalOptIn: true } : {}) }
+            : isIgOnly
+              ? { instagramOperationalOptIn: true }
+              : { whatsappOperationalOptIn: true, operationalOptIn: true };
 
     await this.prisma.$transaction(async (tx) => {
       if (params.action === 'LIFT_SUPPRESSION' || params.overrideManualReconsent) {
@@ -305,6 +327,7 @@ export class CommunicationConsentService {
           where: {
             organizationId,
             isActive: true,
+            ...(params.channelType ? { channelType: params.channelType } : {}),
             OR: [
               ...(contact?.id ? [{ contactId: contact.id }] : []),
               ...(customer?.id ? [{ customerId: customer.id }] : []),
@@ -447,11 +470,11 @@ export class CommunicationConsentService {
       };
     }
 
-    if (account.providerMode === 'META_GRAPH') {
+    if (account.providerMode === 'META_GRAPH' && !isInstagramLiveEnabled()) {
       return {
         eligible: false,
-        reasonCode: 'BLOCKED_PHASE7_INSTAGRAM',
-        reasonDetail: 'Instagram live messaging belongs to Phase 7 and is disabled.',
+        reasonCode: 'BLOCKED_LIVE_DISABLED',
+        reasonDetail: 'Live Meta Instagram dispatch is disabled while ENABLE_INSTAGRAM_LIVE=false.',
       };
     }
 
@@ -465,13 +488,17 @@ export class CommunicationConsentService {
 
     const identity = defaultNormalizeRecipientIdentity(
       params.recipientAddress,
-      account.providerMode === 'OPENWA' ? 'WHATSAPP_OPENWA' : 'WHATSAPP_MOCK',
+      account.channelType === 'INSTAGRAM_META'
+        ? 'INSTAGRAM_META'
+        : account.providerMode === 'OPENWA'
+          ? 'WHATSAPP_OPENWA'
+          : 'WHATSAPP_MOCK',
     );
     if (!identity.valid || !identity.chatId) {
       return {
         eligible: false,
         reasonCode: 'SUPPRESSED_INVALID_ADDRESS',
-        reasonDetail: identity.reason || 'Recipient phone / JID is invalid.',
+        reasonDetail: identity.reason || 'Recipient address / scoped ID is invalid.',
       };
     }
 
@@ -479,11 +506,21 @@ export class CommunicationConsentService {
       where: {
         organizationId: params.organizationId,
         isActive: true,
-        OR: [
-          ...(params.contactId ? [{ contactId: params.contactId }] : []),
-          ...(params.customerId ? [{ customerId: params.customerId }] : []),
-          ...(identity.normalizedPhone ? [{ normalizedPhone: identity.normalizedPhone }] : []),
-          { externalJid: identity.chatId },
+        AND: [
+          {
+            OR: [
+              { channelType: null },
+              { channelType: account.channelType },
+            ],
+          },
+          {
+            OR: [
+              ...(params.contactId ? [{ contactId: params.contactId }] : []),
+              ...(params.customerId ? [{ customerId: params.customerId }] : []),
+              ...(identity.normalizedPhone ? [{ normalizedPhone: identity.normalizedPhone }] : []),
+              { externalJid: identity.chatId },
+            ],
+          },
         ],
       },
     });
@@ -519,18 +556,59 @@ export class CommunicationConsentService {
       };
     }
 
-    if (params.scope === 'PROMOTIONAL' && !consent?.promotionalOptIn) {
-      return {
-        eligible: false,
-        reasonCode: 'SUPPRESSED_NO_CONSENT',
-        reasonDetail: 'Explicit promotional opt-in required for promotional communication.',
-      };
+    const isInstagramChannel = account.channelType === 'INSTAGRAM_META';
+    if (isInstagramChannel) {
+      if (params.scope === 'PROMOTIONAL' && !consent?.instagramPromotionalOptIn) {
+        return {
+          eligible: false,
+          reasonCode: 'SUPPRESSED_NO_CHANNEL_CONSENT',
+          reasonDetail:
+            'WhatsApp opt-in or enquiry alone does not grant Instagram promotional messaging permission.',
+        };
+      }
+      if (
+        consent &&
+        !consent.instagramOperationalOptIn &&
+        (consent.whatsappOperationalOptIn || consent.consentSource === 'INBOUND_ENQUIRY')
+      ) {
+        return {
+          eligible: false,
+          reasonCode: 'SUPPRESSED_NO_CHANNEL_CONSENT',
+          reasonDetail:
+            'WhatsApp consent exists, but recipient has not granted Instagram messaging permission.',
+        };
+      }
+    } else {
+      // WhatsApp channel must NOT dispatch to contacts who only engaged via Instagram without WA consent!
+      if (
+        consent &&
+        consent.instagramOperationalOptIn &&
+        !consent.whatsappOperationalOptIn &&
+        !consent.operationalOptIn &&
+        !customerRow?.communicationConsent
+      ) {
+        return {
+          eligible: false,
+          reasonCode: 'SUPPRESSED_NO_CHANNEL_CONSENT',
+          reasonDetail:
+            'Instagram conversation alone does not authorize WhatsApp messaging without verified WA opt-in.',
+        };
+      }
+      if (params.scope === 'PROMOTIONAL' && !consent?.promotionalOptIn && !consent?.whatsappPromotionalOptIn) {
+        return {
+          eligible: false,
+          reasonCode: 'SUPPRESSED_NO_CONSENT',
+          reasonDetail: 'Explicit promotional opt-in required for promotional communication.',
+        };
+      }
     }
+
     if (
       params.scope === 'FINANCIAL' &&
       !consent?.paymentNoticesOptIn &&
       !customerRow?.communicationConsent &&
-      !consent?.operationalOptIn
+      !consent?.operationalOptIn &&
+      !(isInstagramChannel && consent?.instagramOperationalOptIn)
     ) {
       return {
         eligible: false,
@@ -542,7 +620,8 @@ export class CommunicationConsentService {
       params.scope === 'MEMBERSHIP' &&
       !consent?.membershipRemindersOptIn &&
       !customerRow?.communicationConsent &&
-      !consent?.operationalOptIn
+      !consent?.operationalOptIn &&
+      !(isInstagramChannel && consent?.instagramOperationalOptIn)
     ) {
       return {
         eligible: false,

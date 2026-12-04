@@ -45,6 +45,7 @@ enum MessagingProviderMode {
   MOCK
   OPENWA
   META_GRAPH
+  INSTAGRAM_SIMULATOR
 }
 
 enum MessagingEngineType {
@@ -187,6 +188,7 @@ enum PreferredContactChannel {
   NONE
   SMS
   WHATSAPP
+  INSTAGRAM
   EMAIL
 }
 
@@ -643,6 +645,7 @@ enum CrmInboundChannel {
   WHATSAPP_MOCK
   WHATSAPP_OPENWA
   INSTAGRAM_MOCK
+  INSTAGRAM_META
   WEBSITE
   QR_FORM
   MANUAL
@@ -650,15 +653,21 @@ enum CrmInboundChannel {
 
 enum ChannelConnectionState {
   NOT_CONFIGURED
+  AUTHORIZATION_REQUIRED
   DISCONNECTED
   WAITING_FOR_AUTH
   CONNECTING
   CONNECTED
   RECONNECTING
-  AUTH_EXPIRED
+  LIMITED_PERMISSIONS
+  TOKEN_EXPIRED
+  REAUTHORIZATION_REQUIRED
+  WEBHOOK_ERROR
   RESTRICTED
+  DISABLED
   ERROR
   DISABLED_BY_POLICY
+  SIMULATED
 }
 
 enum BusinessConversationStatus {
@@ -684,6 +693,11 @@ enum BusinessMessageKind {
   DOCUMENT
   AUDIO
   VIDEO
+  STORY_REPLY
+  STORY_MENTION
+  POST_SHARE
+  REACTION
+  REFERRAL
   SYSTEM
   NOTE
 }
@@ -830,6 +844,11 @@ model User {
   campaignApprovalEvents CampaignApproval[]      @relation("CampaignApprovalActor")
   createdWorkflows       AutomationWorkflow[]    @relation("WorkflowCreator")
   approvedWorkflowVers   AutomationWorkflowVersion[] @relation("WorkflowApprover")
+  oauthAuthAttempts      OAuthAuthorizationAttempt[] @relation("OAuthInitiator")
+  providerAuthCreated    ProviderAccountAuthorization[] @relation("ProviderAuthCreator")
+  verifiedExtIdentities  ExternalContactIdentity[] @relation("ExtIdentityVerifier")
+  windowPolicyAudits     MessagingWindowEvent[]  @relation("WindowPolicyActor")
+  docAccessRequestsIssued DocumentAccessRequest[] @relation("DocAccessIssuer")
 }
 
 model OtpCode {
@@ -1043,6 +1062,13 @@ model Organization {
   automationWorkflowVersions AutomationWorkflowVersion[]
   automationExecutions AutomationExecution[]
   automationStepExecutions AutomationStepExecution[]
+  oauthAuthAttempts OAuthAuthorizationAttempt[]
+  providerAccountAuths ProviderAccountAuthorization[]
+  externalContactIdentities ExternalContactIdentity[]
+  communicationReferrals CommunicationReferral[]
+  messagingWindowEvents MessagingWindowEvent[]
+  docAccessRequests DocumentAccessRequest[]
+  dataDeletionRequests DataDeletionRequest[]
 
   @@index([ownerUserId])
 }
@@ -1189,6 +1215,7 @@ model Branch {
   outboundMessageJobs OutboundMessageJob[]
   communicationCampaigns CommunicationCampaign[]
   automationWorkflows AutomationWorkflow[]
+  oauthAuthAttempts OAuthAuthorizationAttempt[]
 
   @@unique([organizationId, code])
   @@index([organizationId, status])
@@ -2237,6 +2264,9 @@ model Customer {
   contactSuppressions ContactSuppression[]
   campaignRecipients  CampaignRecipient[]
   automationExecutions AutomationExecution[]
+  externalIdentities  ExternalContactIdentity[]
+  communicationReferrals CommunicationReferral[]
+  docAccessRequests   DocumentAccessRequest[]
 
   @@unique([organizationId, customerCode])
   @@unique([organizationId, linkedUserId])
@@ -3673,6 +3703,8 @@ model CrmContact {
   contactSuppressions ContactSuppression[]
   campaignRecipients  CampaignRecipient[]
   automationExecutions AutomationExecution[]
+  externalIdentities  ExternalContactIdentity[]
+  docAccessRequests   DocumentAccessRequest[]
 
   @@unique([organizationId, contactCode])
   @@index([organizationId, normalizedPhone])
@@ -3970,6 +4002,7 @@ model CrmLeadRecord {
   messageDrafts       CrmMessageDraft[]
   businessConversations BusinessConversation[]
   automationExecutions AutomationExecution[]
+  referrals           CommunicationReferral[]
 
   @@unique([organizationId, leadNumber])
   @@index([organizationId, branchId, status, enquiryAt])
@@ -4406,16 +4439,20 @@ model CrmClassificationResult {
 }
 
 model CrmCommunicationConsent {
-  id                      String                  @id @default(cuid())
-  organizationId          String
-  contactId               String?
-  customerId              String?
-  operationalOptIn        Boolean                 @default(true)
-  membershipRemindersOptIn Boolean                @default(false)
-  paymentNoticesOptIn     Boolean                 @default(false)
-  trialFollowUpOptIn      Boolean                 @default(false)
-  promotionalOptIn        Boolean                 @default(false)
-  preferredChannel        PreferredContactChannel @default(NONE)
+  id                        String                  @id @default(cuid())
+  organizationId            String
+  contactId                 String?
+  customerId                String?
+  operationalOptIn          Boolean                 @default(true)
+  membershipRemindersOptIn  Boolean                 @default(false)
+  paymentNoticesOptIn       Boolean                 @default(false)
+  trialFollowUpOptIn        Boolean                 @default(false)
+  promotionalOptIn          Boolean                 @default(false)
+  whatsappOperationalOptIn  Boolean                 @default(false)
+  whatsappPromotionalOptIn  Boolean                 @default(false)
+  instagramOperationalOptIn Boolean                 @default(false)
+  instagramPromotionalOptIn Boolean                 @default(false)
+  preferredChannel          PreferredContactChannel @default(NONE)
   globalOptOut            Boolean                 @default(false)
   consentSource           String                  @default("MANUAL")
   consentedAt             DateTime?
@@ -4613,6 +4650,12 @@ model ChannelAccount {
   displayName            String
   maskedPhoneNumber      String?
   identityJid            String?
+  externalAccountId      String?
+  accountUsername        String?
+  profilePictureUrl      String?
+  accountType            String?                // BUSINESS | CREATOR | SIMULATED
+  loginMode              String?                // INSTAGRAM_LOGIN | FACEBOOK_LOGIN | SIMULATOR
+  isSimulated            Boolean                @default(false)
   providerSessionId      String?
   webhookSecretHash      String?                // SHA-256 verification digest or env reference key
   connectionState        ChannelConnectionState @default(NOT_CONFIGURED)
@@ -4621,6 +4664,7 @@ model ChannelAccount {
   isActive               Boolean                @default(true)
   capabilitiesJson       String?
   lastConnectedAt        DateTime?
+  lastSyncedAt           DateTime?
   lastInboundAt          DateTime?
   lastOutgoingAckAt      DateTime?
   lastErrorText          String?
@@ -4628,15 +4672,20 @@ model ChannelAccount {
   createdAt              DateTime               @default(now())
   updatedAt              DateTime               @updatedAt
 
-  organization           Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  organization           Organization                @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   branchAssignments      ChannelBranchAssignment[]
   healthEvents           ChannelHealthEvent[]
   conversations          BusinessConversation[]
   outboundJobs           OutboundMessageJob[]
   campaigns              CommunicationCampaign[]
   crmInboundEvents       CrmInboundEvent[]
+  providerAuthorization  ProviderAccountAuthorization?
+  oauthAttempts          OAuthAuthorizationAttempt[]
+  externalIdentities     ExternalContactIdentity[]
+  referrals              CommunicationReferral[]
 
   @@index([organizationId, channelType, isActive])
+  @@index([organizationId, externalAccountId])
   @@index([providerSessionId])
 }
 
@@ -4677,6 +4726,7 @@ model BusinessConversation {
   organizationId        String
   branchId              String?
   channelAccountId      String
+  channelType           MessagingChannelType         @default(WHATSAPP_OPENWA)
   externalThreadId      String
   title                 String
   contactId             String?
@@ -4693,7 +4743,11 @@ model BusinessConversation {
   lastMessagePreview    String?
   lastMessageAt         DateTime                     @default(now())
   lastInboundAt         DateTime?
+  lastCustomerInboundAt DateTime?
   lastOutboundAt        DateTime?
+  windowSource          String?                      // ORGANIC_DM | STORY_REPLY | STORY_MENTION | AD_CLICK_7D | POSTBACK | REFERRAL
+  windowExpiresAt       DateTime?
+  humanAgentEligible    Boolean                      @default(false)
   firstHumanResponseAt  DateTime?
   resolvedAt            DateTime?
   isSimulated           Boolean                      @default(true)
@@ -4713,9 +4767,13 @@ model BusinessConversation {
   readStates         ConversationReadState[]
   outboundJobs       OutboundMessageJob[]
   automationExecs    AutomationExecution[]
+  referrals          CommunicationReferral[]
+  windowEvents       MessagingWindowEvent[]
+  docAccessRequests  DocumentAccessRequest[]
 
   @@unique([organizationId, channelAccountId, externalThreadId])
   @@index([organizationId, status, lastMessageAt])
+  @@index([organizationId, channelType, status, lastMessageAt])
   @@index([organizationId, branchId, assignedToUserId])
   @@index([customerId])
   @@index([leadId])
@@ -4761,6 +4819,12 @@ model BusinessMessage {
   templateVersionId       String?
   sourceDocumentType      String?                  // INVOICE | PAYMENT_RECEIPT | QUOTATION | CREDIT_NOTE
   sourceDocumentId        String?
+  documentAccessRequestId String?
+  policyTagUsed           String?                  // STANDARD | AD_EXTENDED_7D | HUMAN_AGENT
+  reactionSummaryJson     String?
+  isEdited                Boolean                  @default(false)
+  editedAt                DateTime?
+  referralMetadataJson    String?
   idempotencyKey          String?
   isSimulated             Boolean                  @default(true)
   occurredAt              DateTime                 @default(now())
@@ -4856,13 +4920,17 @@ model OutboundMessageJob {
   organizationId     String
   branchId           String?
   channelAccountId   String
+  channelType        MessagingChannelType @default(WHATSAPP_OPENWA)
   conversationId     String?
   messageId          String?
   customerId         String?
   contactId          String?
   recipientAddress   String
   consentScope       ConsentScopeType  @default(OPERATIONAL)
-  messageCategory    String            @default("ENQUIRY") // ENQUIRY | MEMBERSHIP | FINANCIAL | OPERATIONAL | PROMOTIONAL
+  messageCategory    String            @default("ENQUIRY") // ENQUIRY | MEMBERSHIP | FINANCIAL | OPERATIONAL | PROMOTIONAL | SUPPORT
+  policyTag          String?           // STANDARD | AD_EXTENDED_7D | HUMAN_AGENT
+  windowExpiresAtSnapshot DateTime?
+  blockedPolicyCode  String?
   templateVersionId  String?
   payloadJson        String
   status             OutboundJobStatus @default(PENDING)
@@ -4895,6 +4963,7 @@ model OutboundMessageJob {
   attempts        MessageJobAttempt[]
   deadLetters     DeadLetterMessageJob[]
   campaignRecips  CampaignRecipient[]
+  windowEvents    MessagingWindowEvent[]
 
   @@unique([organizationId, idempotencyKey])
   @@index([organizationId, status, nextAttemptAt])
@@ -4938,16 +5007,18 @@ model DeadLetterMessageJob {
 }
 
 model ConsentEvent {
-  id             String           @id @default(cuid())
-  organizationId String
-  contactId      String?
-  customerId     String?
-  scope          ConsentScopeType
-  action         String           // OPT_IN | OPT_OUT | STOP_DETECTED | REVIEW_REQUIRED
-  source         String           // INBOUND_MESSAGE | MANUAL | PORTAL | CHECKOUT
-  evidenceText   String?
-  actorUserId    String?
-  occurredAt     DateTime         @default(now())
+  id                 String                @id @default(cuid())
+  organizationId     String
+  contactId          String?
+  customerId         String?
+  channelType        MessagingChannelType?
+  externalIdentityId String?
+  scope              ConsentScopeType
+  action             String                // OPT_IN | OPT_OUT | STOP_DETECTED | REVIEW_REQUIRED
+  source             String                // INBOUND_MESSAGE | MANUAL | PORTAL | CHECKOUT
+  evidenceText       String?
+  actorUserId        String?
+  occurredAt         DateTime              @default(now())
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   contact      CrmContact?  @relation(fields: [contactId], references: [id], onDelete: Cascade)
@@ -4956,21 +5027,24 @@ model ConsentEvent {
 
   @@index([organizationId, contactId, occurredAt])
   @@index([organizationId, customerId, occurredAt])
+  @@index([organizationId, channelType, occurredAt])
 }
 
 model ContactSuppression {
-  id              String    @id @default(cuid())
-  organizationId  String
-  contactId       String?
-  customerId      String?
-  normalizedPhone String?
-  externalJid     String?
-  reason          String    // STOP | UNSUBSCRIBE | MANUAL_SUPPRESSION
-  sourceEventId   String?
-  isActive        Boolean   @default(true)
-  suppressedAt    DateTime  @default(now())
-  liftedAt        DateTime?
-  liftedByUserId  String?
+  id                 String                @id @default(cuid())
+  organizationId     String
+  contactId          String?
+  customerId         String?
+  channelType        MessagingChannelType?
+  externalIdentityId String?
+  normalizedPhone    String?
+  externalJid        String?
+  reason             String                // STOP | UNSUBSCRIBE | MANUAL_SUPPRESSION
+  sourceEventId      String?
+  isActive           Boolean               @default(true)
+  suppressedAt       DateTime              @default(now())
+  liftedAt           DateTime?
+  liftedByUserId     String?
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   contact      CrmContact?  @relation(fields: [contactId], references: [id], onDelete: Cascade)
@@ -4979,6 +5053,7 @@ model ContactSuppression {
   @@index([organizationId, isActive, normalizedPhone])
   @@index([organizationId, isActive, contactId])
   @@index([organizationId, isActive, customerId])
+  @@index([organizationId, channelType, isActive])
 }
 
 model MessageTemplate {
@@ -5200,4 +5275,192 @@ model AutomationStepExecution {
   execution    AutomationExecution @relation(fields: [executionId], references: [id], onDelete: Cascade)
 
   @@index([executionId, stepOrder])
+}
+
+// ---------- OWNER PHASE 7: INSTAGRAM BUSINESS INTEGRATION & UNIFIED INBOX ----------
+
+model OAuthAuthorizationAttempt {
+  id                  String   @id @default(cuid())
+  organizationId      String
+  initiatedByUserId   String
+  branchId            String?
+  channelAccountId    String?
+  provider            String   @default("META_INSTAGRAM") // META_INSTAGRAM
+  loginMode           String   @default("INSTAGRAM_LOGIN") // INSTAGRAM_LOGIN | FACEBOOK_LOGIN
+  stateTokenHash      String   @unique
+  pkceVerifierEnc     String?
+  redirectUri         String
+  requestedScopesJson String
+  expiresAt           DateTime
+  consumedAt          DateTime?
+  status              String   @default("PENDING") // PENDING | COMPLETED | EXPIRED | REJECTED
+  failureReason       String?
+  createdAt           DateTime @default(now())
+
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  initiatedBy    User            @relation("OAuthInitiator", fields: [initiatedByUserId], references: [id], onDelete: Cascade)
+  branch         Branch?         @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  channelAccount ChannelAccount? @relation(fields: [channelAccountId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, status, expiresAt])
+}
+
+model ProviderAccountAuthorization {
+  id                    String    @id @default(cuid())
+  organizationId        String
+  channelAccountId      String    @unique
+  provider              String    @default("META_INSTAGRAM")
+  loginMode             String    @default("INSTAGRAM_LOGIN")
+  instagramAccountId    String
+  accountUsername       String?
+  accountType           String?   // BUSINESS | CREATOR | SIMULATED
+  grantedScopesJson     String    @default("[]")
+  permissionsHealth     String    @default("FULL") // FULL | LIMITED | REVOKED | EXPIRED
+  tokenEncrypted        String?   // AES-256-GCM encrypted payload (never exposed via API)
+  tokenKeyVersion       Int       @default(1)
+  tokenExpiresAt        DateTime?
+  lastRefreshedAt       DateTime?
+  revokedAt             DateTime?
+  webhookSubscribed     Boolean   @default(false)
+  webhookLastVerifiedAt DateTime?
+  humanAgentAuthorized  Boolean   @default(false)
+  isSimulated           Boolean   @default(false)
+  createdByUserId       String
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  channelAccount ChannelAccount @relation(fields: [channelAccountId], references: [id], onDelete: Cascade)
+  createdBy      User           @relation("ProviderAuthCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+
+  @@unique([provider, instagramAccountId])
+  @@index([organizationId, permissionsHealth])
+}
+
+model ExternalContactIdentity {
+  id                 String               @id @default(cuid())
+  organizationId     String
+  channelType        MessagingChannelType
+  channelAccountId   String?
+  externalScopedId   String
+  username           String?
+  displayName        String?
+  profilePicRedacted String?
+  contactId          String?
+  customerId         String?
+  linkStatus         String               @default("UNLINKED") // UNLINKED | REVIEW_SUGGESTED | LINKED | REJECTED
+  matchConfidencePct Int                  @default(0)
+  matchReason        String?
+  verifiedByUserId   String?
+  verifiedAt         DateTime?
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  channelAccount ChannelAccount? @relation(fields: [channelAccountId], references: [id], onDelete: SetNull)
+  contact        CrmContact?     @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  customer       Customer?       @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  verifiedBy     User?           @relation("ExtIdentityVerifier", fields: [verifiedByUserId], references: [id], onDelete: SetNull)
+
+  @@unique([organizationId, channelType, externalScopedId])
+  @@index([organizationId, linkStatus])
+  @@index([contactId])
+  @@index([customerId])
+}
+
+model CommunicationReferral {
+  id               String   @id @default(cuid())
+  organizationId   String
+  channelAccountId String
+  conversationId   String
+  leadId           String?
+  customerId       String?
+  sourceType       String   // CLICK_TO_IG_AD | ORGANIC_DM | STORY_REPLY | STORY_MENTION | POST_SHARE | ICEBREAKER | REF_LINK
+  adId             String?
+  adTitle          String?
+  campaignId       String?
+  flowId           String?
+  refParam         String?
+  mediaUrlRedacted String?
+  isAdExtended7d   Boolean  @default(false)
+  firstInboundAt   DateTime
+  metadataJson     String?
+  createdAt        DateTime @default(now())
+
+  organization   Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  channelAccount ChannelAccount       @relation(fields: [channelAccountId], references: [id], onDelete: Cascade)
+  conversation   BusinessConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  lead           CrmLeadRecord?       @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  customer       Customer?            @relation(fields: [customerId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, sourceType, firstInboundAt])
+  @@index([conversationId, firstInboundAt])
+  @@index([leadId])
+}
+
+model MessagingWindowEvent {
+  id              String    @id @default(cuid())
+  organizationId  String
+  conversationId  String
+  jobId           String?
+  evaluatedAt     DateTime  @default(now())
+  policyVersion   String    @default("IG_META_2026_09")
+  windowKind      String    // STANDARD_24H | AD_CLICK_7D | HUMAN_AGENT_7D | EXPIRED | NONE
+  windowExpiresAt DateTime?
+  outcome         String    // ALLOWED | ALLOWED_AD_7D | ALLOWED_HUMAN_AGENT | BLOCKED_EXPIRED | BLOCKED_AUTOMATION_HUMAN_AGENT | BLOCKED_ACCOUNT_DISCONNECTED | BLOCKED_UNSUPPORTED_BULK
+  reason          String
+  actorUserId     String?
+
+  organization Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  conversation BusinessConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  job          OutboundMessageJob?  @relation(fields: [jobId], references: [id], onDelete: SetNull)
+  actor        User?                @relation("WindowPolicyActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([conversationId, evaluatedAt])
+  @@index([organizationId, outcome, evaluatedAt])
+}
+
+model DocumentAccessRequest {
+  id                          String   @id @default(cuid())
+  organizationId              String
+  customerId                  String
+  contactId                   String?
+  conversationId              String?
+  documentType                String   // INVOICE | PAYMENT_RECEIPT | QUOTATION | CREDIT_NOTE
+  documentId                  String
+  documentNumber              String
+  tokenHash                   String   @unique
+  shortCode                   String
+  expiresAt                   DateTime
+  maxUses                     Int      @default(3)
+  usedCount                   Int      @default(0)
+  verifiedRecipientCustomerId String
+  verifiedRelationship        String   @default("SELF_OWNER") // SELF_OWNER | AUTHORIZED_RELATIONSHIP
+  issuedByUserId              String
+  createdAt                   DateTime @default(now())
+
+  organization Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  customer     Customer              @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  contact      CrmContact?           @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  conversation BusinessConversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  issuedBy     User                  @relation("DocAccessIssuer", fields: [issuedByUserId], references: [id], onDelete: Restrict)
+
+  @@unique([organizationId, shortCode])
+  @@index([organizationId, customerId, documentType, documentId])
+}
+
+model DataDeletionRequest {
+  id               String    @id @default(cuid())
+  organizationId   String?
+  provider         String    @default("META_INSTAGRAM")
+  externalUserId   String
+  confirmationCode String    @unique
+  status           String    @default("RECEIVED") // RECEIVED | PURGED
+  requestedAt      DateTime  @default(now())
+  completedAt      DateTime?
+  detailJson       String?
+
+  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+
+  @@index([externalUserId, requestedAt])
 }

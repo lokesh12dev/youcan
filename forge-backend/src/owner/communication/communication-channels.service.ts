@@ -16,6 +16,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { OwnerAuditService } from '../audit/owner-audit.service';
 import { resolveEffectiveBranchFilter } from '../finance/finance.helpers';
 import { FutureInstagramProviderStub } from '../messaging/future-provider.stub';
+import { MetaInstagramProviderAdapter } from '../messaging/meta-instagram-provider.adapter';
 import { MockMessagingProvider } from '../messaging/mock-messaging.provider';
 import { OpenWaProviderAdapter } from '../messaging/openwa-provider.adapter';
 import { OwnerResolvedContext } from '../rbac/owner-rbac.decorator';
@@ -35,7 +36,30 @@ export class CommunicationChannelsService {
     private readonly mockProvider: MockMessagingProvider,
     private readonly openWaProvider: OpenWaProviderAdapter,
     private readonly igStub: FutureInstagramProviderStub,
+    private readonly igProvider: MetaInstagramProviderAdapter,
   ) {}
+
+  async getOrgPolicyReadOnly(organizationId: string) {
+    const existing = await this.prisma.orgCommunicationPolicy.findUnique({
+      where: { organizationId },
+    });
+    return (
+      existing ?? {
+        id: null,
+        organizationId,
+        globalPauseActive: false,
+        pauseReason: null,
+        pausedAt: null,
+        pausedByUserId: null,
+        quietHoursEnabled: true,
+        quietHoursStart: '21:00',
+        quietHoursEnd: '09:00',
+        defaultTimezone: 'Asia/Kolkata',
+        maxAttemptsPerMessage: 3,
+        webhookHmacKeyRef: null,
+      }
+    );
+  }
 
   async ensureOrgPolicy(organizationId: string) {
     return this.prisma.orgCommunicationPolicy.upsert({
@@ -84,6 +108,7 @@ export class CommunicationChannelsService {
         displayName: 'Primary WhatsApp Mock Desk',
         maskedPhoneNumber: '91****0000',
         identityJid: '919000000000@c.us',
+        isSimulated: true,
         providerSessionId: `mock-default-${organizationId.slice(-6)}`,
         connectionState: 'CONNECTED',
         outgoingPaused: false,
@@ -103,16 +128,18 @@ export class CommunicationChannelsService {
         },
       });
     }
+    return created;
   }
 
+  /**
+   * Strictly READ-ONLY diagnostics endpoint: zero database mutations on GET /channels (Pre-Flight 5.5).
+   */
   async listChannelsAndDiagnostics(
     organizationId: string,
     ownerCtx?: OwnerResolvedContext,
-    actorUserId?: string,
   ) {
-    const policy = await this.ensureOrgPolicy(organizationId);
-    await this.ensureDefaultMockAccount(organizationId, actorUserId);
-    const [accounts, gatewayHealth, recentHealthEvents] = await Promise.all([
+    const [policy, accounts, gatewayHealth, recentHealthEvents] = await Promise.all([
+      this.getOrgPolicyReadOnly(organizationId),
       this.prisma.channelAccount.findMany({
         where: {
           organizationId,
@@ -127,6 +154,26 @@ export class CommunicationChannelsService {
         include: {
           branchAssignments: {
             include: { branch: { select: { id: true, code: true, name: true } } },
+          },
+          providerAuthorization: {
+            select: {
+              id: true,
+              provider: true,
+              loginMode: true,
+              instagramAccountId: true,
+              accountUsername: true,
+              accountType: true,
+              grantedScopesJson: true,
+              permissionsHealth: true,
+              tokenKeyVersion: true,
+              tokenExpiresAt: true,
+              lastRefreshedAt: true,
+              revokedAt: true,
+              webhookSubscribed: true,
+              webhookLastVerifiedAt: true,
+              humanAgentAuthorized: true,
+              isSimulated: true,
+            },
           },
           _count: {
             select: {
@@ -151,11 +198,14 @@ export class CommunicationChannelsService {
         openWaLiveEnabled: isOpenWaLiveEnabled(),
         instagramLiveEnabled: isInstagramLiveEnabled(),
       },
+      metaConfig: this.igProvider.getMetaConfigStatus(),
       gatewayHealth,
       capabilityMatrix: {
         MOCK: this.mockProvider.getCapabilities('MOCK'),
         WWJS: this.openWaProvider.getCapabilities('WWJS'),
         BAILEYS: this.openWaProvider.getCapabilities('BAILEYS'),
+        INSTAGRAM_META: this.igProvider.getCapabilities('MOCK'),
+        INSTAGRAM_MATRIX: this.igProvider.getInstagramCapabilityMatrix(),
         INSTAGRAM_PHASE7_STUB: this.igStub.getCapabilities('MOCK'),
       },
       accounts: accounts.map((a) => ({
@@ -245,7 +295,7 @@ export class CommunicationChannelsService {
   ) {
     if (dto.channelType === 'INSTAGRAM_META' || dto.providerMode === 'META_GRAPH') {
       throw new ConflictException(
-        'Instagram Graph live accounts belong to Phase 7 and cannot be connected in Phase 6.',
+        'Direct Instagram Graph channel creation is blocked: use the verified Meta OAuth handshake (/instagram/oauth/start -> callback) or /instagram/simulator.',
       );
     }
 
@@ -532,7 +582,7 @@ export class CommunicationChannelsService {
     if (norm === 'ready') return 'CONNECTED';
     if (norm === 'qr_ready' || norm === 'authenticating') return 'WAITING_FOR_AUTH';
     if (norm === 'initializing') return 'CONNECTING';
-    if (norm === 'action_required') return 'AUTH_EXPIRED';
+    if (norm === 'action_required') return 'TOKEN_EXPIRED';
     if (norm === 'failed') return 'ERROR';
     if (norm === 'disconnected') return 'DISCONNECTED';
     return 'DISCONNECTED';

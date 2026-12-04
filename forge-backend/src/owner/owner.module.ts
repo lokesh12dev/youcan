@@ -28,6 +28,8 @@ import { CommunicationTemplatesService } from './communication/communication-tem
 import { CommunicationWorkflowsService } from './communication/communication-workflows.service';
 import { CommunicationController } from './communication/communication.controller';
 import { CommunicationGateway } from './communication/communication.gateway';
+import { InstagramOAuthIdentityService } from './communication/instagram-oauth-identity.service';
+import { InstagramPolicyService } from './communication/instagram-policy.service';
 import { OpenWaWebhookController } from './communication/openwa-webhook.controller';
 import { OwnerDashboardController } from './dashboard/owner-dashboard.controller';
 import { AttachmentsService } from './finance/attachments.service';
@@ -39,6 +41,8 @@ import { ExpensesBudgetsService } from './finance/expenses-budgets.service';
 import { FinanceController } from './finance/finance.controller';
 import { PaymentAdapterService } from './finance/payment-adapter.service';
 import { FutureInstagramProviderStub } from './messaging/future-provider.stub';
+import { InstagramTokenCryptoService } from './messaging/instagram-token-crypto.service';
+import { MetaInstagramProviderAdapter } from './messaging/meta-instagram-provider.adapter';
 import { MockMessagingProvider } from './messaging/mock-messaging.provider';
 import { OpenWaProviderAdapter } from './messaging/openwa-provider.adapter';
 import { OwnerMessagingController } from './messaging/owner-messaging.controller';
@@ -77,6 +81,8 @@ import { OwnerRbacGuard } from './rbac/owner-rbac.guard';
     MockMessagingProvider,
     OpenWaProviderAdapter,
     FutureInstagramProviderStub,
+    InstagramTokenCryptoService,
+    MetaInstagramProviderAdapter,
     AccountingSetupService,
     FiscalPeriodService,
     JournalEngineService,
@@ -110,6 +116,8 @@ import { OwnerRbacGuard } from './rbac/owner-rbac.guard';
     CommunicationInboxService,
     CommunicationQueueBillingService,
     CommunicationWorkflowsService,
+    InstagramPolicyService,
+    InstagramOAuthIdentityService,
   ],
   exports: [
     OwnerAuditService,
@@ -137,6 +145,8 @@ import { OwnerRbacGuard } from './rbac/owner-rbac.guard';
     CommunicationInboxService,
     CommunicationQueueBillingService,
     CommunicationWorkflowsService,
+    InstagramPolicyService,
+    InstagramOAuthIdentityService,
   ],
 })
 export class OwnerModule {}

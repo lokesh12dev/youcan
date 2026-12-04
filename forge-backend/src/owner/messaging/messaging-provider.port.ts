@@ -11,21 +11,27 @@ export interface OutboundMessageRequest {
   organizationId: string;
   branchId: string;
   channel: SupportedChannelKind;
+  providerMode?: string;
   channelAccountId?: string;
   providerSessionId?: string;
+  externalAccountId?: string;
   recipientAddress: string;
   messageKind?: 'TEXT' | 'IMAGE' | 'DOCUMENT' | 'AUDIO' | 'VIDEO';
   bodyText: string;
   caption?: string;
   mediaBase64?: string;
+  mediaUrl?: string;
   mediaMimeType?: string;
   filename?: string;
   quotedProviderMessageId?: string;
+  policyTag?: 'STANDARD' | 'AD_EXTENDED_7D' | 'HUMAN_AGENT';
+  accessTokenPlaintext?: string;
+  loginMode?: string;
   idempotencyKey: string;
   hasExplicitConsent: boolean;
   isOptedOut: boolean;
   messagingPaused: boolean;
-  simulateOutcome?: 'NORMAL' | 'TIMEOUT' | 'ERROR';
+  simulateOutcome?: 'NORMAL' | 'TIMEOUT' | 'ERROR' | 'RATE_LIMIT' | 'TOKEN_EXPIRED' | 'WINDOW_EXPIRED' | 'PERMISSION_REVOKED';
 }
 
 export interface ProviderCapabilityReport {
@@ -60,6 +66,10 @@ export interface OutboundDispatchResult {
     | 'BLOCKED_PAUSED'
     | 'BLOCKED_CONSENT'
     | 'BLOCKED_OPTOUT'
+    | 'BLOCKED_WINDOW_EXPIRED'
+    | 'BLOCKED_UNSUPPORTED_CAPABILITY'
+    | 'BLOCKED_TOKEN_INVALID'
+    | 'RATE_LIMITED'
     | 'UNKNOWN_OUTCOME';
   normalizedMessageState?:
     | 'PROVIDER_ACCEPTED'
