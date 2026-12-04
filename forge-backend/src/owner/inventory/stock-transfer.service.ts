@@ -7,7 +7,7 @@ import { parseIsoDateStrict } from '../accounting/accounting.types';
 import { FiscalPeriodService } from '../accounting/fiscal-period.service';
 import { OwnerAuditService } from '../audit/owner-audit.service';
 import { OwnerResolvedContext } from '../rbac/owner-rbac.decorator';
-import { assertStockPostingOrder, lockWarehouses } from './stock-locks';
+import { assertStockPostingOrder, lockWarehouses, prorateStockValue } from './stock-locks';
 import { CreateStockTransferDto } from './stock-transfer.dto';
 
 const transferDetails = {
@@ -78,7 +78,7 @@ export class StockTransferService {
         if (!balance || balance.quantityMilli < quantity) {
           throw new ConflictException('The source warehouse has insufficient stock.');
         }
-        const value = (balance.stockValueMinor * quantity + balance.quantityMilli / 2n) / balance.quantityMilli;
+        const value = prorateStockValue(balance.stockValueMinor, quantity, balance.quantityMilli);
         return { productId: line.productId, quantity, value };
       });
       const totalValueMinor = valued.reduce((sum, line) => sum + line.value, 0n);

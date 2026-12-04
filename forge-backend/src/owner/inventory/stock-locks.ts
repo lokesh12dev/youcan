@@ -21,3 +21,7 @@ export async function assertStockPostingOrder(
     throw new ConflictException('A stock movement for a selected product has a later posting date.');
   }
 }
+
+export function prorateStockValue(stockValue: bigint, quantity: bigint, available: bigint) {
+  return available === 0n ? 0n : (stockValue * quantity + available / 2n) / available;
+}

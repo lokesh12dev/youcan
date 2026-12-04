@@ -128,7 +128,7 @@ describe('Owner inventory setup', () => {
     })).toBe(1);
   });
 
-  it('reconciles purchasing, supplier settlement and concurrent stock transfers through the ledger', async () => {
+  it('reconciles purchasing, supplier settlement, transfers, issues and physical counts through the ledger', async () => {
     const owner = await account('OWNER');
     const manager = await account('CLIENT');
     const outsideOwner = await account('OWNER');
@@ -379,5 +379,56 @@ describe('Owner inventory setup', () => {
     ]));
     await expect(prisma.stockMovement.deleteMany({ where: { transferId: branchPosted.id } }))
       .rejects.toThrow('Stock movements are immutable');
+
+    const overflowPath = `${warehousePath}/${overflowWarehouse.body.id}`;
+    const stockIssue = {
+      idempotencyKey: 'qa-stock-issue-01', postingDate: transferDate, reason: 'Internal use',
+      lines: [{ productId: first.body.id, quantityMilli: 300 }],
+    };
+    const issuedStock = await Promise.all([
+      api(`${overflowPath}/issues`, manager.token, stockIssue),
+      api(`${overflowPath}/issues`, manager.token, stockIssue),
+    ]);
+    expect(issuedStock.map((response) => response.status)).toEqual([201, 201]);
+    expect(issuedStock[0].body).toEqual(issuedStock[1].body);
+    expect(issuedStock[0].body).toMatchObject({
+      kind: 'ISSUE', lines: [{ quantityBeforeMilli: '500', quantityAfterMilli: '200', valuationDeltaMinor: '-31' }],
+    });
+    expect((await api(`${overflowPath}/issues`, manager.token, {
+      ...stockIssue, idempotencyKey: 'qa-stock-issue-over',
+    })).status).toBe(409);
+
+    const physicalCount = {
+      idempotencyKey: 'qa-stock-count-01', postingDate: transferDate, reason: 'Physical count of shelf',
+      lines: [
+        { productId: first.body.id, expectedQuantityMilli: '200', countedQuantityMilli: '100' },
+        { productId: second.body.id, expectedQuantityMilli: '0', countedQuantityMilli: '1200', unitCostMinor: '25' },
+      ],
+    };
+    expect((await api(`${overflowPath}/counts`, manager.token, physicalCount)).status).toBe(403);
+    expect((await api(`${overflowPath}/counts`, owner.token, {
+      ...physicalCount, lines: [{ ...physicalCount.lines[0], expectedQuantityMilli: '500' }],
+    })).status).toBe(409);
+    const counted = await api(`${overflowPath}/counts`, owner.token, physicalCount);
+    expect(counted.status).toBe(201);
+    expect(counted.body.lines).toEqual(expect.arrayContaining([
+      expect.objectContaining({ productId: first.body.id, quantityAfterMilli: '100', valuationDeltaMinor: '-10' }),
+      expect.objectContaining({ productId: second.body.id, quantityAfterMilli: '1200', valuationDeltaMinor: '30' }),
+    ]));
+    const unchanged = await api(`${overflowPath}/counts`, owner.token, {
+      ...physicalCount, idempotencyKey: 'qa-stock-count-even',
+      lines: [{ productId: first.body.id, expectedQuantityMilli: '100', countedQuantityMilli: '100' }],
+    });
+    expect(unchanged.body).toMatchObject({ kind: 'COUNT', journalId: null });
+
+    const valuation = await prisma.warehouseStock.aggregate({
+      where: { warehouse: { organizationId: org.id } }, _sum: { stockValueMinor: true },
+    });
+    const inventoryGl = await prisma.journalLine.aggregate({
+      where: { journalEntry: { organizationId: org.id, status: 'POSTED' }, account: { code: '1200' } },
+      _sum: { debitPaise: true, creditPaise: true },
+    });
+    expect(valuation._sum.stockValueMinor).toBe(141n);
+    expect(inventoryGl._sum.debitPaise! - inventoryGl._sum.creditPaise!).toBe(141n);
   });
 });
