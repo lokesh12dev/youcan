@@ -90,9 +90,10 @@ export class ExercisesController {
       throw new NotFoundException('Exercise not found.');
     }
 
+    // A self-reported sensation does not validate technique or diagnose injury.
     const cueReturned = dto.isWarningZone
-      ? `Warning zone (${dto.feltZone.trim()}) flagged: reduce load by 20%, brace core, and switch to a joint-friendly variation.`
-      : `Target muscle (${dto.feltZone.trim()}) activated cleanly! Maintain controlled tempo.`;
+      ? 'Stop this exercise if you feel pain. Do not push through it. Seek medical assessment for severe or persistent pain.'
+      : 'Muscle effort recorded. This does not confirm correct technique or readiness to increase weight. Use controlled movements and stop if pain occurs.';
 
     const saved = await this.prisma.exerciseFeedback.create({
       data: {

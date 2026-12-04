@@ -123,24 +123,14 @@ class _AiFormCoachScreenState extends State<AiFormCoachScreen> {
     }
   }
 
-  Future<void> _finishAndSaveSet() async {
+  void _finishDemoSet() {
     _streamTimer?.cancel();
     setState(() => _isRunning = false);
     final reps = _analyzer.reps;
     final score = _analyzer.avgFormScore;
 
-    String? saveError;
-    try {
-      await widget.api.saveFormSession(
-        exerciseName: _exercise.label,
-        totalReps: reps,
-        avgFormScore: score,
-        faults: _analyzer.faultCounts,
-      );
-    } on ApiException catch (e) {
-      saveError = e.message;
-    }
-
+    // Synthetic frames are educational demonstrations, not observed workouts.
+    // Never send their results to the member's real form-session history.
     if (!mounted) return;
     showModalBottomSheet(
       context: context,
@@ -168,14 +158,9 @@ class _AiFormCoachScreenState extends State<AiFormCoachScreen> {
               ),
             ),
             const SizedBox(height: 12),
-            Text(
-              saveError != null
-                  ? 'Note: Not synced to server ($saveError).'
-                  : 'Synthetic demo session saved to your account.',
-              style: TextStyle(
-                fontSize: 12,
-                color: saveError != null ? ForgeColors.danger : ForgeColors.textSecondary,
-              ),
+            const Text(
+              'Demo only. These simulated results are not saved to your account or workout history.',
+              style: TextStyle(fontSize: 12, color: ForgeColors.textSecondary),
             ),
             const SizedBox(height: 14),
             SizedBox(
@@ -205,7 +190,7 @@ class _AiFormCoachScreenState extends State<AiFormCoachScreen> {
         title: const Text('Form Simulator (Stage 8 Pending)', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
         actions: [
           TextButton(
-            onPressed: _finishAndSaveSet,
+            onPressed: _finishDemoSet,
             child: const Text('Finish', style: TextStyle(color: ForgeColors.lime, fontWeight: FontWeight.w800)),
           ),
         ],
