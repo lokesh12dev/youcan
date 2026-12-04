@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../services/api_client.dart';
 import '../../theme/forge_theme.dart';
 import 'pocket_finance_tab.dart';
+import 'pocket_inbox_panel.dart';
 import 'widgets/owner_components.dart';
 
 /// Deterministic ISO/IEC 18004 matrix painter for real upi://pay payment QRs.
@@ -808,13 +809,33 @@ class _PocketFinanceOpsViewState extends State<PocketFinanceOpsView> {
                   'Due: ${ForgeBigIntMoney.formatDto(inv['outstanding'])} • ${inv['paymentStatus']}',
                   style: const TextStyle(fontSize: 11),
                 ),
-                trailing: (inv['outstanding']?['amountPaiseStr'] ?? '0') != '0'
-                    ? IconButton(
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (widget.hasPermission('INVOICE_WHATSAPP_SEND'))
+                      IconButton(
+                        tooltip: 'Send Invoice PDF to WhatsApp',
+                        icon: const Icon(Icons.send, size: 18),
+                        onPressed: () => openSendWhatsappDocSheet(
+                          context: context,
+                          api: widget.api,
+                          orgId: widget.orgId,
+                          documentType: 'INVOICE',
+                          documentId: inv['id'].toString(),
+                          documentNumber: (inv['invoiceNumber'] ?? inv['draftNumber']).toString(),
+                          onSent: () => _notify('Invoice PDF queued to WhatsApp.'),
+                        ),
+                      ),
+                    if ((inv['outstanding']?['amountPaiseStr'] ?? '0') != '0')
+                      IconButton(
                         tooltip: 'Show UPI QR & Verify PDF',
                         icon: const Icon(Icons.qr_code_2),
                         onPressed: () => _showInvoiceQrAndPdf(inv),
                       )
-                    : const Icon(Icons.check_circle_outline, size: 18),
+                    else
+                      const Icon(Icons.check_circle_outline, size: 18),
+                  ],
+                ),
               ),
             ),
           ),

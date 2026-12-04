@@ -1345,4 +1345,91 @@ class ForgeApiClient {
     final data = await _orgGet(orgId, 'crm/reports/summary', {'branchId': branchId});
     return _asMap(data);
   }
+
+  // ==================== OWNER PHASE 6 COMMUNICATION & OPENWA API ====================
+
+  Future<Map<String, dynamic>> fetchCommChannels(String orgId) async {
+    final data = await _orgGet(orgId, 'communication/channels');
+    return _asMap(data);
+  }
+
+  Future<Map<String, dynamic>> setCommEmergencyPause(
+    String orgId, {
+    required bool paused,
+    String? reason,
+  }) =>
+      _orgPost(orgId, 'communication/emergency-pause', {
+        'paused': paused,
+        if (reason != null && reason.isNotEmpty) 'reason': reason,
+      });
+
+  Future<Map<String, dynamic>> fetchCommConversations(
+    String orgId, {
+    String? view,
+    String? status,
+    String? branchId,
+    String? search,
+  }) async {
+    final data = await _orgGet(orgId, 'communication/conversations', {
+      'view': view,
+      'status': status,
+      'branchId': branchId,
+      'search': search,
+    });
+    return _asMap(data);
+  }
+
+  Future<Map<String, dynamic>> fetchCommConversationDetail(
+    String orgId,
+    String conversationId,
+  ) async {
+    final data =
+        await _orgGet(orgId, 'communication/conversations/$conversationId');
+    return _asMap(data);
+  }
+
+  Future<Map<String, dynamic>> simulateCommInbound(
+    String orgId,
+    Map<String, dynamic> payload,
+  ) =>
+      _orgPost(orgId, 'communication/conversations/simulate-inbound', payload);
+
+  Future<Map<String, dynamic>> sendCommMessage(
+    String orgId,
+    String conversationId,
+    Map<String, dynamic> payload,
+  ) =>
+      _orgPost(orgId, 'communication/conversations/$conversationId/messages', payload);
+
+  Future<Map<String, dynamic>> updateCommConversation(
+    String orgId,
+    String conversationId,
+    Map<String, dynamic> payload,
+  ) =>
+      _orgPatch(orgId, 'communication/conversations/$conversationId', payload);
+
+  Future<Map<String, dynamic>> processCommQueue(
+    String orgId, {
+    int limit = 20,
+  }) =>
+      _orgPost(orgId, 'communication/queue/process', {'limit': limit});
+
+  Future<Map<String, dynamic>> fetchCommTemplates(String orgId) async {
+    final data = await _orgGet(orgId, 'communication/templates');
+    return _asMap(data);
+  }
+
+  Future<Map<String, dynamic>> sendDocumentToWhatsapp(
+    String orgId,
+    Map<String, dynamic> payload,
+  ) =>
+      _orgPost(orgId, 'communication/documents/send', payload);
+
+  Future<Map<String, dynamic>> fetchCommQueue(
+    String orgId, {
+    String? branchId,
+  }) async {
+    final data = await _orgGet(orgId, 'communication/queue', {'branchId': branchId});
+    return _asMap(data);
+  }
 }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../services/api_client.dart';
 import '../../theme/forge_theme.dart';
+import 'pocket_inbox_panel.dart';
 import 'widgets/owner_components.dart';
 
 class PocketCrmTab extends StatefulWidget {
@@ -685,6 +686,12 @@ class _PocketCrmTabState extends State<PocketCrmTab> {
                 selected: _section == 3,
                 onSelected: (_) => setState(() => _section = 3),
               ),
+              if (widget.hasPermission('INBOX_READ'))
+                ChoiceChip(
+                  label: const Text('Inbox'),
+                  selected: _section == 4,
+                  onSelected: (_) => setState(() => _section = 4),
+                ),
             ],
           ),
           const SizedBox(height: 10),
@@ -826,13 +833,39 @@ class _PocketCrmTabState extends State<PocketCrmTab> {
                           'Status: ${q['status']} • Valid until ${q['expiryDate']} • Zero GL',
                           style: const TextStyle(fontSize: 12),
                         ),
-                        trailing: Text(
-                          '₹${tot?['amountDecimal'] ?? '0.00'}',
-                          style: const TextStyle(fontWeight: FontWeight.w800),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              '₹${tot?['amountDecimal'] ?? '0.00'}',
+                              style: const TextStyle(fontWeight: FontWeight.w800),
+                            ),
+                            if (widget.hasPermission('INVOICE_WHATSAPP_SEND'))
+                              IconButton(
+                                tooltip: 'Send Quotation PDF to WhatsApp',
+                                icon: const Icon(Icons.send, size: 18),
+                                onPressed: () => openSendWhatsappDocSheet(
+                                  context: context,
+                                  api: widget.api,
+                                  orgId: widget.orgId,
+                                  documentType: 'QUOTATION',
+                                  documentId: q['id'].toString(),
+                                  documentNumber: q['quotationNumber'].toString(),
+                                  onSent: () => _snack('Quotation PDF queued to WhatsApp.'),
+                                ),
+                              ),
+                          ],
                         ),
                       ),
                     );
                   })),
+          if (_section == 4 && widget.hasPermission('INBOX_READ'))
+            PocketInboxPanel(
+              api: widget.api,
+              orgId: widget.orgId,
+              branchId: widget.branchId,
+              hasPermission: widget.hasPermission,
+            ),
         ],
       ),
     );

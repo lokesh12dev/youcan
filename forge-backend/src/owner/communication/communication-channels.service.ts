@@ -53,11 +53,22 @@ export class CommunicationChannelsService {
     });
   }
 
-  async ensureDefaultMockAccount(organizationId: string, actorUserId: string) {
+  async ensureDefaultMockAccount(organizationId: string, actorUserId?: string) {
     const count = await this.prisma.channelAccount.count({
       where: { organizationId, isActive: true },
     });
     if (count > 0) return;
+
+    const resolvedActorId =
+      actorUserId ||
+      (
+        await this.prisma.orgMembership.findFirst({
+          where: { organizationId, isActive: true },
+          select: { userId: true },
+          orderBy: { createdAt: 'asc' },
+        })
+      )?.userId;
+    if (!resolvedActorId) return;
 
     const firstBranch = await this.prisma.branch.findFirst({
       where: { organizationId },
@@ -79,7 +90,7 @@ export class CommunicationChannelsService {
         isDefaultForOrg: true,
         isActive: true,
         capabilitiesJson: JSON.stringify(this.mockProvider.getCapabilities('MOCK')),
-        createdByUserId: actorUserId,
+        createdByUserId: resolvedActorId,
       },
     });
     if (firstBranch) {
@@ -97,8 +108,10 @@ export class CommunicationChannelsService {
   async listChannelsAndDiagnostics(
     organizationId: string,
     ownerCtx?: OwnerResolvedContext,
+    actorUserId?: string,
   ) {
     const policy = await this.ensureOrgPolicy(organizationId);
+    await this.ensureDefaultMockAccount(organizationId, actorUserId);
     const [accounts, gatewayHealth, recentHealthEvents] = await Promise.all([
       this.prisma.channelAccount.findMany({
         where: {

@@ -14,6 +14,7 @@ import {
   NewLeadModal,
   QuotationModal,
 } from '@/components/crm/CrmDrawersAndModals';
+import { SendToWhatsappModal, SendWhatsappDocTarget } from '@/components/communication/SendToWhatsappModal';
 import { DataTable, TableColumn } from '@/components/ui/DataTable';
 import { Drawer, Modal } from '@/components/ui/Overlays';
 import { DeniedState, ErrorState, KpiCard, SearchField, StatusBadge } from '@/components/ui/Primitives';
@@ -83,6 +84,7 @@ export default function CrmWorkspacePage() {
 
   // Modals & Drawers
   const [newLeadOpen, setNewLeadOpen] = useState(false);
+  const [waQuoteTarget, setWaQuoteTarget] = useState<SendWhatsappDocTarget | null>(null);
   const [selectedLeadId, setSelectedLeadId] = useState<string | null>(null);
   const [selectedContactId, setSelectedContactId] = useState<string | null>(null);
   const [contact360, setContact360] = useState<Record<string, unknown> | null>(null);
@@ -669,6 +671,22 @@ export default function CrmWorkspacePage() {
                     >
                       PDF
                     </button>
+                    {hasPermission('INVOICE_WHATSAPP_SEND') ? (
+                      <button
+                        type="button"
+                        className="forge-btn-secondary"
+                        style={{ padding: '4px 9px', fontSize: 11 }}
+                        onClick={() =>
+                          setWaQuoteTarget({
+                            documentType: 'QUOTATION',
+                            documentId: q.id,
+                            documentNumber: q.quotationNumber,
+                          })
+                        }
+                      >
+                        Send to WhatsApp
+                      </button>
+                    ) : null}
                     {q.status === 'DRAFT' && canApproveDiscount ? (
                       <button
                         type="button"
@@ -796,6 +814,14 @@ export default function CrmWorkspacePage() {
               pushToast={notifyToast}
             />
           ) : null}
+
+          <SendToWhatsappModal
+            open={Boolean(waQuoteTarget)}
+            orgId={activeOrgId}
+            target={waQuoteTarget}
+            onClose={() => setWaQuoteTarget(null)}
+            pushToast={pushToast}
+          />
 
           <Drawer
             open={Boolean(selectedContactId)}

@@ -1232,13 +1232,14 @@ export class CommunicationInboxService {
 
     const view = (query.view || 'ALL').toUpperCase();
     if (view === 'UNREAD') where.unreadCount = { gt: 0 };
-    else if (view === 'ASSIGNED_TO_ME') where.assignedToUserId = actorUserId;
+    else if (view === 'ASSIGNED_TO_ME' || view === 'MINE') where.assignedToUserId = actorUserId;
     else if (view === 'UNASSIGNED') where.assignedToUserId = null;
     else if (view === 'HIGH_PRIORITY') where.priority = 'HIGH';
     else if (view === 'NEW_LEADS') where.categoryTag = 'NEW_LEAD';
     else if (view === 'EXISTING_MEMBERS') where.categoryTag = 'EXISTING_MEMBER';
     else if (view === 'PAYMENTS') where.categoryTag = 'PAYMENTS';
     else if (view === 'RENEWALS') where.categoryTag = 'RENEWALS';
+    else if (view === 'REVIEW') where.categoryTag = 'OPTOUT';
     else if (view === 'RESOLVED') where.status = 'RESOLVED';
     else if (view === 'ARCHIVED') where.status = 'ARCHIVED';
     else if (view === 'NEEDS_FOLLOWUP') {
@@ -1263,7 +1264,7 @@ export class CommunicationInboxService {
         },
         assignedTo: { select: { id: true, name: true } },
         activeResponder: { select: { id: true, name: true } },
-        contact: { select: { id: true, contactCode: true, fullName: true } },
+        contact: { select: { id: true, contactCode: true, fullName: true, displayPhone: true } },
         customer: { select: { id: true, customerCode: true, fullName: true } },
         lead: {
           select: {
@@ -1279,7 +1280,38 @@ export class CommunicationInboxService {
       take: Math.min(100, Math.max(1, query.limit ?? 50)),
     });
 
-    return { conversations };
+    const scopeWhere: Prisma.BusinessConversationWhereInput = {
+      organizationId,
+      ...(effBranch
+        ? { OR: [{ branchId: effBranch }, { branchId: null }] }
+        : ownerCtx && !ownerCtx.hasAllBranchAccess
+          ? { branchId: { in: ownerCtx.allowedBranchIds } }
+          : {}),
+    };
+    const [openCount, unreadCount, unassignedCount, optOutReviewCount] = await Promise.all([
+      this.prisma.businessConversation.count({
+        where: { ...scopeWhere, status: 'OPEN' },
+      }),
+      this.prisma.businessConversation.count({
+        where: { ...scopeWhere, status: 'OPEN', unreadCount: { gt: 0 } },
+      }),
+      this.prisma.businessConversation.count({
+        where: { ...scopeWhere, status: 'OPEN', assignedToUserId: null },
+      }),
+      this.prisma.businessConversation.count({
+        where: { ...scopeWhere, categoryTag: 'OPTOUT' },
+      }),
+    ]);
+
+    return {
+      conversations,
+      counts: {
+        open: openCount,
+        unread: unreadCount,
+        unassigned: unassignedCount,
+        optOutReview: optOutReviewCount,
+      },
+    };
   }
 
   async getConversationDetail(
@@ -1338,7 +1370,10 @@ export class CommunicationInboxService {
       throw new ForbiddenException('Branch access denied for this conversation.');
     }
 
-    // Track read marker + gentle active responder indicator
+    const resolvedCustomerId =
+      conv.customerId ?? conv.contact?.customerId ?? conv.lead?.customerId ?? null;
+
+    // Track read marker + gentle active responder indicator (+ backfill converted customer link)
     await this.prisma.$transaction([
       this.prisma.conversationReadState.upsert({
         where: { conversationId_userId: { conversationId: conv.id, userId: actorUserId } },
@@ -1351,6 +1386,7 @@ export class CommunicationInboxService {
           unreadCount: 0,
           activeResponderUserId: actorUserId,
           activeResponderAt: new Date(),
+          ...(!conv.customerId && resolvedCustomerId ? { customerId: resolvedCustomerId } : {}),
         },
       }),
     ]);
@@ -1388,9 +1424,9 @@ export class CommunicationInboxService {
     const exp = conv.organization.currencyExponent;
 
     let customerContext: Record<string, unknown> | null = null;
-    if (conv.customerId) {
+    if (resolvedCustomerId) {
       const cust = await this.prisma.customer.findFirst({
-        where: { id: conv.customerId, organizationId },
+        where: { id: resolvedCustomerId, organizationId },
         include: {
           contracts: {
             orderBy: { startDate: 'desc' },

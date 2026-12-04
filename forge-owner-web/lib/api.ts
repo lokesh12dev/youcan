@@ -2,6 +2,7 @@ export class ApiClientError extends Error {
   constructor(
     public readonly statusCode: number,
     message: string,
+    public readonly payload?: Record<string, unknown> | null,
   ) {
     super(message);
     this.name = 'ApiClientError';
@@ -210,7 +211,7 @@ export async function bffRequest<T>(
       : typeof rawMsg === 'string'
         ? rawMsg
         : `Request failed with HTTP ${res.status}`;
-    throw new ApiClientError(res.status, msg);
+    throw new ApiClientError(res.status, msg, parsed);
   }
 
   return parsed as T;

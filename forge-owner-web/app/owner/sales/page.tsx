@@ -5,6 +5,7 @@ import { CalendarCheck, FileDown, MessageSquare, Plus, QrCode } from 'lucide-rea
 import { useOwnerApp } from '@/components/owner-provider';
 import { OwnerShell } from '@/components/shell/OwnerShell';
 import { FinanceSubNav, useFinanceViewMode } from '@/components/finance/FinanceSubNav';
+import { SendToWhatsappModal, SendWhatsappDocTarget } from '@/components/communication/SendToWhatsappModal';
 import { DataTable, TableColumn } from '@/components/ui/DataTable';
 import { Drawer, Modal } from '@/components/ui/Overlays';
 import { DeniedState, ErrorState, StatusBadge } from '@/components/ui/Primitives';
@@ -47,6 +48,7 @@ export default function SalesBillingPage() {
 
   // Invoice detail drawer + UPI QR preview
   const [activeInv, setActiveInv] = useState<Record<string, unknown> | null>(null);
+  const [waDocTarget, setWaDocTarget] = useState<SendWhatsappDocTarget | null>(null);
   const [upiPreview, setUpiPreview] = useState<{
     invoiceNumber: string;
     paymentStatus: string;
@@ -306,9 +308,27 @@ export default function SalesBillingPage() {
       header: '',
       align: 'right',
       render: (i) => (
-        <button type="button" className="forge-btn-primary" style={{ padding: '4px 10px', fontSize: 11 }} onClick={() => openInvoiceDetail(i.id)}>
-          Open
-        </button>
+        <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+          {hasPermission('INVOICE_WHATSAPP_SEND') ? (
+            <button
+              type="button"
+              className="forge-btn-secondary"
+              style={{ padding: '4px 8px', fontSize: 11, display: 'inline-flex', gap: 4, alignItems: 'center' }}
+              onClick={() =>
+                setWaDocTarget({
+                  documentType: 'INVOICE',
+                  documentId: i.id,
+                  documentNumber: i.invoiceNumber ?? i.draftNumber,
+                })
+              }
+            >
+              <MessageSquare size={11} /> WhatsApp
+            </button>
+          ) : null}
+          <button type="button" className="forge-btn-primary" style={{ padding: '4px 10px', fontSize: 11 }} onClick={() => openInvoiceDetail(i.id)}>
+            Open
+          </button>
+        </div>
       ),
     },
   ];
@@ -356,14 +376,32 @@ export default function SalesBillingPage() {
             </button>
           ) : null}
           {p.receipt ? (
-            <button
-              type="button"
-              className="forge-btn-secondary"
-              style={{ padding: '4px 8px', fontSize: 11 }}
-              onClick={() => financeApi.downloadReceiptPdf(activeOrgId, p.id, `${p.receipt!.receiptNumber}.pdf`)}
-            >
-              Receipt PDF
-            </button>
+            <>
+              <button
+                type="button"
+                className="forge-btn-secondary"
+                style={{ padding: '4px 8px', fontSize: 11 }}
+                onClick={() => financeApi.downloadReceiptPdf(activeOrgId, p.id, `${p.receipt!.receiptNumber}.pdf`)}
+              >
+                Receipt PDF
+              </button>
+              {hasPermission('INVOICE_WHATSAPP_SEND') ? (
+                <button
+                  type="button"
+                  className="forge-btn-secondary"
+                  style={{ padding: '4px 8px', fontSize: 11, display: 'inline-flex', gap: 4, alignItems: 'center' }}
+                  onClick={() =>
+                    setWaDocTarget({
+                      documentType: 'PAYMENT_RECEIPT',
+                      documentId: p.id,
+                      documentNumber: p.receipt!.receiptNumber,
+                    })
+                  }
+                >
+                  <MessageSquare size={11} /> Send Receipt
+                </button>
+              ) : null}
+            </>
           ) : null}
         </div>
       ),
@@ -571,11 +609,19 @@ export default function SalesBillingPage() {
               }}>
                 <QrCode size={14} /> UPI QR
               </button>
-              <button type="button" className="forge-btn-secondary" style={{ display: 'inline-flex', gap: 5, alignItems: 'center' }} onClick={async () => {
-                const res = await financeApi.sendWhatsappNotice(activeOrgId, String(activeInv.id));
-                pushToast(res.notice, 'info');
-              }}>
-                <MessageSquare size={14} /> WhatsApp Notice (P6)
+              <button
+                type="button"
+                className="forge-btn-primary"
+                style={{ display: 'inline-flex', gap: 5, alignItems: 'center' }}
+                onClick={() =>
+                  setWaDocTarget({
+                    documentType: 'INVOICE',
+                    documentId: String(activeInv.id),
+                    documentNumber: String(activeInv.invoiceNumber ?? activeInv.draftNumber),
+                  })
+                }
+              >
+                <MessageSquare size={14} /> Send to WhatsApp
               </button>
             </div>
             {upiPreview ? (
@@ -824,6 +870,14 @@ export default function SalesBillingPage() {
           </div>
         </form>
       </Modal>
+
+      <SendToWhatsappModal
+        open={Boolean(waDocTarget)}
+        orgId={activeOrgId}
+        target={waDocTarget}
+        onClose={() => setWaDocTarget(null)}
+        pushToast={pushToast}
+      />
     </OwnerShell>
   );
 }

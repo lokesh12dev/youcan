@@ -34,8 +34,13 @@
 **Phases 4–9 Will Add Cleanly via Modular Prisma Migrations:**
 - **Phase 4 (Advanced Membership Lifecycle, Attendance, Personal Training & Member Portal):** `MembershipPlanVersion`, `MembershipEvent`, `MembershipRenewal`, `MembershipFreeze`, `MembershipExtension`, `MembershipPlanChange`, `MembershipCancellation`, `MembershipBranchEntitlement`, `MembershipInvitation`, `MembershipAccessToken`, `MemberAttendanceCheckin`, `AttendanceCorrection`, `TrainerAssignment`, `TrainerAvailability`, `PtPackageLedger`, `TrainingAppointment`, `ReminderRule`, `ReminderIntent`, `ReminderExecution`.
 - **Phase 5 (CRM & Pipeline):** `CrmLead`, `DuplicateCandidate`, `MemberMergeLog`, CRM deals/pipeline stages & follow-up tasks.
-- **Phase 6 (OpenWA Messaging & Automation):** `WhatsappChannel`, `WhatsappTemplate`, live `OpenWA` invoice/reminder automation workflows.
-- **Phase 7 (Instagram & Unified Inbox):** `InstagramChannel`, `InboxThread`, `InboxMessage`, `MessageConsentLog`.
+- **Phase 6 Implemented (`0009_owner_phase6_communication_automation` — 25 Communication & Automation Models):**
+  - **Policy & Channels:** `OrgCommunicationPolicy`, `ChannelAccount`, `ChannelBranchAssignment`, `ChannelHealthEvent`.
+  - **Inbox & Webhooks:** `BusinessConversation`, `ConversationParticipant`, `BusinessMessage`, `MessageAttachment`, `MessageDeliveryEvent`, `ConversationReadState`, `InboundProcessingAttempt`.
+  - **Outbox & Reconciliation:** `OutboundMessageJob`, `MessageJobAttempt`, `DeadLetterMessageJob`.
+  - **Consent & Templates:** `ConsentEvent`, `ContactSuppression`, `MessageTemplate`, `MessageTemplateVersion`.
+  - **Campaigns & Workflows:** `CommunicationCampaign`, `CampaignRecipient`, `CampaignApproval`, `AutomationWorkflow`, `AutomationWorkflowVersion`, `AutomationExecution`, `AutomationStepExecution`.
+- **Phase 7 (Instagram & Unified Inbox):** `InstagramChannel` Meta Graph connection & IG DM unified routing (`ENABLE_INSTAGRAM_LIVE=false` strictly enforced until Phase 7).
 - **Phase 8 (Purchasing, Inventory & Fixed Assets):** `Vendor`, `PurchaseOrder`, `GoodsReceipt`, `PurchaseBill`, `ProductItem`, `WarehouseStock` (`Decimal(12,3)` qty, `Decimal(18,4)` moving avg unit cost), `StockLedgerEntry`, `EquipmentAsset`, `MaintenanceTicket`, `DepreciationEntry`.
 - **Phase 9 (HRMS, Attendance Punches & Payroll):** `StaffProfile`, `ShiftSchedule`, `AttendancePunch`, `LeaveRequest`, `CommissionLedger`, `PayrollRun`, `SalarySlip`.
 

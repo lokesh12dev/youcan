@@ -77,8 +77,15 @@ export class CommunicationController {
   @Get('channels')
   @OrgScopeFrom('params', 'orgId')
   @RequireOwnerPermissions('CHANNEL_CONFIG_READ')
-  listChannels(@OwnerContext() ctx: OwnerResolvedContext) {
-    return this.channelsService.listChannelsAndDiagnostics(ctx.organizationId, ctx);
+  listChannels(
+    @CurrentUser() user: AuthenticatedUser,
+    @OwnerContext() ctx: OwnerResolvedContext,
+  ) {
+    return this.channelsService.listChannelsAndDiagnostics(
+      ctx.organizationId,
+      ctx,
+      user.userId,
+    );
   }
 
   @Patch('policy')
