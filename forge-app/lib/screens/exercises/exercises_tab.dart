@@ -18,6 +18,7 @@ class _ExercisesTabState extends State<ExercisesTab> {
   final _searchController = TextEditingController();
   String _selectedSection = 'All';
   bool _loading = false;
+  int _requestVersion = 0;
   String? _errorText;
 
   List<String> _sections = const [
@@ -63,22 +64,24 @@ class _ExercisesTabState extends State<ExercisesTab> {
   }
 
   Future<void> _loadExercises() async {
+    final requestVersion = ++_requestVersion;
     setState(() {
       _loading = true;
       _errorText = null;
+      _exercises = [];
     });
     try {
       final rows = await widget.api.fetchExercises(
         section: _selectedSection,
         query: _searchController.text.trim(),
       );
-      if (!mounted) return;
+      if (!mounted || requestVersion != _requestVersion) return;
       setState(() {
         _exercises = rows;
         _loading = false;
       });
     } on ApiException catch (e) {
-      if (!mounted) return;
+      if (!mounted || requestVersion != _requestVersion) return;
       setState(() {
         _errorText = e.message;
         _loading = false;
@@ -104,7 +107,10 @@ class _ExercisesTabState extends State<ExercisesTab> {
     String target,
     String warning,
   ) {
-    String selectedZone = target;
+    String? selectedZone;
+    bool? warningSelected;
+    bool saving = false;
+    bool saved = false;
     String? serverCue;
 
     showModalBottomSheet(
@@ -117,7 +123,7 @@ class _ExercisesTabState extends State<ExercisesTab> {
       builder: (ctx) {
         return StatefulBuilder(
           builder: (ctx, setSheetState) {
-            final isWarning = selectedZone == warning;
+            final isWarning = warningSelected == true;
             return Padding(
               padding: const EdgeInsets.all(20),
               child: Column(
@@ -130,7 +136,7 @@ class _ExercisesTabState extends State<ExercisesTab> {
                   ),
                   const SizedBox(height: 6),
                   const Text(
-                    'Tap the muscle or joint area you felt most during this set. We customize your cues & next workout.',
+                    'Choose muscle effort or pain. This records your experience; it cannot verify technique or diagnose an injury.',
                     style: TextStyle(fontSize: 13, color: ForgeColors.textSecondary),
                   ),
                   const SizedBox(height: 16),
@@ -140,15 +146,23 @@ class _ExercisesTabState extends State<ExercisesTab> {
                     children: [
                       ChoiceChip(
                         label: Text('Target: $target'),
-                        selected: selectedZone == target,
+                        selected: warningSelected == false,
                         selectedColor: ForgeColors.lime,
-                        onSelected: (_) => setSheetState(() => selectedZone = target),
+                        onSelected: saving || saved ? null : (_) => setSheetState(() {
+                          selectedZone = target;
+                          warningSelected = false;
+                          serverCue = null;
+                        }),
                       ),
                       ChoiceChip(
-                        label: Text('Pain/Strain: $warning'),
-                        selected: selectedZone == warning,
+                        label: const Text('Pain / discomfort'),
+                        selected: isWarning,
                         selectedColor: const Color(0xFFFEE2E2),
-                        onSelected: (_) => setSheetState(() => selectedZone = warning),
+                        onSelected: saving || saved ? null : (_) => setSheetState(() {
+                          selectedZone = 'Pain or discomfort';
+                          warningSelected = true;
+                          serverCue = null;
+                        }),
                       ),
                     ],
                   ),
@@ -161,9 +175,11 @@ class _ExercisesTabState extends State<ExercisesTab> {
                     ),
                     child: Text(
                       serverCue ??
-                          (isWarning
-                              ? 'Warning Zone Detected: Reduce weight by 20%, check form with AI Camera, or notify your trainer in Space.'
-                              : 'Great! You are hitting the target muscle cleanly. Ready for progressive overload.'),
+                          (warningSelected == null
+                              ? 'Choose the sensation that best matches your experience.'
+                              : isWarning
+                                  ? 'Stop this exercise if you feel pain. Do not push through it. Seek medical assessment for severe or persistent pain.'
+                                  : 'Muscle effort does not confirm correct technique or readiness to increase weight. Move with control and stop if pain occurs.'),
                       style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
@@ -179,24 +195,29 @@ class _ExercisesTabState extends State<ExercisesTab> {
                         backgroundColor: ForgeColors.charcoal,
                         foregroundColor: Colors.white,
                       ),
-                      onPressed: () async {
+                      onPressed: selectedZone == null || saving || saved ? null : () async {
+                        setSheetState(() => saving = true);
                         try {
                           final cue = await widget.api.submitFeelFeedback(
                             exerciseId: exerciseId,
-                            feltZone: selectedZone,
+                            feltZone: selectedZone!,
                             isWarningZone: isWarning,
                           );
                           if (!ctx.mounted) return;
-                          setSheetState(() => serverCue = cue);
-                          Future.delayed(const Duration(milliseconds: 900), () {
-                            if (ctx.mounted) Navigator.pop(ctx);
+                          setSheetState(() {
+                            serverCue = cue;
+                            saving = false;
+                            saved = true;
                           });
                         } on ApiException catch (e) {
                           if (!ctx.mounted) return;
-                          setSheetState(() => serverCue = 'Could not save feedback: ${e.message}');
+                          setSheetState(() {
+                            saving = false;
+                            serverCue = 'Could not save feedback: ${e.message}';
+                          });
                         }
                       },
-                      child: const Text('Save Feedback & Customize'),
+                      child: Text(saved ? 'Feedback saved' : saving ? 'Saving…' : 'Save feedback'),
                     ),
                   ),
                 ],
@@ -250,7 +271,7 @@ class _ExercisesTabState extends State<ExercisesTab> {
           child: TextField(
             controller: _searchController,
             decoration: InputDecoration(
-              hintText: 'Search 467 exercises or muscles...',
+              hintText: 'Search exercises or muscles…',
               prefixIcon: const Icon(Icons.search),
               isDense: true,
               border: const OutlineInputBorder(
@@ -317,6 +338,8 @@ class _ExercisesTabState extends State<ExercisesTab> {
                         ),
                       ),
                     )
+                  : _exercises.isEmpty
+                  ? const Center(child: Text('No matching exercises. Try another search.'))
                   : ListView.builder(
                   padding: const EdgeInsets.fromLTRB(18, 4, 18, 24),
                   itemCount: _exercises.length,
