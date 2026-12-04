@@ -91,6 +91,9 @@ export class CloudinaryMediaProvider {
       !asset.providerVersion || !asset.format) return null;
     const root = `https://res.cloudinary.com/${asset.providerCloud}`;
     const versioned = `v${asset.providerVersion}/${asset.publicId}.${asset.format}`;
+    if (process.env.FORGE_MEDIA_ENABLE_CDN_VARIANTS !== 'true') {
+      return { original: `${root}/${asset.resourceType}/upload/${versioned}` };
+    }
     if (asset.resourceType === 'video') {
       return {
         original: `${root}/video/upload/${versioned}`,
