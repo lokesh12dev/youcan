@@ -14,6 +14,7 @@ import { Server, Socket } from 'socket.io';
 import { getJwtSecret, isPhase2Enabled } from '../auth/auth.constants';
 import { JwtPayload } from '../auth/jwt.strategy';
 import { PrismaService } from '../prisma/prisma.service';
+import { findCoachingMembership, SPACE_MESSAGE_TYPES } from './coaching-access';
 
 interface SendSpaceMessagePayload {
   gymId?: string;
@@ -70,6 +71,8 @@ export class SpaceGateway implements OnGatewayConnection {
       }
 
       client.data.userId = user.id;
+      client.data.tokenVersion = user.tokenVersion;
+      client.data.expiresAt = payload.exp;
       client.join(`user:${user.id}`);
     } catch {
       this.logger.warn('Rejected unauthenticated /space WebSocket connection');
@@ -78,29 +81,33 @@ export class SpaceGateway implements OnGatewayConnection {
   }
 
   emitNewMessage(saved: SpaceMessage) {
-    this.server?.to(`user:${saved.receiverId}`).emit('message:new', saved);
-    this.server?.to(`user:${saved.senderId}`).emit('message:ack', saved);
+    void this.emitToSessions(saved.receiverId, 'message:new', saved);
+    void this.emitToSessions(saved.senderId, 'message:ack', saved);
   }
 
   emitReadReceipt(updated: SpaceMessage) {
-    this.server?.to(`user:${updated.senderId}`).emit('message:read', {
+    void this.emitToSessions(updated.senderId, 'message:read', {
       id: updated.id,
       readAt: updated.readAt,
     });
   }
 
   @SubscribeMessage('typing')
-  handleTyping(
+  async handleTyping(
     @ConnectedSocket() client: Socket,
-    @MessageBody() data: { receiverId: string; isTyping: boolean },
+    @MessageBody() data: { receiverId: string; isTyping: boolean; gymId?: string },
   ) {
-    const senderId = client.data?.userId as string | undefined;
-    if (!senderId || !isPhase2Enabled()) {
-      throw new WsException('Unauthorized');
+    const senderId = await this.requireSession(client);
+    if (typeof data?.receiverId !== 'string' || typeof data.isTyping !== 'boolean' ||
+        (data.gymId !== undefined && typeof data.gymId !== 'string')) {
+      throw new WsException('Invalid typing payload');
     }
-    this.server?.to(`user:${data.receiverId}`).emit('typing', {
+    const assignment = await findCoachingMembership(this.prisma, senderId, data.receiverId, data.gymId);
+    if (!assignment) throw new WsException('No matching active coaching assignment.');
+    await this.emitToSessions(data.receiverId, 'typing', {
       senderId,
-      isTyping: Boolean(data.isTyping),
+      gymId: assignment.gymId,
+      isTyping: data.isTyping,
     });
   }
 
@@ -109,26 +116,69 @@ export class SpaceGateway implements OnGatewayConnection {
     @ConnectedSocket() client: Socket,
     @MessageBody() payload: SendSpaceMessagePayload,
   ) {
-    const senderId = client.data?.userId as string | undefined;
-    if (!senderId || !isPhase2Enabled()) {
-      throw new WsException('Unauthorized');
-    }
-    if (!payload?.receiverId || typeof payload.body !== 'string' || !payload.body.trim()) {
+    const senderId = await this.requireSession(client);
+    if (typeof payload?.receiverId !== 'string' ||
+        typeof payload.body !== 'string' || !payload.body.trim() || payload.body.length > 2000 ||
+        (payload.gymId !== undefined && typeof payload.gymId !== 'string') ||
+        (payload.type !== undefined && !SPACE_MESSAGE_TYPES.includes(payload.type)) ||
+        (payload.metadataJson !== undefined &&
+          (typeof payload.metadataJson !== 'string' || payload.metadataJson.length > 4000))) {
       throw new WsException('Invalid message payload');
     }
+    const assignment = await findCoachingMembership(this.prisma, senderId, payload.receiverId, payload.gymId);
+    if (!assignment) throw new WsException('No matching active coaching assignment.');
 
     const saved = await this.prisma.spaceMessage.create({
       data: {
-        gymId: payload.gymId ?? null,
+        gymId: assignment.gymId,
         senderId,
         receiverId: payload.receiverId,
         type: payload.type || 'TEXT',
-        body: payload.body.trim().slice(0, 2000),
+        body: payload.body.trim(),
         metadataJson: payload.metadataJson ?? null,
       },
     });
 
     this.emitNewMessage(saved);
     return saved;
+  }
+
+  private async requireSession(client: Socket): Promise<string> {
+    const { userId, tokenVersion, expiresAt } = client.data;
+    if (typeof userId !== 'string' || !isPhase2Enabled() ||
+        typeof expiresAt !== 'number' || expiresAt <= Date.now() / 1000) {
+      throw new WsException('Unauthorized');
+    }
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { tokenVersion: true },
+    });
+    if (!user || user.tokenVersion !== tokenVersion) {
+      throw new WsException('Unauthorized');
+    }
+    return userId;
+  }
+
+  private async emitToSessions(userId: string, event: string, data: unknown) {
+    if (!this.server || !isPhase2Enabled()) return;
+    try {
+      const sockets = await this.server.in(`user:${userId}`).fetchSockets();
+      if (sockets.length === 0) return;
+      const user = await this.prisma.user.findUnique({
+        where: { id: userId },
+        select: { tokenVersion: true },
+      });
+      for (const socket of sockets) {
+        const { tokenVersion, expiresAt } = socket.data;
+        if (user && user.tokenVersion === tokenVersion &&
+            typeof expiresAt === 'number' && expiresAt > Date.now() / 1000) {
+          socket.emit(event, data);
+        } else {
+          socket.disconnect();
+        }
+      }
+    } catch {
+      this.logger.warn('Could not deliver a private coaching event over WebSocket');
+    }
   }
 }

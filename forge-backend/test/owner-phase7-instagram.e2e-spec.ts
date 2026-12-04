@@ -13,6 +13,7 @@ describe('Owner Phase 7 Instagram & Unified Inbox E2E', () => {
   let orgId: string;
   let branchId: string;
   let igChannelAccountId: string;
+  let igProviderAccountId: string;
   let igConversationId: string;
   let igIdentityId: string;
 
@@ -113,7 +114,7 @@ describe('Owner Phase 7 Instagram & Unified Inbox E2E', () => {
   });
 
   afterAll(async () => {
-    await app.close();
+    await app?.close();
   });
 
   it('creates simulated Instagram account and starts OAuth authorization', async () => {
@@ -134,6 +135,9 @@ describe('Owner Phase 7 Instagram & Unified Inbox E2E', () => {
 
     igChannelAccountId = simRes.body.channelAccount.id;
     expect(igChannelAccountId).toBeTruthy();
+    igProviderAccountId = (await prisma.providerAccountAuthorization.findUniqueOrThrow({
+      where: { channelAccountId: igChannelAccountId },
+    })).instagramAccountId;
 
     const oauthRes = await api(
       'POST',
@@ -171,12 +175,12 @@ describe('Owner Phase 7 Instagram & Unified Inbox E2E', () => {
       object: 'instagram',
       entry: [
         {
-          id: 'ig_biz_1001',
+          id: igProviderAccountId,
           time: Date.now(),
           messaging: [
             {
               sender: { id: 'ig_user_9001' },
-              recipient: { id: 'ig_biz_1001' },
+              recipient: { id: igProviderAccountId },
               timestamp: Date.now(),
               message: {
                 mid: 'mid.ig.1001',
@@ -196,30 +200,37 @@ describe('Owner Phase 7 Instagram & Unified Inbox E2E', () => {
     const raw = JSON.stringify(payload);
     const sig = 'sha256=' + crypto.createHmac('sha256', appSecret).update(raw).digest('hex');
 
-    const first = await api(
-      'POST',
-      `/api/v1/webhooks/instagram/${igChannelAccountId}`,
-      {
-        headers: { 'x-hub-signature-256': sig },
-        rawBody: raw,
-      },
-    );
-    expect(first.status).toBe(200);
-    expect(first.body.receivedCount).toBe(1);
-    expect(first.body.results[0].status).toBe('PROCESSED_INBOUND');
-    igConversationId = first.body.results[0].conversationId;
-    expect(igConversationId).toBeTruthy();
+    const mismatched = JSON.stringify({
+      ...payload,
+      entry: [{ ...payload.entry[0], id: 'unbound_account_id' }],
+    });
+    const mismatchedSignature = crypto.createHmac('sha256', appSecret).update(mismatched).digest('hex');
+    const rejected = await api('POST', `/webhooks/instagram/${igChannelAccountId}`, {
+      headers: { 'x-hub-signature-256': `sha256=${mismatchedSignature}` },
+      rawBody: mismatched,
+    });
+    expect(rejected.status).toBe(200);
+    expect(rejected.body.results[0].status).toBe('NO_CHANNEL_ACCOUNT');
 
-    const dup = await api(
-      'POST',
-      `/api/v1/webhooks/instagram/${igChannelAccountId}`,
-      {
+    const deliveries = await Promise.all([
+      api('POST', `/webhooks/instagram/${igChannelAccountId}`, {
         headers: { 'x-hub-signature-256': sig },
         rawBody: raw,
-      },
-    );
-    expect(dup.status).toBe(200);
-    expect(dup.body.results[0].status).toBe('DUPLICATE_SKIPPED');
+      }),
+      api('POST', '/webhooks/instagram', {
+        headers: { 'x-hub-signature-256': sig },
+        rawBody: raw,
+      }),
+    ]);
+    for (const delivery of deliveries) {
+      expect(delivery.status).toBe(200);
+      expect(delivery.body.receivedCount).toBe(1);
+    }
+    const results = deliveries.map((delivery) => delivery.body.results[0]);
+    expect(results.map((result) => result.status).sort()).toEqual(['DUPLICATE_SKIPPED', 'PROCESSED_INBOUND']);
+    igConversationId = results.find((result) => result.status === 'PROCESSED_INBOUND').conversationId;
+    expect(igConversationId).toBeTruthy();
+    expect(await prisma.businessMessage.count({ where: { conversationId: igConversationId } })).toBe(1);
   });
 
   it('lists Unified Inbox filtered by INSTAGRAM_META, generates factual plan draft, and sends reply', async () => {

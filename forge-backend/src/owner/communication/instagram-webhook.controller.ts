@@ -83,7 +83,6 @@ export class InstagramWebhookController {
 
   private assertValidSignature(
     req: RawBodyRequest<Request>,
-    payload: Record<string, unknown>,
     signatureHeader: string | undefined,
   ) {
     const appSecret = (
@@ -91,8 +90,8 @@ export class InstagramWebhookController {
       process.env.META_APP_SECRET ||
       ''
     ).trim();
-    const rawBody = req.rawBody ?? Buffer.from(JSON.stringify(payload), 'utf8');
-    if (!this.cryptoSvc.verifyXHubSignature256(rawBody, signatureHeader, appSecret)) {
+    if (!req.rawBody ||
+      !this.cryptoSvc.verifyXHubSignature256(req.rawBody, signatureHeader, appSecret)) {
       throw new UnauthorizedException('Invalid or missing X-Hub-Signature-256.');
     }
   }
@@ -134,7 +133,7 @@ export class InstagramWebhookController {
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
       throw new BadRequestException('Webhook payload must be a JSON object.');
     }
-    this.assertValidSignature(req, payload, signatureHeader);
+    this.assertValidSignature(req, signatureHeader);
     return this.inboundService.processWebhookPayload({ payload });
   }
 
@@ -150,7 +149,7 @@ export class InstagramWebhookController {
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
       throw new BadRequestException('Webhook payload must be a JSON object.');
     }
-    this.assertValidSignature(req, payload, signatureHeader);
+    this.assertValidSignature(req, signatureHeader);
     return this.inboundService.processWebhookPayload({
       payload,
       channelAccountIdHint: channelAccountId,

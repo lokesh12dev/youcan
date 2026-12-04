@@ -13,7 +13,7 @@
     "prisma:migrate:test": "DATABASE_URL=\"postgresql://forge:forge_dev_local_change_me@127.0.0.1:5433/forge_test?schema=public\" prisma migrate deploy",
     "seed": "ts-node prisma/seed.ts",
     "test": "jest",
-    "test:e2e": "DATABASE_URL=\"postgresql://forge:forge_dev_local_change_me@127.0.0.1:5433/forge_test?schema=public\" NODE_ENV=test jest --config ./test/jest-e2e.json --runInBand"
+    "test:e2e": "node scripts/test-e2e.cjs"
   },
   "dependencies": {
     "@nestjs/common": "^10.4.0",

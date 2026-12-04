@@ -1,8 +1,10 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import {
   BusinessMessageKind,
   ConsentScopeType,
   MessagingChannelType,
+  Prisma,
 } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
@@ -11,7 +13,7 @@ import {
 } from '../messaging/meta-instagram-provider.adapter';
 import { classifyTextAgainstRules } from '../crm/crm-classifier.util';
 import { CommunicationConsentService } from './communication-consent.service';
-import { CommunicationGateway } from './communication.gateway';
+import { CommunicationGateway, CommsRealtimeEnvelope } from './communication.gateway';
 
 function redactCdnUrl(url?: string): string | null {
   if (!url) return null;
@@ -63,55 +65,26 @@ export class InstagramInboundService {
 
   private async resolveChannelAccount(
     ev: InstagramNormalizedEvent,
-    params: {
-      channelAccountIdHint?: string;
-      organizationIdHint?: string;
-    },
+    params: { channelAccountIdHint?: string; organizationIdHint?: string; isSimulated?: boolean },
+    db: Prisma.TransactionClient = this.prisma,
   ) {
-    if (params.channelAccountIdHint) {
-      const byId = await this.prisma.channelAccount.findFirst({
-        where: {
-          id: params.channelAccountIdHint,
-          ...(params.organizationIdHint
-            ? { organizationId: params.organizationIdHint }
-            : {}),
-          channelType: MessagingChannelType.INSTAGRAM_META,
+    if (!ev.instagramAccountId) return null;
+    return db.channelAccount.findFirst({
+      where: {
+        id: params.channelAccountIdHint,
+        organizationId: params.organizationIdHint,
+        channelType: MessagingChannelType.INSTAGRAM_META,
+        isActive: true,
+        isSimulated: params.isSimulated,
+        connectionState: { in: ['CONNECTED', 'SIMULATED'] },
+        providerAuthorization: {
+          provider: 'META_INSTAGRAM',
+          instagramAccountId: ev.instagramAccountId,
+          revokedAt: null,
         },
-        include: {
-          branchAssignments: {
-            where: { isDefault: true },
-            take: 1,
-          },
-          providerAuthorization: true,
-        },
-      });
-      if (byId) return byId;
-    }
-
-    const igAccountIds = [ev.instagramAccountId, ev.recipientScopedId].filter(
-      (x): x is string => Boolean(x && x.trim()),
-    );
-    if (igAccountIds.length > 0) {
-      const auth = await this.prisma.providerAccountAuthorization.findFirst({
-        where: {
-          instagramAccountId: { in: igAccountIds },
-          ...(params.organizationIdHint
-            ? { organizationId: params.organizationIdHint }
-            : {}),
-        },
-        include: {
-          channelAccount: {
-            include: {
-              branchAssignments: { where: { isDefault: true }, take: 1 },
-              providerAuthorization: true,
-            },
-          },
-        },
-      });
-      if (auth?.channelAccount) return auth.channelAccount;
-    }
-
-    return null;
+      },
+      include: { branchAssignments: true },
+    });
   }
 
   private async processSingleEvent(
@@ -142,29 +115,77 @@ export class InstagramInboundService {
     }
 
     const organizationId = channelAccount.organizationId;
-    const isSimulated = params.isSimulated ?? channelAccount.isSimulated;
+    const notifications: Array<Pick<CommsRealtimeEnvelope, 'eventType' | 'payload'>> = [];
+    const outcome = await this.prisma.$transaction(async (tx) => {
+      // Serialize competing deliveries for one account before reading its thread state.
+      await tx.$queryRaw`SELECT id FROM "ChannelAccount" WHERE id = ${channelAccount.id} FOR UPDATE`;
+      const account = await this.resolveChannelAccount(ev, params, tx);
+      if (!account) return { eventId: ev.providerEventId, eventKind: ev.eventKind, status: 'NO_CHANNEL_ACCOUNT' };
 
-    const existingAttempt = await this.prisma.businessMessage.findFirst({
-      where: {
+      const key = {
         organizationId,
-        externalEventId: ev.providerEventId,
-      },
-      select: { id: true },
-    });
-    if (existingAttempt) {
-      return {
-        eventId: ev.providerEventId,
-        eventKind: ev.eventKind,
-        status: 'DUPLICATE_SKIPPED',
+        channelAccountId: account.id,
+        provider: 'META_INSTAGRAM',
+        providerEventId: ev.providerEventId,
       };
-    }
+      const receipt = await tx.crmInboundEvent.createMany({
+        data: [{
+          ...key,
+          channel: 'INSTAGRAM_META',
+          channelAccountRefId: account.id,
+          senderRawId: ev.senderScopedId ?? '',
+          bodyText: '',
+          messageType: ev.eventKind,
+          eventTimestamp: ev.timestamp ?? new Date(),
+          isSimulated: account.isSimulated,
+          attemptsCount: 1,
+        }],
+        skipDuplicates: true,
+      });
+      const duplicate = { eventId: ev.providerEventId, eventKind: ev.eventKind, status: 'DUPLICATE_SKIPPED' };
+      if (receipt.count === 0) return duplicate;
 
+      const legacyMessage = await tx.businessMessage.findFirst({
+        where: {
+          organizationId,
+          externalEventId: ev.providerEventId,
+          conversation: { channelAccountId: account.id },
+        },
+        select: { id: true },
+      });
+      const result = legacyMessage
+        ? duplicate
+        : await this.applyEvent(tx, ev, account, (eventType, payload) => {
+            notifications.push({ eventType, payload });
+          });
+      await tx.crmInboundEvent.update({
+        where: { organizationId_channelAccountId_provider_providerEventId: key },
+        data: { processingStatus: result.status },
+      });
+      return result;
+    });
+    for (const notification of notifications) {
+      this.gateway.publishEvent(organizationId, notification.eventType, notification.payload);
+    }
+    return outcome;
+  }
+
+  private async applyEvent(
+    tx: Prisma.TransactionClient,
+    ev: InstagramNormalizedEvent,
+    channelAccount: NonNullable<Awaited<ReturnType<InstagramInboundService['resolveChannelAccount']>>>,
+    publish: (eventType: CommsRealtimeEnvelope['eventType'], payload: Record<string, unknown>) => void,
+  ) {
+    const { organizationId, isSimulated } = channelAccount;
+    if (ev.eventKind === 'UNKNOWN' || !ev.senderScopedId) {
+      return { eventId: ev.providerEventId, eventKind: ev.eventKind, status: 'IGNORED_UNSUPPORTED' };
+    }
     const eventDate = ev.timestamp ?? new Date();
 
     if (ev.eventKind === 'MESSAGE_READ') {
       const senderId = ev.senderScopedId;
       if (senderId) {
-        const conv = await this.prisma.businessConversation.findUnique({
+        const conv = await tx.businessConversation.findUnique({
           where: {
             organizationId_channelAccountId_externalThreadId: {
               organizationId,
@@ -174,7 +195,7 @@ export class InstagramInboundService {
           },
         });
         if (conv) {
-          await this.prisma.businessMessage.updateMany({
+          await tx.businessMessage.updateMany({
             where: {
               organizationId,
               conversationId: conv.id,
@@ -187,12 +208,6 @@ export class InstagramInboundService {
           });
         }
       }
-      await this.recordAttempt(
-        organizationId,
-        ev.providerEventId,
-        ev.rawRedacted,
-        'PROCESSED',
-      );
       return {
         eventId: ev.providerEventId,
         eventKind: ev.eventKind,
@@ -201,10 +216,11 @@ export class InstagramInboundService {
     }
 
     if (ev.eventKind === 'MESSAGE_REACTION' && ev.reactionTargetMid) {
-      const targetMsg = await this.prisma.businessMessage.findFirst({
+      const targetMsg = await tx.businessMessage.findFirst({
         where: {
           organizationId,
           providerMessageId: ev.reactionTargetMid,
+          conversation: { channelAccountId: channelAccount.id },
         },
       });
       if (targetMsg) {
@@ -230,22 +246,16 @@ export class InstagramInboundService {
             },
           ];
         }
-        await this.prisma.businessMessage.update({
+        await tx.businessMessage.update({
           where: { id: targetMsg.id },
           data: { reactionSummaryJson: JSON.stringify(currentReactions) },
         });
-        this.gateway.publishEvent(organizationId, 'inbox:message', {
+        publish('inbox:message', {
           conversationId: targetMsg.conversationId,
           messageId: targetMsg.id,
           reactionUpdated: true,
         });
       }
-      await this.recordAttempt(
-        organizationId,
-        ev.providerEventId,
-        ev.rawRedacted,
-        'PROCESSED',
-      );
       return {
         eventId: ev.providerEventId,
         eventKind: ev.eventKind,
@@ -254,14 +264,15 @@ export class InstagramInboundService {
     }
 
     if (ev.eventKind === 'MESSAGE_EDIT' && ev.providerMessageId) {
-      const targetMsg = await this.prisma.businessMessage.findFirst({
+      const targetMsg = await tx.businessMessage.findFirst({
         where: {
           organizationId,
           providerMessageId: ev.providerMessageId,
+          conversation: { channelAccountId: channelAccount.id },
         },
       });
       if (targetMsg) {
-        await this.prisma.businessMessage.update({
+        await tx.businessMessage.update({
           where: { id: targetMsg.id },
           data: {
             bodyText: ev.bodyText || targetMsg.bodyText,
@@ -269,18 +280,12 @@ export class InstagramInboundService {
             editedAt: eventDate,
           },
         });
-        this.gateway.publishEvent(organizationId, 'inbox:message', {
+        publish('inbox:message', {
           conversationId: targetMsg.conversationId,
           messageId: targetMsg.id,
           edited: true,
         });
       }
-      await this.recordAttempt(
-        organizationId,
-        ev.providerEventId,
-        ev.rawRedacted,
-        'PROCESSED',
-      );
       return {
         eventId: ev.providerEventId,
         eventKind: ev.eventKind,
@@ -290,16 +295,10 @@ export class InstagramInboundService {
 
     if (ev.eventKind === 'MESSAGE_ECHO') {
       if (ev.providerMessageId) {
-        const existingMsg = await this.prisma.businessMessage.findFirst({
-          where: { organizationId, providerMessageId: ev.providerMessageId },
+        const existingMsg = await tx.businessMessage.findFirst({
+          where: { organizationId, providerMessageId: ev.providerMessageId, conversation: { channelAccountId: channelAccount.id } },
         });
         if (existingMsg) {
-          await this.recordAttempt(
-            organizationId,
-            ev.providerEventId,
-            ev.rawRedacted,
-            'PROCESSED',
-          );
           return {
             eventId: ev.providerEventId,
             eventKind: ev.eventKind,
@@ -310,7 +309,7 @@ export class InstagramInboundService {
         }
       }
       const threadId = ev.recipientScopedId || ev.senderScopedId || 'unknown';
-      const conv = await this.prisma.businessConversation.findUnique({
+      const conv = await tx.businessConversation.findUnique({
         where: {
           organizationId_channelAccountId_externalThreadId: {
             organizationId,
@@ -320,7 +319,7 @@ export class InstagramInboundService {
         },
       });
       if (conv) {
-        const echoMsg = await this.prisma.businessMessage.create({
+        const echoMsg = await tx.businessMessage.create({
           data: {
             organizationId,
             conversationId: conv.id,
@@ -336,7 +335,7 @@ export class InstagramInboundService {
             occurredAt: eventDate,
           },
         });
-        await this.prisma.businessConversation.update({
+        await tx.businessConversation.update({
           where: { id: conv.id },
           data: {
             lastMessagePreview: (ev.bodyText || '[Instagram Media]').slice(0, 140),
@@ -344,16 +343,10 @@ export class InstagramInboundService {
             lastOutboundAt: eventDate,
           },
         });
-        this.gateway.publishEvent(organizationId, 'inbox:message', {
+        publish('inbox:message', {
           conversationId: conv.id,
           messageId: echoMsg.id,
         });
-        await this.recordAttempt(
-          organizationId,
-          ev.providerEventId,
-          ev.rawRedacted,
-          'PROCESSED',
-        );
         return {
           eventId: ev.providerEventId,
           eventKind: ev.eventKind,
@@ -362,12 +355,6 @@ export class InstagramInboundService {
           messageId: echoMsg.id,
         };
       }
-      await this.recordAttempt(
-        organizationId,
-        ev.providerEventId,
-        ev.rawRedacted,
-        'PROCESSED',
-      );
       return {
         eventId: ev.providerEventId,
         eventKind: ev.eventKind,
@@ -375,10 +362,14 @@ export class InstagramInboundService {
       };
     }
 
-    const senderScopedId = ev.senderScopedId || `ig_unknown_${ev.providerEventId}`;
-    const defaultBranchId = channelAccount.branchAssignments[0]?.branchId ?? null;
+    const senderScopedId = ev.senderScopedId;
+    const assignments = channelAccount.branchAssignments;
+    const defaultAssignments = assignments.filter((assignment) => assignment.isDefault);
+    const defaultBranchId = assignments.length === 1
+      ? assignments[0].branchId
+      : defaultAssignments.length === 1 ? defaultAssignments[0].branchId : null;
 
-    let identity = await this.prisma.externalContactIdentity.findUnique({
+    let identity = await tx.externalContactIdentity.findUnique({
       where: {
         organizationId_channelType_externalScopedId: {
           organizationId,
@@ -394,7 +385,7 @@ export class InstagramInboundService {
       let matchReason: string | null = null;
       const usernameGuess = ev.senderUsername?.trim();
       if (usernameGuess) {
-        const contactMatch = await this.prisma.crmContact.findFirst({
+        const contactMatch = await tx.crmContact.findFirst({
           where: {
             organizationId,
             OR: [
@@ -411,7 +402,7 @@ export class InstagramInboundService {
         }
       }
 
-      identity = await this.prisma.externalContactIdentity.create({
+      identity = await tx.externalContactIdentity.create({
         data: {
           organizationId,
           channelType: MessagingChannelType.INSTAGRAM_META,
@@ -448,7 +439,7 @@ export class InstagramInboundService {
       : 24 * 60 * 60 * 1000;
     const candidateExpiry = new Date(eventDate.getTime() + windowDurationMs);
 
-    const existingConv = await this.prisma.businessConversation.findUnique({
+    const existingConv = await tx.businessConversation.findUnique({
       where: {
         organizationId_channelAccountId_externalThreadId: {
           organizationId,
@@ -477,8 +468,8 @@ export class InstagramInboundService {
 
     let detectedBranchId = existingConv?.branchId ?? defaultBranchId;
     if (!detectedBranchId) {
-      const branches = await this.prisma.branch.findMany({
-        where: { organizationId },
+      const branches = await tx.branch.findMany({
+        where: { organizationId, id: { in: assignments.map((assignment) => assignment.branchId) } },
         select: { id: true, code: true, name: true },
       });
       const lower = bodyText.toLowerCase();
@@ -495,7 +486,7 @@ export class InstagramInboundService {
       (ev.senderUsername ? `@${ev.senderUsername}` : `IG ${senderScopedId.slice(-6)}`);
 
     const conv = existingConv
-      ? await this.prisma.businessConversation.update({
+      ? await tx.businessConversation.update({
           where: { id: existingConv.id },
           data: {
             title: convTitle,
@@ -515,7 +506,7 @@ export class InstagramInboundService {
             status: existingConv.status === 'RESOLVED' ? 'OPEN' : existingConv.status,
           },
         })
-      : await this.prisma.businessConversation.create({
+      : await tx.businessConversation.create({
           data: {
             organizationId,
             branchId: detectedBranchId,
@@ -555,7 +546,7 @@ export class InstagramInboundService {
       else if (t === 'audio') messageKind = 'AUDIO';
     }
 
-    const msg = await this.prisma.businessMessage.create({
+    const msg = await tx.businessMessage.create({
       data: {
         organizationId,
         conversationId: conv.id,
@@ -574,8 +565,8 @@ export class InstagramInboundService {
     });
 
     let leadId = conv.leadId;
-    if (!leadId && !conv.customerId) {
-      const defaultStage = await this.prisma.crmPipelineStage.findFirst({
+    if (!leadId && !conv.customerId && detectedBranchId) {
+      const defaultStage = await tx.crmPipelineStage.findFirst({
         where: { organizationId },
         orderBy: { createdAt: 'asc' },
       });
@@ -583,11 +574,11 @@ export class InstagramInboundService {
         const contactForLead =
           conv.contactId ||
           (
-            await this.prisma.crmContact.create({
+            await tx.crmContact.create({
               data: {
                 organizationId,
                 branchId: detectedBranchId,
-                contactCode: `IG-${Date.now().toString(36).toUpperCase().slice(-6)}`,
+                contactCode: `IG-${randomUUID()}`,
                 fullName: convTitle,
                 createdByUserId: channelAccount.createdByUserId,
                 notes: `Instagram scoped ID: ${senderScopedId}`,
@@ -595,14 +586,14 @@ export class InstagramInboundService {
             })
           ).id;
 
-        const lead = await this.prisma.crmLeadRecord.create({
+        const lead = await tx.crmLeadRecord.create({
           data: {
             organizationId,
             branchId: detectedBranchId,
             contactId: contactForLead,
             pipelineId: defaultStage.pipelineId,
             currentStageId: defaultStage.id,
-            leadNumber: `LD-IG-${Date.now().toString(36).toUpperCase().slice(-6)}`,
+            leadNumber: `LD-IG-${randomUUID()}`,
             originalSource: 'INSTAGRAM',
             detectedIntent: classification.detectedIntent,
             status: 'OPEN',
@@ -614,7 +605,7 @@ export class InstagramInboundService {
         });
         leadId = lead.id;
 
-        await this.prisma.businessConversation.update({
+        await tx.businessConversation.update({
           where: { id: conv.id },
           data: {
             leadId: lead.id,
@@ -624,7 +615,7 @@ export class InstagramInboundService {
         });
 
         if (identity.linkStatus === 'UNLINKED') {
-          await this.prisma.externalContactIdentity.update({
+          await tx.externalContactIdentity.update({
             where: { id: identity.id },
             data: {
               contactId: contactForLead,
@@ -643,7 +634,7 @@ export class InstagramInboundService {
       ev.eventKind === 'STORY_REPLY' ||
       ev.eventKind === 'STORY_MENTION'
     ) {
-      await this.prisma.communicationReferral.create({
+      await tx.communicationReferral.create({
         data: {
           organizationId,
           channelAccountId: channelAccount.id,
@@ -668,38 +659,30 @@ export class InstagramInboundService {
 
     const optOutEval = this.consentService.evaluateOptOutSignal(bodyText);
     if (optOutEval.status === 'OPT_OUT_CLEAR') {
-      await this.consentService.recordDecision(
+      await this.consentService.recordOptOutTx(tx, {
         organizationId,
-        channelAccount.createdByUserId || 'SYSTEM',
-        {
-          action: 'OPT_OUT',
-          scope: ConsentScopeType.OPERATIONAL,
-          channelType: MessagingChannelType.INSTAGRAM_META,
-          contactId: conv.contactId ?? undefined,
-          customerId: conv.customerId ?? undefined,
-          reason: `Inbound Instagram opt-out phrase (${optOutEval.matchedPhrase ?? optOutEval.normalizedReason})`,
-        },
-      );
-      await this.prisma.businessConversation.update({
+        contactId: conv.contactId,
+        customerId: conv.customerId,
+        externalIdentityId: identity.id,
+        channelType: MessagingChannelType.INSTAGRAM_META,
+        scope: ConsentScopeType.OPERATIONAL,
+        source: 'INSTAGRAM_INBOUND',
+        sourceEventId: ev.providerEventId,
+        evidenceText: optOutEval.matchedPhrase ?? optOutEval.normalizedReason,
+      });
+      await tx.businessConversation.update({
         where: { id: conv.id },
         data: { categoryTag: 'OPTOUT' },
       });
     }
 
-    await this.recordAttempt(
-      organizationId,
-      ev.providerEventId,
-      ev.rawRedacted,
-      'PROCESSED',
-    );
-
-    this.gateway.publishEvent(organizationId, 'inbox:message', {
+    publish('inbox:message', {
       conversationId: conv.id,
       messageId: msg.id,
       channelType: MessagingChannelType.INSTAGRAM_META,
       windowSource,
     });
-    this.gateway.publishEvent(organizationId, 'inbox:conversation', {
+    publish('inbox:conversation', {
       conversationId: conv.id,
       channelType: MessagingChannelType.INSTAGRAM_META,
     });
@@ -714,15 +697,6 @@ export class InstagramInboundService {
     };
   }
 
-  private async recordAttempt(
-    _organizationId: string,
-    _providerEventId: string,
-    _payloadJson: Record<string, unknown>,
-    _status: string,
-  ) {
-    // Dedup is enforced via BusinessMessage.externalEventId for inbound/echo messages.
-  }
-
   async simulateInstagramWebhook(
     organizationId: string,
     channelAccountId: string,
@@ -732,6 +706,7 @@ export class InstagramInboundService {
       where: {
         id: channelAccountId,
         organizationId,
+        isSimulated: true,
         channelType: MessagingChannelType.INSTAGRAM_META,
       },
     });
@@ -742,7 +717,7 @@ export class InstagramInboundService {
       payload,
       channelAccountIdHint: acct.id,
       organizationIdHint: organizationId,
-      isSimulated: acct.isSimulated,
+      isSimulated: true,
     });
   }
 }
