@@ -3,6 +3,7 @@ import 'package:video_player/video_player.dart';
 import '../../core/config/app_config.dart';
 import '../../services/api_client.dart';
 import '../../theme/forge_theme.dart';
+import '../../visual/screens/exercise_library_screen.dart';
 import '../ai_coach/ai_form_coach_screen.dart';
 
 class ExercisesTab extends StatefulWidget {
@@ -226,20 +227,41 @@ class _ExercisesTabState extends State<ExercisesTab> {
                   'Exercises (${_exercises.length})',
                   style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800),
                 ),
-                FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: ForgeColors.lime,
-                    foregroundColor: ForgeColors.charcoal,
-                  ),
-                  onPressed: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => AiFormCoachScreen(api: widget.api),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    OutlinedButton.icon(
+                      key: const Key('exercises-library-btn'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: ForgeColors.charcoal,
                       ),
-                    );
-                  },
-                  icon: const Icon(Icons.videocam_outlined, size: 18),
-                  label: const Text('Form Sim'),
+                      onPressed: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) =>
+                                ExerciseLibraryScreen(api: widget.api),
+                          ),
+                        );
+                      },
+                      icon: const Icon(Icons.grid_view_rounded, size: 18),
+                      label: const Text('Library'),
+                    ),
+                    FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: ForgeColors.lime,
+                        foregroundColor: ForgeColors.charcoal,
+                      ),
+                      onPressed: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => AiFormCoachScreen(api: widget.api),
+                          ),
+                        );
+                      },
+                      icon: const Icon(Icons.videocam_outlined, size: 18),
+                      label: const Text('Form Sim'),
+                    ),
+                  ],
                 ),
               ],
             ),

@@ -4,6 +4,7 @@ import '../../core/storage/sync_service.dart';
 import '../../models/user_role.dart';
 import '../../services/api_client.dart';
 import '../../theme/forge_theme.dart';
+import '../../visual/screens/nutrition_screen.dart';
 
 class LearnTab extends StatefulWidget {
   const LearnTab({
@@ -200,11 +201,33 @@ class _LearnTabState extends State<LearnTab> {
 
     return Column(
       children: [
-        const Padding(
-          padding: EdgeInsets.fromLTRB(18, 12, 18, 6),
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: Text('Learn & Tools', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800)),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(18, 12, 18, 6),
+          child: Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'Learn & Tools',
+                  style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800),
+                ),
+              ),
+              OutlinedButton.icon(
+                key: const Key('learn-nutrition-btn'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: ForgeColors.charcoal,
+                  visualDensity: VisualDensity.compact,
+                ),
+                onPressed: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => NutritionScreen(api: widget.api),
+                    ),
+                  );
+                },
+                icon: const Icon(Icons.restaurant_menu, size: 16),
+                label: const Text('Nutrition'),
+              ),
+            ],
           ),
         ),
         SizedBox(

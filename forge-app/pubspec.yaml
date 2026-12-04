@@ -30,3 +30,17 @@ flutter:
   uses-material-design: true
   assets:
     - assets/auth/
+    - assets/forge_visual/avatars/
+    - assets/forge_visual/athletes/
+    - assets/forge_visual/exercise_photos/
+    - assets/forge_visual/anatomy/
+    - assets/forge_visual/food_photos/
+    - assets/forge_visual/ingredients/
+    - assets/forge_visual/assistant/
+    - assets/forge_visual/icons/navigation/
+    - assets/forge_visual/icons/nutrition/
+    - assets/forge_visual/icons/scanner/
+    - assets/forge_visual/icons/settings/
+    - assets/forge_visual/icons/achievements/
+    - assets/forge_visual/icons/fitness/
+    - assets/forge_visual/icons/assistant/

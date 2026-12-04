@@ -3,18 +3,21 @@ import '../../core/storage/sync_service.dart';
 import '../../models/user_role.dart';
 import '../../services/api_client.dart';
 import '../../theme/forge_theme.dart';
+import '../../visual/screens/profile_screen.dart';
 import 'member_portal_screen.dart';
 
 class SettingsTab extends StatefulWidget {
   const SettingsTab({
     super.key,
     required this.session,
+    required this.api,
     required this.sync,
     required this.onSessionUpdated,
     required this.onLogout,
   });
 
   final ForgeSession session;
+  final ForgeApiClient api;
   final SyncService sync;
   final Future<void> Function(ForgeSession updated) onSessionUpdated;
   final Future<void> Function({bool deleteAccount}) onLogout;
@@ -120,6 +123,31 @@ class _SettingsTabState extends State<SettingsTab> {
                   '${widget.session.email ?? widget.session.phone ?? widget.session.userId}\nRole: Individual Member (Pilot)',
                 ),
                 isThreeLine: true,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Card(
+              child: ListTile(
+                key: const Key('settings-profile-btn'),
+                leading: const Icon(Icons.badge_outlined, color: ForgeColors.charcoal),
+                title: const Text(
+                  'Training Profile',
+                  style: TextStyle(fontWeight: FontWeight.w800),
+                ),
+                subtitle: const Text(
+                  'Your stats, streak and volume from completed sessions',
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => ProfileScreen(
+                        api: widget.api,
+                        session: widget.session,
+                      ),
+                    ),
+                  );
+                },
               ),
             ),
             const SizedBox(height: 10),
