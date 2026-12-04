@@ -154,6 +154,8 @@ enum JournalSourceType {
   STOCK_ISSUE
   STOCK_COUNT
   RETAIL_SALE
+  EQUIPMENT_CAPITALIZATION
+  EQUIPMENT_DISPOSAL
 }
 
 enum FinancialAccountKind {
@@ -779,6 +781,9 @@ enum AutomationWorkflowExecutionStatus {
 }
 
 model User {
+  equipmentCreated EquipmentAsset[]
+  equipmentMaintenance EquipmentMaintenance[]
+  equipmentPostings EquipmentPosting[]
   postedRetailSales RetailSale[]
   stockOperations StockOperation[]
   inventoryTransfers InventoryTransfer[]
@@ -1159,6 +1164,7 @@ model LegalEntity {
 }
 
 model Branch {
+  equipment EquipmentAsset[]
   purchaseRequests PurchaseRequest[]
   id             String       @id @default(cuid())
   organizationId String
@@ -1885,6 +1891,7 @@ model FinancialDocumentReference {
 }
 
 model JournalEntry {
+  equipmentPostings EquipmentPosting[]
   retailSale RetailSale?
   stockOperation StockOperation?
   inventoryTransfer InventoryTransfer?
@@ -5927,4 +5934,83 @@ model RetailSaleLine {
   movement StockMovement?
 
   @@unique([saleId, productId])
+}
+
+enum EquipmentAssetStatus {
+  ACTIVE
+  OUT_OF_SERVICE
+  DISPOSED
+}
+
+enum EquipmentPostingKind {
+  CAPITALIZATION
+  DEPRECIATION
+  DISPOSAL
+}
+
+model EquipmentAsset {
+  id                 String @id @default(cuid())
+  organizationId     String
+  branchId           String
+  createdById        String
+  assetTag           String
+  name               String
+  serialNumber       String?
+  createdAt          DateTime @default(now())
+  status             EquipmentAssetStatus @default(ACTIVE)
+  capitalizedOn      DateTime? @db.Date
+  disposedOn         DateTime? @db.Date
+  acquisitionMinor   BigInt?
+  residualMinor      BigInt?
+  usefulLifeMonths   Int?
+  accumulatedMinor   BigInt @default(0)
+  depreciatedMonths  Int @default(0)
+
+  branch      Branch @relation(fields: [organizationId, branchId], references: [organizationId, id], onDelete: Restrict)
+  createdBy   User @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  maintenance EquipmentMaintenance[]
+  postings    EquipmentPosting[]
+
+  @@unique([organizationId, assetTag])
+  @@index([organizationId, branchId, id])
+}
+
+model EquipmentMaintenance {
+  id              String @id @default(cuid())
+  equipmentId     String
+  recordedById    String
+  idempotencyKey  String
+  requestHash     String
+  title           String
+  detail          String?
+  serviceDate     DateTime @db.Date
+  nextServiceDate DateTime? @db.Date
+  resultingStatus EquipmentAssetStatus
+  createdAt       DateTime @default(now())
+
+  equipment EquipmentAsset @relation(fields: [equipmentId], references: [id], onDelete: Restrict)
+  recordedBy User @relation(fields: [recordedById], references: [id], onDelete: Restrict)
+
+  @@unique([equipmentId, idempotencyKey])
+  @@index([equipmentId, id])
+}
+
+model EquipmentPosting {
+  id                 String @id @default(cuid())
+  equipmentId        String
+  postedById         String
+  idempotencyKey     String
+  requestHash        String
+  kind               EquipmentPostingKind
+  postingDate        DateTime @db.Date
+  amountMinor        BigInt
+  journalId          String? @unique
+  createdAt          DateTime @default(now())
+
+  equipment EquipmentAsset @relation(fields: [equipmentId], references: [id], onDelete: Restrict)
+  postedBy  User @relation(fields: [postedById], references: [id], onDelete: Restrict)
+  journal   JournalEntry? @relation(fields: [journalId], references: [id], onDelete: Restrict)
+
+  @@unique([equipmentId, idempotencyKey])
+  @@unique([equipmentId, kind, postingDate])
 }

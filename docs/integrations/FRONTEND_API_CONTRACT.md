@@ -84,3 +84,18 @@ Under the warehouse path above, `POST /issues` requires `INVENTORY_WRITE`. Send 
 ## Retail sales
 
 Under the warehouse path above, GET and POST `/retail-sales` require `RETAIL_SALE_POST`. POST accepts `{idempotencyKey, financialAccountId, postingDate, paymentReference?, lines: [{productId, quantityMilli, unitPriceMinor}]}`. It records an already-collected, tax-free retail sale against an authorized cash or bank account. It returns the retail document number, sales total, COGS and journal ID. The journal records cash or bank, merchandise revenue and moving-average COGS in one transaction with the stock deduction. GET uses an optional `after` cursor. This endpoint does not initiate a payment or send an invoice.
+
+## Equipment and fixed assets
+
+Use `/owner/organizations/:orgId/branches/:branchId/equipment`. Register an asset with `{assetTag, name, serialNumber?}`. Equipment read access exposes operational fields only. Maintenance accepts `{idempotencyKey, date, title, detail?, nextServiceDate?, resultingStatus}` under `/:id/maintenance`. Valid resulting statuses are `ACTIVE` and `OUT_OF_SERVICE`.
+
+Owners and accountants with `EQUIPMENT_FINANCE` can use the following endpoints:
+
+| Method and path | Contract |
+| --- | --- |
+| GET /:id/financials | Returns cost, residual, accumulated depreciation, carrying value and linked posting records. |
+| POST /:id/capitalization | Send `{idempotencyKey, date, acquisitionMinor, residualMinor, usefulLifeMonths, financialAccountId}`. Records a paid acquisition already made through the designated cash or bank account. |
+| POST /:id/depreciation | Send `{idempotencyKey, date}` on the next scheduled month-end. Straight-line depreciation begins with the first full month of service. The first month qualifies when service starts on day one. |
+| POST /:id/disposal | Send `{idempotencyKey, date, proceedsMinor, financialAccountId?}`. Provide a cash or bank account for proceeds greater than zero. Earlier months must be depreciated before disposal. |
+
+Amounts are decimal strings. Financial postings use the existing journal engine and fiscal-period guard. Write-down methods, automated monthly jobs and unpaid capitalization remain open.

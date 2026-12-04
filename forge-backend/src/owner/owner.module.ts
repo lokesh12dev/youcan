@@ -34,6 +34,8 @@ import { InstagramOAuthIdentityService } from './communication/instagram-oauth-i
 import { InstagramPolicyService } from './communication/instagram-policy.service';
 import { OpenWaWebhookController } from './communication/openwa-webhook.controller';
 import { OwnerDashboardController } from './dashboard/owner-dashboard.controller';
+import { EquipmentController } from './equipment/equipment.controller';
+import { EquipmentService } from './equipment/equipment.service';
 import { AttachmentsService } from './finance/attachments.service';
 import { BankingService } from './finance/banking.service';
 import { BillingService } from './finance/billing.service';
@@ -82,6 +84,7 @@ import { OwnerRbacGuard } from './rbac/owner-rbac.guard';
     AccountingController,
     FinanceController,
     InventoryController,
+    EquipmentController,
     StockTransferController,
     StockOperationController,
     RetailSaleController,
@@ -103,6 +106,7 @@ import { OwnerRbacGuard } from './rbac/owner-rbac.guard';
     PurchaseBillService,
     OwnerAccessService,
     OwnerRbacGuard,
+    EquipmentService,
     StockTransferService,
     StockOperationService,
     RetailSaleService,

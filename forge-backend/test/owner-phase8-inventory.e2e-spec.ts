@@ -458,4 +458,101 @@ describe('Owner inventory setup', () => {
       where: { warehouse: { organizationId: org.id } }, _sum: { stockValueMinor: true },
     }))._sum.stockValueMinor).toBe(116n);
   });
+
+  it('keeps the equipment register scoped and posts capitalization, depreciation and disposal once', async () => {
+    const owner = await account('OWNER');
+    const technician = await account('CLIENT');
+    const otherOwner = await account('OWNER');
+    const org = await organization(owner.token);
+    await prisma.orgMembership.create({
+      data: {
+        organizationId: org.id, userId: technician.id, role: 'INVENTORY_MANAGER',
+        scopeMode: 'SELECTED_BRANCHES', branchScopes: { create: { branchId: org.branchId } },
+      },
+    });
+    const branch = await prisma.branch.findUniqueOrThrow({ where: { id: org.branchId } });
+    const base = `/owner/organizations/${org.id}`;
+    const initialization = await api(`${base}/accounting/initialize`, owner.token, { legalEntityId: branch.legalEntityId });
+    expect(initialization.status).toBe(201);
+    const periods = await prisma.fiscalPeriod.findMany({
+      where: { legalEntityId: branch.legalEntityId }, orderBy: { startDate: 'asc' }, take: 3,
+    });
+    const first = periods[0].startDate.toISOString().slice(0, 10);
+    const monthOneEnd = periods[0].endDate.toISOString().slice(0, 10);
+    const monthTwoEnd = periods[1].endDate.toISOString().slice(0, 10);
+    const disposalDate = periods[2].startDate.toISOString().slice(0, 10);
+    const bank = await api(`${base}/finance/banking/accounts?legalEntityId=${branch.legalEntityId}`, owner.token);
+    const bankId = bank.body.accounts.find((item: { glAccountCode: string }) => item.glAccountCode === '1020').id;
+
+    const path = `${base}/branches/${org.branchId}/equipment`;
+    const record = { assetTag: ' treadmill-01 ', name: 'Treadmill', serialNumber: 'QAEQ-1234' };
+    const registered = await api(path, technician.token, record);
+    expect(registered.status).toBe(201);
+    expect(registered.body).toMatchObject({ assetTag: 'TREADMILL-01', status: 'ACTIVE' });
+    expect((await api(path, technician.token, record)).status).toBe(409);
+    expect((await api(path, otherOwner.token)).status).toBe(403);
+    expect((await api(path, technician.token)).body.items[0]).not.toHaveProperty('acquisitionMinor');
+
+    const detail = `${path}/${registered.body.id}`;
+    const maintenance = {
+      idempotencyKey: 'qa-maint-fix-01', date: first, title: 'Belt inspection', nextServiceDate: monthOneEnd,
+      resultingStatus: 'OUT_OF_SERVICE',
+    };
+    const inspected = await api(`${detail}/maintenance`, technician.token, maintenance);
+    expect(inspected.status).toBe(201);
+    expect((await api(`${detail}/maintenance`, technician.token, maintenance)).body.id).toBe(inspected.body.id);
+    expect((await api(path, technician.token)).body.items[0].status).toBe('OUT_OF_SERVICE');
+    expect((await api(`${detail}/maintenance`, technician.token)).body.items).toHaveLength(1);
+
+    const capitalize = {
+      date: first, idempotencyKey: 'qa-capitalize-01', acquisitionMinor: '10001', residualMinor: '1000',
+      usefulLifeMonths: 3, financialAccountId: bankId,
+    };
+    expect((await api(`${detail}/financials`, technician.token)).status).toBe(403);
+    expect((await api(`${detail}/capitalization`, technician.token, capitalize)).status).toBe(403);
+    const posted = await api(`${detail}/capitalization`, owner.token, capitalize);
+    expect(posted.status).toBe(201);
+    expect(posted.body).toMatchObject({ amountMinor: '10001', kind: 'CAPITALIZATION' });
+    expect((await api(`${detail}/capitalization`, owner.token, capitalize)).body).toEqual(posted.body);
+
+    const disposal = {
+      date: disposalDate, idempotencyKey: 'qa-dispose-01', proceedsMinor: '4500', financialAccountId: bankId,
+    };
+    expect((await api(`${detail}/disposal`, owner.token, disposal)).status).toBe(409);
+    const depOne = { date: monthOneEnd, idempotencyKey: 'qa-deprec-01' };
+    const depTwo = { date: monthTwoEnd, idempotencyKey: 'qa-deprec-02' };
+    expect((await api(`${detail}/depreciation`, owner.token, depTwo)).status).toBe(409);
+    await prisma.fiscalPeriod.update({ where: { id: periods[0].id }, data: { status: 'LOCKED' } });
+    expect((await api(`${detail}/depreciation`, owner.token, depOne)).status).toBe(403);
+    await prisma.fiscalPeriod.update({ where: { id: periods[0].id }, data: { status: 'OPEN' } });
+    expect((await api(`${detail}/depreciation`, owner.token, depOne)).body.amountMinor).toBe('3000');
+    const concurrent = await Promise.all([
+      api(`${detail}/depreciation`, owner.token, depTwo), api(`${detail}/depreciation`, owner.token, depTwo),
+    ]);
+    expect(concurrent.map((result) => result.status)).toEqual([201, 201]);
+    expect(concurrent[0].body).toEqual(concurrent[1].body);
+    expect(concurrent[0].body.amountMinor).toBe('3001');
+    expect((await api(`${detail}/financials`, owner.token)).body).toMatchObject({
+      carryingMinor: '4000', accumulatedMinor: '6001',
+    });
+
+    const disposed = await api(`${detail}/disposal`, owner.token, disposal);
+    expect(disposed.status).toBe(201);
+    expect((await api(`${detail}/disposal`, owner.token, disposal)).body).toEqual(disposed.body);
+    const final = await api(`${detail}/financials`, owner.token);
+    expect(final.body).toMatchObject({ carryingMinor: '0', status: 'DISPOSED' });
+    expect(final.body.postings).toHaveLength(4);
+    expect((await api(`${detail}/maintenance`, technician.token, {
+      ...maintenance, idempotencyKey: 'qa-maint-after-01',
+    })).status).toBe(409);
+    const lines = await prisma.journalLine.findMany({
+      where: { journalEntryId: disposed.body.journalId }, include: { account: { select: { code: true } } },
+    });
+    expect(lines).toEqual(expect.arrayContaining([
+      expect.objectContaining({ creditPaise: 10001n, account: { code: '1510' } }),
+      expect.objectContaining({ debitPaise: 6001n, account: { code: '1519' } }),
+      expect.objectContaining({ debitPaise: 4500n, account: { code: '1020' } }),
+      expect.objectContaining({ creditPaise: 500n, account: { code: '4910' } }),
+    ]));
+  });
 });
