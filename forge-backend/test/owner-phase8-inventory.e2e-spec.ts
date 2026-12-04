@@ -496,18 +496,36 @@ describe('Owner inventory setup', () => {
       expect.objectContaining({ debitPaise: 1n, account: { code: '6140' } }),
       expect.objectContaining({ creditPaise: 23n, account: { code: '1200' } }),
     ]));
+    const gst = await prisma.taxCode.findUniqueOrThrow({
+      where: { legalEntityId_code: { legalEntityId: branch.legalEntityId, code: 'GST_18' } },
+    });
     const netBill = {
       ...bill, idempotencyKey: 'qa-return-net-bill', supplierInvoiceNumber: 'QA-Invoice-Net-Return',
-      postingDate: transferDate, totalMinor: '33',
-      lines: [{ receiptLineId: furtherReceipt.body.lines[0].id, quantityMilli: 1500, unitPriceMinor: '22', netMinor: '33' }],
+      postingDate: transferDate, totalMinor: '39',
+      lines: [{
+        receiptLineId: furtherReceipt.body.lines[0].id, quantityMilli: 1500, unitPriceMinor: '22',
+        netMinor: '33', taxMinor: '6', taxCodeId: gst.id,
+      }],
     };
     expect((await api(billPath, owner.token, { ...netBill, postingDate: openDate })).status).toBe(409);
     expect((await api(billPath, owner.token, {
       ...netBill, totalMinor: '55', lines: [{ ...netBill.lines[0], quantityMilli: 2500, netMinor: '55' }],
     })).status).toBe(409);
-    expect((await api(billPath, owner.token, netBill)).body).toMatchObject({
-      netMinor: '33', payable: { outstandingMinor: '33' },
+    expect((await api(billPath, owner.token, {
+      ...netBill, totalMinor: '38', lines: [{ ...netBill.lines[0], taxMinor: '5' }],
+    })).status).toBe(409);
+    const taxedBill = await api(billPath, owner.token, netBill);
+    expect(taxedBill.body).toMatchObject({
+      netMinor: '33', taxMinor: '6', totalMinor: '39', payable: { outstandingMinor: '39' },
     });
+    expect(await prisma.journalLine.findMany({
+      where: { journalEntryId: taxedBill.body.journalId }, include: { account: { select: { code: true } } },
+    })).toEqual(expect.arrayContaining([
+      expect.objectContaining({ debitPaise: 33n, account: { code: '2090' } }),
+      expect.objectContaining({ debitPaise: 3n, account: { code: '1320' } }),
+      expect.objectContaining({ debitPaise: 3n, account: { code: '1330' } }),
+      expect.objectContaining({ creditPaise: 39n, account: { code: '2010' } }),
+    ]));
     const finalValuation = await prisma.warehouseStock.aggregate({
       where: { warehouse: { organizationId: org.id } }, _sum: { stockValueMinor: true },
     });
@@ -517,6 +535,25 @@ describe('Owner inventory setup', () => {
     });
     expect(finalValuation._sum.stockValueMinor).toBe(173n);
     expect(finalInventoryGl._sum.debitPaise! - finalInventoryGl._sum.creditPaise!).toBe(173n);
+
+    const interstateTax = await prisma.taxCode.findUniqueOrThrow({
+      where: { legalEntityId_code: { legalEntityId: branch.legalEntityId, code: 'IGST_18' } },
+    });
+    const taxedSale = await api(salesPath, owner.token, {
+      ...sale, idempotencyKey: 'qa-retail-taxed-01',
+      lines: [{ ...sale.lines[0], unitPriceMinor: '1000', taxCodeId: interstateTax.id }],
+    });
+    expect(taxedSale.status).toBe(201);
+    expect(taxedSale.body).toMatchObject({ totalMinor: '1180', taxMinor: '180', cogsMinor: '23' });
+    expect(await prisma.journalLine.findMany({
+      where: { journalEntryId: taxedSale.body.journalId }, include: { account: { select: { code: true } } },
+    })).toEqual(expect.arrayContaining([
+      expect.objectContaining({ debitPaise: 1180n, account: { code: '1020' } }),
+      expect.objectContaining({ creditPaise: 1000n, account: { code: '4110' } }),
+      expect.objectContaining({ creditPaise: 180n, account: { code: '2230' } }),
+      expect.objectContaining({ debitPaise: 23n, account: { code: '5010' } }),
+      expect.objectContaining({ creditPaise: 23n, account: { code: '1200' } }),
+    ]));
   });
 
   it('keeps the equipment register scoped and posts capitalization, depreciation and disposal once', async () => {

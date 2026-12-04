@@ -15,6 +15,10 @@ class RetailSaleLineDto {
 
   @Matches(/^(0|[1-9]\d{0,11})$/)
   unitPriceMinor: string;
+
+  @IsOptional()
+  @Matches(/^[a-z0-9]{20,32}$/)
+  taxCodeId?: string;
 }
 
 export class CreateRetailSaleDto {

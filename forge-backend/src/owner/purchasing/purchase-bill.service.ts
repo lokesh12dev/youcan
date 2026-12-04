@@ -6,6 +6,7 @@ import { AccountingPostingService } from '../accounting/accounting-posting.servi
 import { parseIsoDateStrict } from '../accounting/accounting.types';
 import { OwnerAuditService } from '../audit/owner-audit.service';
 import { allocateOperationalNumberTx } from '../finance/finance.helpers';
+import { inventoryTax } from '../inventory/inventory-tax';
 import { lockSupplierPurchasing } from './purchase-locks';
 import { CreatePurchaseBillDto } from './purchase-bill.dto';
 
@@ -18,18 +19,18 @@ type Bill = Prisma.PurchaseBillGetPayload<{ include: typeof billDetails }>;
 
 function serializeBill({
   idempotencyKey: _key, requestHash: _hash, supplierInvoiceKey: _invoiceKey,
-  netMinor, lines, payable, ...bill
+  netMinor, taxMinor, lines, payable, ...bill
 }: Bill) {
   return {
     ...bill,
-    netMinor: netMinor.toString(),
+    netMinor: netMinor.toString(), taxMinor: taxMinor.toString(), totalMinor: (netMinor + taxMinor).toString(),
     status: 'POSTED',
     payable: {
       documentNumber: payable.documentNumber, status: payable.status,
       outstandingMinor: payable.outstandingPaise.toString(),
     },
-    lines: lines.map(({ invoicedUnitPriceMinor, netMinor: lineNet, ...line }) => ({
-      ...line, invoicedUnitPriceMinor: invoicedUnitPriceMinor.toString(), netMinor: lineNet.toString(),
+    lines: lines.map(({ invoicedUnitPriceMinor, netMinor: lineNet, taxMinor: lineTax, ...line }) => ({
+      ...line, invoicedUnitPriceMinor: invoicedUnitPriceMinor.toString(), netMinor: lineNet.toString(), taxMinor: lineTax.toString(),
     })),
   };
 }
@@ -55,12 +56,14 @@ export class PurchaseBillService {
     if (dueDate < invoiceDate || postingDate < invoiceDate) {
       throw new BadRequestException('Due date and posting date must be on or after the invoice date.');
     }
-    const lines = dto.lines.map(({ receiptLineId, quantityMilli, unitPriceMinor, netMinor }) => ({
-      receiptLineId, quantityMilli, unitPriceMinor, netMinor,
+    const lines = dto.lines.map(({ receiptLineId, quantityMilli, unitPriceMinor, netMinor, taxCodeId, taxMinor }) => ({
+      receiptLineId, quantityMilli, unitPriceMinor, netMinor, taxCodeId: taxCodeId ?? null, taxMinor: taxMinor ?? '0',
     })).sort((a, b) => a.receiptLineId.localeCompare(b.receiptLineId));
     const inputTotal = BigInt(dto.totalMinor);
     const requestHash = createHash('sha256').update(JSON.stringify({
-      supplierInvoiceKey, invoiceDate, dueDate, postingDate, totalMinor: dto.totalMinor, lines,
+      supplierInvoiceKey, invoiceDate, dueDate, postingDate, totalMinor: dto.totalMinor,
+      lines: lines.map(({ taxCodeId, taxMinor, ...line }) => taxCodeId || taxMinor !== '0'
+        ? { ...line, taxCodeId, taxMinor } : line),
     })).digest('hex');
 
     return this.prisma.$transaction(async (tx) => {
@@ -117,15 +120,20 @@ export class PurchaseBillService {
         }
         return {
           receiptLineId: line.receiptLineId, invoicedQuantityMilli: line.quantityMilli,
-          invoicedUnitPriceMinor: receiptLine.orderLine.unitPriceMinor, netMinor: matchedCost,
+          invoicedUnitPriceMinor: receiptLine.orderLine.unitPriceMinor, netMinor: matchedCost, taxCodeId: line.taxCodeId,
         };
       });
       const netMinor = matched.reduce((sum, line) => sum + line.netMinor, 0n);
-      if (netMinor <= 0n || netMinor !== inputTotal) {
-        throw new ConflictException('Invoice total must equal the positive matched receipt cost.');
+      const legalEntityId = order.request.branch.legalEntityId;
+      const { amounts, journalLines, totalTax } = await inventoryTax(tx, legalEntityId, 'INPUT', matched);
+      const totalMinor = netMinor + totalTax;
+      if (lines.some((line, index) => BigInt(line.taxMinor) !== amounts[index])) {
+        throw new ConflictException('Invoice tax differs from the matched lines and selected tax codes.');
+      }
+      if (netMinor <= 0n || totalMinor !== inputTotal) {
+        throw new ConflictException('Invoice total must equal the positive matched receipt cost plus tax.');
       }
 
-      const legalEntityId = order.request.branch.legalEntityId;
       const documentNumber = await allocateOperationalNumberTx(tx, scope.organizationId, legalEntityId, 'PBL', 'PBL');
       const id = randomUUID();
       const journal = await this.posting.postInternalEventInTx(tx, {
@@ -135,20 +143,22 @@ export class PurchaseBillService {
         description: `Purchase bill ${documentNumber}`, referenceNumber: supplierInvoiceNumber,
         lines: [
           { accountCode: '2090', debitPaise: netMinor },
-          { accountCode: '2010', creditPaise: netMinor },
+          ...journalLines,
+          { accountCode: '2010', creditPaise: totalMinor },
         ],
       });
       const payable = await tx.payableDocument.create({
         data: {
           ...scope, legalEntityId, supplierId: order.supplierId, vendorName: order.supplierName,
-          issueDate: postingDate, dueDate, documentNumber, totalPaise: netMinor, outstandingPaise: netMinor,
+          issueDate: postingDate, dueDate, documentNumber, totalPaise: totalMinor, outstandingPaise: totalMinor,
         },
       });
       const bill = await tx.purchaseBill.create({
         data: {
           id, orderId, supplierId: order.supplierId, payableId: payable.id, journalId: journal.journal.id,
           postedById: actorUserId, idempotencyKey: dto.idempotencyKey, requestHash,
-          supplierInvoiceNumber, supplierInvoiceKey, invoiceDate, dueDate, postingDate, netMinor, lines: { create: matched },
+          supplierInvoiceNumber, supplierInvoiceKey, invoiceDate, dueDate, postingDate, netMinor, taxMinor: totalTax,
+          lines: { create: matched.map((line, index) => ({ ...line, taxMinor: amounts[index] })) },
         },
         include: billDetails,
       });

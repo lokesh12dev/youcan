@@ -1,6 +1,6 @@
 import { Type } from 'class-transformer';
 import {
-  ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsInt, IsString,
+  ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsInt, IsOptional, IsString,
   Matches, Max, MaxLength, Min, ValidateNested,
 } from 'class-validator';
 
@@ -18,6 +18,14 @@ class PurchaseBillLineDto {
 
   @Matches(/^(0|[1-9]\d{0,17})$/)
   netMinor: string;
+
+  @IsOptional()
+  @Matches(/^[a-z0-9]{20,32}$/)
+  taxCodeId?: string;
+
+  @IsOptional()
+  @Matches(/^(0|[1-9]\d{0,17})$/)
+  taxMinor?: string;
 }
 
 export class CreatePurchaseBillDto {

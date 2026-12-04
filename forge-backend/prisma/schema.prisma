@@ -1770,6 +1770,8 @@ model AccountingSettings {
 }
 
 model TaxCode {
+  purchaseBillLines PurchaseBillLine[]
+  retailSaleLines RetailSaleLine[]
   id                  String   @id @default(cuid())
   organizationId      String
   legalEntityId       String
@@ -5794,6 +5796,7 @@ model StockMovement {
 }
 
 model PurchaseBill {
+  taxMinor BigInt @default(0)
   id                    String    @id @default(cuid())
   orderId               String
   payableId             String    @unique
@@ -5823,6 +5826,9 @@ model PurchaseBill {
 }
 
 model PurchaseBillLine {
+  taxMinor BigInt @default(0)
+  taxCodeId String?
+  taxCode TaxCode? @relation(fields: [taxCodeId], references: [id], onDelete: Restrict)
   id             String @id @default(cuid())
   billId         String
   receiptLineId  String @unique
@@ -5900,6 +5906,7 @@ model StockOperationLine {
 }
 
 model RetailSale {
+  taxMinor BigInt @default(0)
   id                  String   @id @default(cuid())
   warehouseId         String
   financialAccountId  String
@@ -5926,6 +5933,9 @@ model RetailSale {
 }
 
 model RetailSaleLine {
+  taxMinor BigInt @default(0)
+  taxCodeId String?
+  taxCode TaxCode? @relation(fields: [taxCodeId], references: [id], onDelete: Restrict)
   id                String @id @default(cuid())
   saleId            String
   productId         String

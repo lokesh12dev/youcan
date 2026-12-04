@@ -7,6 +7,7 @@ import { AccountingPostingService, InternalAccountingLineInput } from '../accoun
 import { parseIsoDateStrict } from '../accounting/accounting.types';
 import { OwnerAuditService } from '../audit/owner-audit.service';
 import { allocateOperationalNumberTx } from '../finance/finance.helpers';
+import { inventoryTax } from './inventory-tax';
 import { assertStockPostingOrder, lockWarehouses, prorateStockValue } from './stock-locks';
 import { CreateRetailSaleDto } from './retail-sale.dto';
 
@@ -14,12 +15,12 @@ type RetailScope = { organizationId: string; branchId: string; warehouseId: stri
 const saleDetails = { lines: { orderBy: { sku: 'asc' as const } } } satisfies Prisma.RetailSaleInclude;
 
 function serializeSale({
-  idempotencyKey: _key, requestHash: _hash, totalMinor, cogsMinor, lines, ...sale
+  idempotencyKey: _key, requestHash: _hash, totalMinor, cogsMinor, taxMinor, lines, ...sale
 }: Prisma.RetailSaleGetPayload<{ include: typeof saleDetails }>) {
   return {
-    ...sale, totalMinor: totalMinor.toString(), cogsMinor: cogsMinor.toString(),
-    lines: lines.map(({ totalMinor: revenue, cogsMinor: cost, unitPriceMinor, ...line }) => ({
-      ...line, totalMinor: revenue.toString(), cogsMinor: cost.toString(), unitPriceMinor: unitPriceMinor.toString(),
+    ...sale, totalMinor: totalMinor.toString(), cogsMinor: cogsMinor.toString(), taxMinor: taxMinor.toString(),
+    lines: lines.map(({ totalMinor: revenue, cogsMinor: cost, unitPriceMinor, taxMinor: tax, ...line }) => ({
+      ...line, totalMinor: revenue.toString(), cogsMinor: cost.toString(), unitPriceMinor: unitPriceMinor.toString(), taxMinor: tax.toString(),
     })),
   };
 }
@@ -36,10 +37,13 @@ export class RetailSaleService {
     const { warehouseId, organizationId, branchId } = scope;
     const postingDate = parseIsoDateStrict(dto.postingDate);
     const paymentReference = dto.paymentReference?.trim() || null;
-    const lines = dto.lines.map(({ productId, quantityMilli, unitPriceMinor }) => ({ productId, quantityMilli, unitPriceMinor }))
+    const lines = dto.lines.map(({ productId, quantityMilli, unitPriceMinor, taxCodeId }) => ({
+      productId, quantityMilli, unitPriceMinor, taxCodeId: taxCodeId ?? null,
+    }))
       .sort((a, b) => a.productId.localeCompare(b.productId));
     const requestHash = createHash('sha256').update(JSON.stringify({
-      financialAccountId: dto.financialAccountId, postingDate, paymentReference, lines,
+      financialAccountId: dto.financialAccountId, postingDate, paymentReference,
+      lines: lines.map(({ taxCodeId, ...line }) => taxCodeId ? { ...line, taxCodeId } : line),
     })).digest('hex');
 
     return this.prisma.$transaction(async (tx) => {
@@ -81,21 +85,25 @@ export class RetailSaleService {
         const unitPriceMinor = BigInt(line.unitPriceMinor);
         return {
           productId: line.productId, sku: balance.product.sku, productName: balance.product.name,
-          quantityMilli: line.quantityMilli, unitPriceMinor,
+          quantityMilli: line.quantityMilli, unitPriceMinor, taxCodeId: line.taxCodeId,
           totalMinor: MoneyHelper.roundHalfUpDivision(unitPriceMinor * quantity, 1000n),
           cogsMinor: prorateStockValue(balance.stockValueMinor, quantity, balance.quantityMilli),
         };
       });
-      const totalMinor = saleLines.reduce((sum, line) => sum + line.totalMinor, 0n);
+      const revenue = saleLines.reduce((sum, line) => sum + line.totalMinor, 0n);
+      const { amounts, journalLines: taxLines, totalTax } = await inventoryTax(tx, legalEntityId, 'OUTPUT',
+        saleLines.map((line) => ({ taxCodeId: line.taxCodeId, netMinor: line.totalMinor })));
+      const totalMinor = revenue + totalTax;
       const cogsMinor = saleLines.reduce((sum, line) => sum + line.cogsMinor, 0n);
-      if (totalMinor <= 0n || totalMinor + cogsMinor > 9_223_372_036_854_775_807n) {
+      if (revenue <= 0n || totalMinor + cogsMinor > 9_223_372_036_854_775_807n) {
         throw new BadRequestException('Retail sale total or journal amount is outside the supported range.');
       }
       const id = randomUUID();
       const documentNumber = await allocateOperationalNumberTx(tx, organizationId, legalEntityId, 'RTL', 'RTL');
       const journalLines: InternalAccountingLineInput[] = [
         { accountCode: financialAccount.glAccount.code, debitPaise: totalMinor },
-        { accountCode: '4110', creditPaise: totalMinor },
+        { accountCode: '4110', creditPaise: revenue },
+        ...taxLines,
       ];
       if (cogsMinor > 0n) journalLines.push(
         { accountCode: '5010', debitPaise: cogsMinor }, { accountCode: '1200', creditPaise: cogsMinor },
@@ -111,7 +119,10 @@ export class RetailSaleService {
         data: {
           id, warehouseId, financialAccountId: financialAccount.id, actorUserId, documentNumber,
           idempotencyKey: dto.idempotencyKey, requestHash, postingDate, paymentReference,
-          currency, totalMinor, cogsMinor, journalId: journal.journal.id, lines: { create: saleLines },
+          currency, totalMinor, cogsMinor, taxMinor: totalTax, journalId: journal.journal.id,
+          lines: { create: saleLines.map((line, index) => ({
+            ...line, taxMinor: amounts[index], totalMinor: line.totalMinor + amounts[index],
+          })) },
         },
         include: saleDetails,
       });
