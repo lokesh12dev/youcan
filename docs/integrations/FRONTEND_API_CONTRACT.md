@@ -41,7 +41,7 @@ Use client-side byte progress from the multipart request. Display 401 for invali
 
 The existing OAuth callback accepts a state once, for the initiating actor and approved branch. A reused state returns 409. A live code returns 403 while the live flag is off. Simulated health commands verified locally include `EXPIRE_TOKEN`, `REFRESH_TOKEN` and `DISCONNECT`. Health changes require access to the account's assigned branches. Existing organization and private member scopes remain in effect.
 
-The Meta lifecycle callbacks accept signed provider requests. A repeated payload returns the same confirmation. Deauthorization disconnects the channel. Data deletion creates a `RECEIVED` compliance request after credential revocation. Retention review, data purge and the public status page are pending.
+The Meta lifecycle callbacks accept signed provider requests. A repeated payload returns the same confirmation. Deauthorization disconnects the channel. Data deletion creates a `RECEIVED` compliance request after credential revocation. The callback URL now resolves to a code-gated backend status endpoint that returns only the request state. Retention review and data purge are pending.
 
 ## Purchase requests and orders
 

@@ -4,6 +4,7 @@ import {
   Controller,
   ForbiddenException,
   Get,
+  Header,
   Headers,
   HttpCode,
   HttpStatus,
@@ -17,7 +18,7 @@ import {
 } from '@nestjs/common';
 import * as crypto from 'crypto';
 import type { Request, Response } from 'express';
-import { OwnerConsoleOnly, Phase2Only, Public } from '../../auth/decorators';
+import { OwnerConsoleOnly, Phase2Only, Public, RateLimit } from '../../auth/decorators';
 import { InstagramTokenCryptoService } from '../messaging/instagram-token-crypto.service';
 import { InstagramInboundService } from './instagram-inbound.service';
 import { InstagramOAuthIdentityService } from './instagram-oauth-identity.service';
@@ -94,6 +95,14 @@ export class InstagramWebhookController {
       !this.cryptoSvc.verifyXHubSignature256(req.rawBody, signatureHeader, appSecret)) {
       throw new UnauthorizedException('Invalid or missing X-Hub-Signature-256.');
     }
+  }
+
+  @Public()
+  @RateLimit(20, 60)
+  @Header('Cache-Control', 'no-store')
+  @Get('data-deletion/status')
+  deletionStatus(@Query('code') code?: string) {
+    return this.oauthIdentityService.metaDeletionStatus(code);
   }
 
   @Public()

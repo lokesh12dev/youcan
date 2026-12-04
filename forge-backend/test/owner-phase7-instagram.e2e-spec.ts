@@ -380,6 +380,11 @@ describe('Owner Phase 7 Instagram & Unified Inbox E2E', () => {
     expect(responses.map((result) => result.status)).toEqual([200, 200]);
     expect(responses[0].body).toEqual(responses[1].body);
     expect(responses[0].body.revokedAccounts).toBe(1);
+    const statusUrl = new URL(responses[0].body.url);
+    const status = await api('GET', statusUrl.pathname + statusUrl.search);
+    expect(status).toMatchObject({ status: 200, body: { status: 'RECEIVED' } });
+    const unknown = await api('GET', statusUrl.pathname + '?code=fgdel_' + '0'.repeat(32));
+    expect(unknown.status).toBe(404);
     const requests = await prisma.dataDeletionRequest.findMany({
       where: { confirmationCode: responses[0].body.confirmation_code },
     });

@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { ChannelAccount, ChannelConnectionState, ConsentScopeType, OAuthAuthorizationAttempt } from '@prisma/client';
@@ -614,6 +615,7 @@ export class InstagramOAuthIdentityService {
       throw new UnauthorizedException('Invalid or tampered Meta signed_request signature.');
     }
 
+    const statusUrl = params.mode === 'DATA_DELETION' ? this.metaDeletionStatusUrl() : null;
     const externalUserId = String(decoded.user_id);
     const signedPayload = params.signedRequest.split('.')[1];
     const confirmationCode = 'fgdel_' + crypto.createHmac('sha256', appSecret)
@@ -659,13 +661,40 @@ export class InstagramOAuthIdentityService {
       return count;
     });
 
-    const baseStatusUrl =
-      (process.env.PUBLIC_WEB_ORIGIN || 'https://app.forgefitness.local').replace(/\/+$/, '');
-    return {
-      url: `${baseStatusUrl}/legal/meta-deletion?code=${confirmationCode}`,
-      confirmation_code: confirmationCode,
-      revokedAccounts,
-    };
+    if (statusUrl) {
+      statusUrl.searchParams.set('code', confirmationCode);
+      return { url: statusUrl.toString(), confirmation_code: confirmationCode, revokedAccounts };
+    }
+    return { revokedAccounts };
+  }
+
+  async metaDeletionStatus(code?: string) {
+    if (!code || !/^fgdel_(?:[0-9a-f]{32}|[0-9a-f]{16})$/.test(code)) {
+      throw new NotFoundException('Meta deletion confirmation was not found.');
+    }
+    const request = await this.prisma.dataDeletionRequest.findUnique({
+      where: { confirmationCode: code }, select: { provider: true, status: true },
+    });
+    if (request?.provider !== 'META_INSTAGRAM' || request.status === 'DEAUTHORIZED') {
+      throw new NotFoundException('Meta deletion confirmation was not found.');
+    }
+    // The previous format marked the credential revocation itself as a completed purge.
+    const purged = request.status === 'PURGED' && code.length === 'fgdel_'.length + 32;
+    return { status: purged ? 'PURGED' : 'RECEIVED' };
+  }
+
+  private metaDeletionStatusUrl() {
+    try {
+      const origin = new URL(process.env.META_DELETION_STATUS_ORIGIN || `http://127.0.0.1:${process.env.PORT || '3030'}`);
+      const isLoopback = ['localhost', '127.0.0.1', '[::1]'].includes(origin.hostname);
+      if (origin.username || origin.password || origin.pathname !== '/' || origin.search || origin.hash ||
+          (origin.protocol !== 'https:' && !(origin.protocol === 'http:' && isLoopback && !isInstagramLiveEnabled()))) {
+        throw new Error('Invalid public API origin.');
+      }
+      return new URL('/api/v1/webhooks/instagram/data-deletion/status', origin);
+    } catch {
+      throw new ServiceUnavailableException('Meta deletion status origin is not configured.');
+    }
   }
 
   // ---------- 2. EXTERNAL IDENTITY LINKING & CLIENT 360 REVIEW ----------
