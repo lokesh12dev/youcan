@@ -128,7 +128,7 @@ describe('Owner inventory setup', () => {
     })).toBe(1);
   });
 
-  it('orders an approved request and atomically reconciles concurrent partial receipts with stock and the ledger', async () => {
+  it('reconciles the concurrent order, partial receipts, matched bill and supplier payment through the ledger', async () => {
     const owner = await account('OWNER');
     const manager = await account('CLIENT');
     const outsideOwner = await account('OWNER');
@@ -271,5 +271,60 @@ describe('Owner inventory setup', () => {
       .toEqual({ debitPaise: 152n, creditPaise: 0n });
     expect(journals.find((row) => row.accountId === accounts.find((a) => a.code === '2090')?.id)?._sum)
       .toEqual({ debitPaise: 0n, creditPaise: 152n });
+
+    const billPath = receiptPath.replace(/receipts$/, 'bills');
+    const receipts = (await api(receiptPath, manager.token)).body.items;
+    const billLines = receipts.map((record: { lines: Array<{ id: string; quantityMilli: number; receivedCostMinor: string }> }) => ({
+      receiptLineId: record.lines[0].id, quantityMilli: record.lines[0].quantityMilli,
+      unitPriceMinor: '101', netMinor: record.lines[0].receivedCostMinor,
+    }));
+    const bill = {
+      idempotencyKey: 'qa-bill-001',
+      supplierInvoiceNumber: 'QA-Invoice-01',
+      invoiceDate: openDate, dueDate: closedDate, postingDate: openDate,
+      totalMinor: '152', lines: billLines,
+    };
+    expect((await api(billPath, manager.token, bill)).status).toBe(403);
+    expect((await api(billPath, outsideOwner.token, bill)).status).toBe(403);
+    expect((await api(billPath, owner.token, { ...bill, postingDate: closedDate })).status).toBe(403);
+    const mismatched = { ...bill, lines: [{ ...billLines[0], unitPriceMinor: '102' }, billLines[1]] };
+    expect((await api(billPath, owner.token, mismatched)).status).toBe(409);
+    expect(await prisma.payableDocument.count({ where: { organizationId: org.id } })).toBe(payablesBefore);
+
+    const billed = await Promise.all([api(billPath, owner.token, bill), api(billPath, owner.token, bill)]);
+    expect(billed.map((row) => row.status)).toEqual([201, 201]);
+    expect(billed[0].body).toEqual(billed[1].body);
+    const postedBill = billed[0].body;
+    expect(postedBill).toMatchObject({ status: 'POSTED', netMinor: '152', payable: { outstandingMinor: '152' } });
+    expect((await api(billPath, owner.token, { ...bill, idempotencyKey: 'qa-bill-002', supplierInvoiceNumber: 'qa-invoice-01' })).status).toBe(409);
+    expect((await api(billPath, owner.token, { ...bill, idempotencyKey: 'qa-bill-003', supplierInvoiceNumber: 'QA-Invoice-03' })).status).toBe(409);
+    expect((await api(billPath, owner.token)).body.items).toHaveLength(1);
+
+    const accountPath = `${base}/finance/banking/accounts?legalEntityId=${branch.legalEntityId}`;
+    const bankAccounts = await api(accountPath, owner.token);
+    expect(bankAccounts.status).toBe(200);
+    const bank = bankAccounts.body.accounts.find((entry: { glAccountCode: string }) => entry.glAccountCode === '1020');
+    expect(bank?.id).toBeDefined();
+    const paymentPath = `${base}/finance/debt/payables/${postedBill.payableId}/settle`;
+    const settlement = await api(paymentPath, owner.token, {
+      financialAccountId: bank.id, paymentDate: openDate, amountPaiseStr: '152',
+      method: 'BANK_TRANSFER', idempotencyKey: 'qa-bill-settle-01',
+    });
+    expect(settlement.status).toBe(201);
+    expect(settlement.body.payableStatus).toBe('PAID');
+    const ledgerPath = `${base}/finance/suppliers/${supplier.id}/ledger?asOf=${openDate}`;
+    expect((await api(ledgerPath, owner.token)).body).toMatchObject({
+      totalOutstanding: { amountPaiseStr: '0' },
+      items: [{ id: postedBill.payableId, statusAsOf: 'PAID' }],
+    });
+    const reconciled = await prisma.journalLine.groupBy({
+      where: {
+        journalEntry: { organizationId: org.id, status: 'POSTED' },
+        account: { code: { in: ['2010', '2090'] } },
+      },
+      by: ['accountId'], _sum: { debitPaise: true, creditPaise: true },
+    });
+    expect(reconciled).toHaveLength(2);
+    expect(reconciled.every(({ _sum }) => _sum.debitPaise === 152n && _sum.creditPaise === 152n)).toBe(true);
   });
 });

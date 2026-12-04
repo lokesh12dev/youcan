@@ -775,6 +775,7 @@ enum AutomationWorkflowExecutionStatus {
 }
 
 model User {
+  postedPurchaseBills PurchaseBill[]
   goodsReceived GoodsReceipt[]
   requestedPurchases PurchaseRequest[] @relation("PurchaseRequester")
   decidedPurchases PurchaseRequest[] @relation("PurchaseApprover")
@@ -1877,6 +1878,7 @@ model FinancialDocumentReference {
 }
 
 model JournalEntry {
+  purchaseBill PurchaseBill?
   goodsReceipt GoodsReceipt?
   id               String            @id @default(cuid())
   organizationId   String
@@ -2788,6 +2790,7 @@ model Refund {
 
 model SupplierContact {
   purchaseOrders PurchaseOrder[]
+  purchaseBills PurchaseBill[]
   id             String   @id @default(cuid())
   organizationId String
   legalEntityId  String
@@ -2920,6 +2923,7 @@ model RecurringExpenseTemplate {
 }
 
 model PayableDocument {
+  purchaseBill PurchaseBill?
   id               String    @id @default(cuid())
   organizationId   String
   legalEntityId    String
@@ -5647,6 +5651,7 @@ model PurchaseRequestLine {
 }
 
 model PurchaseOrder {
+  bills PurchaseBill[]
   receipts GoodsReceipt[]
   id             String   @id @default(cuid())
   requestId      String   @unique
@@ -5701,6 +5706,7 @@ model GoodsReceipt {
 }
 
 model GoodsReceiptLine {
+  billLine PurchaseBillLine?
   id                String @id @default(cuid())
   receiptId         String
   orderLineId       String
@@ -5745,4 +5751,47 @@ model StockMovement {
 
   @@index([warehouseId, createdAt])
   @@index([warehouseId, productId, postingDate])
+}
+
+model PurchaseBill {
+  id                    String    @id @default(cuid())
+  orderId               String
+  payableId             String    @unique
+  journalId             String    @unique
+  postedById            String
+  idempotencyKey        String
+  requestHash           String
+  supplierInvoiceNumber String
+  supplierInvoiceKey    String
+  supplierId            String
+  invoiceDate           DateTime  @db.Date
+  postingDate           DateTime  @db.Date
+  dueDate               DateTime  @db.Date
+  postedAt              DateTime  @default(now())
+  netMinor              BigInt
+
+  order    PurchaseOrder      @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  supplier SupplierContact    @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  payable  PayableDocument    @relation(fields: [payableId], references: [id], onDelete: Restrict)
+  journal  JournalEntry       @relation(fields: [journalId], references: [id], onDelete: Restrict)
+  postedBy User               @relation(fields: [postedById], references: [id], onDelete: Restrict)
+  lines    PurchaseBillLine[]
+
+  @@unique([orderId, idempotencyKey])
+  @@unique([supplierId, supplierInvoiceKey])
+  @@index([orderId, id])
+}
+
+model PurchaseBillLine {
+  id             String @id @default(cuid())
+  billId         String
+  receiptLineId  String @unique
+  invoicedQuantityMilli Int
+  invoicedUnitPriceMinor BigInt
+  netMinor       BigInt
+
+  bill        PurchaseBill      @relation(fields: [billId], references: [id], onDelete: Restrict)
+  receiptLine GoodsReceiptLine  @relation(fields: [receiptLineId], references: [id], onDelete: Restrict)
+
+  @@index([billId])
 }
