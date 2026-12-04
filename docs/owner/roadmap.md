@@ -14,8 +14,8 @@
 | **Phase 2** *(Done + Pre-Flight Hardened)* | Double-Entry Accounting Core (`46` COA accounts, SQL immutability/deferred triggers, Fiscal Periods, Opening Balances, 6 Reports, BFF `HttpOnly` Auth) | Verified |
 | **Phase 3** *(Done + Gate 4.1–4.5 Hardened)* | Financial Operations, Banking & Split-Pane Recon, Debt Center (`AR`/`AP`/`Loans`), Expenses & Budgets, Profit Tracker, Basic Membership Billing, GST Invoices, Payments, Credit Notes/Refunds, Binary PDFs & UPI Requests | Verified |
 | **Phase 4** *(Done)* | **Advanced Membership Lifecycle, Attendance, Personal Training Operations & Member Membership Portal** (Lifecycle State Machine, Renewals, Freezes/Unfreezes, Extensions, Upgrades/Downgrades, Cancellation, Access Control, Digital Membership Card, QR/Manual Attendance & Honest Occupancy, Trainer Assignment, PT Packages & Auditable Session-Credit Ledger + Accounting, Member Portal & Invitations, Phase 6 Reminder Preparation) | Verified |
-| **Phase 5** *(Next)* | CRM, Leads, Kanban Pipelines, Follow-Ups & Customer Relationship Management | Planned |
-| **Phase 6** | OpenWA, WhatsApp Electronic Invoices, Live Messaging & Automation | Planned |
+| **Phase 5** *(Done)* | **CRM, Contacts 360, Multi-Stage Kanban Pipelines, Tasks & SLA, Trial Bookings, Non-Posting Quotations, Simulated Multi-Language Triage & GL Lead-to-Member Conversion** (`5A`–`5F`) | Verified |
+| **Phase 6** *(Next)* | OpenWA, WhatsApp Electronic Invoices, Live Messaging & Automation | Planned |
 | **Phase 7** | Instagram Integration & Unified Business Inbox | Planned |
 | **Phase 8** | Purchasing (`PO -> GRN -> Bill`), Moving-Avg Inventory, Warehouse Management, Equipment Capitalization & Fixed Asset Depreciation | Planned |
 | **Phase 9** | HRMS, Attendance Punches, Payroll & Trainer Commissions Settlement | Planned |
