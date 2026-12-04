@@ -150,6 +150,7 @@ enum JournalSourceType {
   MEMBERSHIP_CANCELLATION
   PT_SESSION_DELIVERY
   GOODS_RECEIPT
+  STOCK_TRANSFER
 }
 
 enum FinancialAccountKind {
@@ -775,6 +776,7 @@ enum AutomationWorkflowExecutionStatus {
 }
 
 model User {
+  inventoryTransfers InventoryTransfer[]
   postedPurchaseBills PurchaseBill[]
   goodsReceived GoodsReceipt[]
   requestedPurchases PurchaseRequest[] @relation("PurchaseRequester")
@@ -1878,6 +1880,7 @@ model FinancialDocumentReference {
 }
 
 model JournalEntry {
+  inventoryTransfer InventoryTransfer?
   purchaseBill PurchaseBill?
   goodsReceipt GoodsReceipt?
   id               String            @id @default(cuid())
@@ -5500,6 +5503,8 @@ model InventoryProduct {
 }
 
 model InventoryWarehouse {
+  outboundTransfers InventoryTransfer[] @relation("SourceWarehouse")
+  inboundTransfers InventoryTransfer[] @relation("DestinationWarehouse")
   receipts GoodsReceipt[]
   stockBalances WarehouseStock[]
   stockMovements StockMovement[]
@@ -5739,6 +5744,7 @@ model StockMovement {
   warehouseId         String
   productId           String
   receiptLineId       String?  @unique
+  transferId          String?
   kind                String
   postingDate         DateTime @db.Date
   createdAt           DateTime @default(now())
@@ -5749,6 +5755,10 @@ model StockMovement {
   product     InventoryProduct   @relation(fields: [productId], references: [id], onDelete: Restrict)
   receiptLine GoodsReceiptLine?  @relation(fields: [receiptLineId], references: [id], onDelete: Restrict)
 
+  transfer InventoryTransfer? @relation(fields: [transferId], references: [id], onDelete: Restrict)
+
+  @@unique([transferId, productId, kind])
+  @@index([warehouseId, id])
   @@index([warehouseId, createdAt])
   @@index([warehouseId, productId, postingDate])
 }
@@ -5794,4 +5804,27 @@ model PurchaseBillLine {
   receiptLine GoodsReceiptLine  @relation(fields: [receiptLineId], references: [id], onDelete: Restrict)
 
   @@index([billId])
+}
+
+model InventoryTransfer {
+  id                     String   @id @default(cuid())
+  sourceWarehouseId      String
+  destinationWarehouseId String
+  actorUserId            String
+  idempotencyKey         String
+  requestHash            String
+  postingDate            DateTime @db.Date
+  createdAt              DateTime @default(now())
+  note                   String?
+  totalValueMinor        BigInt
+  journalId              String?  @unique
+
+  sourceWarehouse      InventoryWarehouse @relation("SourceWarehouse", fields: [sourceWarehouseId], references: [id], onDelete: Restrict)
+  destinationWarehouse InventoryWarehouse @relation("DestinationWarehouse", fields: [destinationWarehouseId], references: [id], onDelete: Restrict)
+  actor                User               @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+  journal              JournalEntry?      @relation(fields: [journalId], references: [id], onDelete: Restrict)
+  movements            StockMovement[]
+
+  @@unique([sourceWarehouseId, idempotencyKey])
+  @@index([destinationWarehouseId])
 }

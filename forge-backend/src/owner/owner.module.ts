@@ -42,6 +42,8 @@ import { DebtService } from './finance/debt.service';
 import { ExpensesBudgetsService } from './finance/expenses-budgets.service';
 import { FinanceController } from './finance/finance.controller';
 import { PaymentAdapterService } from './finance/payment-adapter.service';
+import { StockTransferController } from './inventory/stock-transfer.controller';
+import { StockTransferService } from './inventory/stock-transfer.service';
 import { InventoryController } from './inventory/inventory.controller';
 import { FutureInstagramProviderStub } from './messaging/future-provider.stub';
 import { InstagramTokenCryptoService } from './messaging/instagram-token-crypto.service';
@@ -76,6 +78,7 @@ import { OwnerRbacGuard } from './rbac/owner-rbac.guard';
     AccountingController,
     FinanceController,
     InventoryController,
+    StockTransferController,
     PurchasingController,
     GoodsReceiptController,
     PurchaseBillController,
@@ -94,6 +97,7 @@ import { OwnerRbacGuard } from './rbac/owner-rbac.guard';
     PurchaseBillService,
     OwnerAccessService,
     OwnerRbacGuard,
+    StockTransferService,
     OwnerOrgsService,
     MockMessagingProvider,
     OpenWaProviderAdapter,

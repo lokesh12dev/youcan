@@ -128,7 +128,7 @@ describe('Owner inventory setup', () => {
     })).toBe(1);
   });
 
-  it('reconciles the concurrent order, partial receipts, matched bill and supplier payment through the ledger', async () => {
+  it('reconciles purchasing, supplier settlement and concurrent stock transfers through the ledger', async () => {
     const owner = await account('OWNER');
     const manager = await account('CLIENT');
     const outsideOwner = await account('OWNER');
@@ -326,5 +326,58 @@ describe('Owner inventory setup', () => {
     });
     expect(reconciled).toHaveLength(2);
     expect(reconciled.every(({ _sum }) => _sum.debitPaise === 152n && _sum.creditPaise === 152n)).toBe(true);
+
+    const overflowWarehouse = await api(warehousePath, manager.token, { code: 'OVERFLOW', name: 'Overflow' });
+    expect(overflowWarehouse.status).toBe(201);
+    const receivingBranch = await prisma.branch.create({
+      data: { organizationId: org.id, legalEntityId: branch.legalEntityId, code: 'TRANSFER', name: 'Receiving gym' },
+    });
+    const receivingWarehousePath = `${base}/branches/${receivingBranch.id}/inventory/warehouses`;
+    const receivingWarehouse = await api(receivingWarehousePath, owner.token, { code: 'RECEIVE', name: 'Receiving stockroom' });
+    expect(receivingWarehouse.status).toBe(201);
+    const sourceWarehouse = `${warehousePath}/${warehouse.body.id}`;
+    const transferDate = new Date(periods[0].startDate.getTime() + 86_400_000).toISOString().slice(0, 10);
+    const transfer = {
+      idempotencyKey: 'qa-stock-move-01', destinationWarehouseId: overflowWarehouse.body.id,
+      postingDate: transferDate, lines: [{ productId: first.body.id, quantityMilli: 500 }],
+    };
+    const transferPath = `${sourceWarehouse}/transfers`;
+    const repeated = await Promise.all([api(transferPath, manager.token, transfer), api(transferPath, manager.token, transfer)]);
+    expect(repeated.map((result) => result.status)).toEqual([201, 201]);
+    expect(repeated[0].body).toEqual(repeated[1].body);
+    expect(repeated[0].body).toMatchObject({ journalId: null, totalValueMinor: '51' });
+
+    const branchTransfer = {
+      ...transfer, idempotencyKey: 'qa-stock-branch-01', destinationWarehouseId: receivingWarehouse.body.id,
+      lines: [{ productId: first.body.id, quantityMilli: 1000 }],
+    };
+    expect((await api(transferPath, manager.token, branchTransfer)).status).toBe(403);
+    expect((await api(transferPath, owner.token, { ...branchTransfer, postingDate: closedDate })).status).toBe(403);
+    expect((await api(transferPath, owner.token, { ...branchTransfer, postingDate: openDate })).status).toBe(409);
+    const racing = await Promise.all([
+      api(transferPath, owner.token, branchTransfer),
+      api(transferPath, owner.token, { ...branchTransfer, idempotencyKey: 'qa-stock-branch-race' }),
+    ]);
+    expect(racing.map((response) => response.status).sort()).toEqual([201, 409]);
+    const branchPosted = racing.find((response) => response.status === 201)!.body;
+    expect(branchPosted).toMatchObject({ totalValueMinor: '101', journalId: expect.any(String) });
+
+    const sourceBalance = await api(`${sourceWarehouse}/stock`, manager.token);
+    expect(sourceBalance.body.items[0]).toMatchObject({ quantityMilli: '0', stockValueMinor: '0' });
+    const destination = await api(`${receivingWarehousePath}/${receivingWarehouse.body.id}/stock`, owner.token);
+    expect(destination.body.items[0]).toMatchObject({ quantityMilli: '1000', stockValueMinor: '101' });
+    const sourceMovements = await api(`${sourceWarehouse}/movements`, manager.token);
+    expect(sourceMovements.body.items).toHaveLength(4);
+    expect(sourceMovements.body.items.reduce((sum: number, movement: { quantityDeltaMilli: string }) =>
+      sum + Number(movement.quantityDeltaMilli), 0)).toBe(0);
+    const journalLines = await prisma.journalLine.findMany({
+      where: { journalEntryId: branchPosted.journalId }, include: { account: { select: { code: true } } },
+    });
+    expect(journalLines).toEqual(expect.arrayContaining([
+      expect.objectContaining({ branchId: org.branchId, creditPaise: 101n, account: { code: '1200' } }),
+      expect.objectContaining({ branchId: receivingBranch.id, debitPaise: 101n, account: { code: '1200' } }),
+    ]));
+    await expect(prisma.stockMovement.deleteMany({ where: { transferId: branchPosted.id } }))
+      .rejects.toThrow('Stock movements are immutable');
   });
 });

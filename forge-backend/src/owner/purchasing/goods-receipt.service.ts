@@ -6,6 +6,7 @@ import { AccountingPostingService } from '../accounting/accounting-posting.servi
 import { parseIsoDateStrict } from '../accounting/accounting.types';
 import { FiscalPeriodService } from '../accounting/fiscal-period.service';
 import { OwnerAuditService } from '../audit/owner-audit.service';
+import { assertStockPostingOrder, lockWarehouses } from '../inventory/stock-locks';
 import { CreateGoodsReceiptDto } from './goods-receipt.dto';
 
 type ReceiptScope = { organizationId: string; branchId: string };
@@ -87,7 +88,9 @@ export class GoodsReceiptService {
       });
       const totalMinor = receiptLines.reduce((sum, line) => sum + line.receivedCostMinor, 0n);
 
-      await this.lock(tx, `warehouse:${warehouse.id}`);
+      await lockWarehouses(tx, [warehouse.id]);
+      await assertStockPostingOrder(tx, [warehouse.id],
+        receiptLines.map((line) => orderLines.get(line.orderLineId)!.requestLine.productId), receivedDate);
       const id = randomUUID();
       const journalId = await this.postReceiptJournal(tx, { ...scope, legalEntityId, actorUserId },
         id, receivedDate, dto.receivedDate, totalMinor);
