@@ -4,9 +4,14 @@ import { PassportModule } from '@nestjs/passport';
 import { getJwtSecret } from './auth.constants';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
+import {
+  ClerkAuthController,
+  ClerkWebhookController,
+} from './clerk/clerk-auth.controller';
 import { ClerkDevController } from './clerk/clerk-dev.controller';
 import { ClerkDevProvider } from './clerk/clerk-dev.provider';
 import { ClerkDevService } from './clerk/clerk-dev.service';
+import { ClerkTokenVerifierService } from './clerk/clerk-verifier.service';
 import { JwtStrategy } from './jwt.strategy';
 
 @Module({
@@ -19,8 +24,19 @@ import { JwtStrategy } from './jwt.strategy';
       }),
     }),
   ],
-  controllers: [AuthController, ClerkDevController],
-  providers: [AuthService, JwtStrategy, ClerkDevProvider, ClerkDevService],
-  exports: [AuthService, JwtModule, ClerkDevService],
+  controllers: [
+    AuthController,
+    ClerkDevController,
+    ClerkAuthController,
+    ClerkWebhookController,
+  ],
+  providers: [
+    AuthService,
+    JwtStrategy,
+    ClerkDevProvider,
+    ClerkDevService,
+    ClerkTokenVerifierService,
+  ],
+  exports: [AuthService, JwtModule, ClerkDevService, ClerkTokenVerifierService],
 })
 export class AuthModule {}

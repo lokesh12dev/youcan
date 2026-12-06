@@ -37,7 +37,10 @@ import { OwnerDashboardController } from './dashboard/owner-dashboard.controller
 import { PayrollController } from './hr/payroll.controller';
 import { PayrollService } from './hr/payroll.service';
 import { HrController } from './hr/hr.controller';
+import { HrmsExtrasController } from './hr/hrms-extras.controller';
 import { HrService } from './hr/hr.service';
+import { OwnerBiController } from './analytics/owner-bi.controller';
+import { OwnerBiService } from './analytics/owner-bi.service';
 import { EquipmentController } from './equipment/equipment.controller';
 import { EquipmentService } from './equipment/equipment.service';
 import { AttachmentsService } from './finance/attachments.service';
@@ -92,7 +95,9 @@ import { OwnerRbacGuard } from './rbac/owner-rbac.guard';
     InventoryController,
     EquipmentController,
     HrController,
+    HrmsExtrasController,
     PayrollController,
+    OwnerBiController,
     StockTransferController,
     StockOperationController,
     RetailSaleController,
@@ -119,6 +124,7 @@ import { OwnerRbacGuard } from './rbac/owner-rbac.guard';
     EquipmentService,
     HrService,
     PayrollService,
+    OwnerBiService,
     StockTransferService,
     StockOperationService,
     RetailSaleService,

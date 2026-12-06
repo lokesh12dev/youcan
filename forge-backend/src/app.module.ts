@@ -11,6 +11,7 @@ import { ExercisesModule } from './exercises/exercises.module';
 import { FormModule } from './form/form.module';
 import { GymsModule } from './gyms/gyms.module';
 import { HealthController } from './health.controller';
+import { ForgeIntelligenceModule } from './intelligence/forge-intelligence.module';
 import { LearnModule } from './learn/learn.module';
 import { MediaModule } from './media/media.module';
 import { OwnerModule } from './owner/owner.module';
@@ -29,6 +30,7 @@ import { WorkoutsModule } from './workouts/workouts.module';
     MediaModule,
     WorkoutsModule,
     OwnerModule,
+    ForgeIntelligenceModule,
     SpaceModule,
   ],
   controllers: [HealthController],

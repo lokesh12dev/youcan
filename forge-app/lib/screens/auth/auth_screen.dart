@@ -11,6 +11,7 @@ class AuthScreen extends StatefulWidget {
     super.key,
     required this.api,
     required this.onAuthenticated,
+    this.onSignedUp,
     this.initialNotice,
   });
 
@@ -21,6 +22,10 @@ class AuthScreen extends StatefulWidget {
     bool keepSignedIn,
   )
   onAuthenticated;
+
+  /// Called only after a successful *account creation*, before the session is
+  /// handed to the app. Lets the app record a device-local onboarding flag.
+  final Future<void> Function(ForgeSession session)? onSignedUp;
   final String? initialNotice;
 
   @override
@@ -134,8 +139,13 @@ class _AuthScreenState extends State<AuthScreen> {
 
       if (!mounted) return;
       final saveSession = !_signUp && _keepSignedIn;
+      final session = ForgeSession.fromJson(user);
+      if (_signUp && widget.onSignedUp != null) {
+        await widget.onSignedUp!(session);
+      }
+      if (!mounted) return;
       await widget.onAuthenticated(
-        ForgeSession.fromJson(user),
+        session,
         token,
         saveSession,
       );

@@ -57,3 +57,10 @@ Gym exercise  copy/Exercise Library/*
 # Local protected media
 .media_private/
 .media_private_test/
+
+# Android Gradle & local build outputs
+.gradle/
+app/build/
+app/debug.keystore
+forge-owner-web/.next/
+FORGE_MASTER_ASSETS.zip

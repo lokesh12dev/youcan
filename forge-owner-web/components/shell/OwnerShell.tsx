@@ -271,7 +271,7 @@ export function OwnerShell({
                     FORGE OWNER
                   </div>
                   <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--forge-ink-muted)' }}>
-                    Business OS • Phase 6 Comms &amp; Automation
+                    Business OS • Phases 1–10 Live
                   </div>
                 </div>
               </div>
@@ -302,9 +302,9 @@ export function OwnerShell({
             }}
           >
             <div style={{ fontWeight: 800, color: 'var(--forge-ink)', marginBottom: 3 }}>
-              Postgres Finance OS Active
+              Postgres Finance &amp; BI OS Active
             </div>
-            Phases 4–7 modules render explicit planned contracts cleanly with zero mock KPIs.
+            Phases 1–7, 10 BI &amp; backend HR/Inventory active with zero mock KPIs.
           </div>
         ) : null}
       </aside>

@@ -230,6 +230,8 @@
 - **Live OpenWA Customer Sending, Phase 7 Instagram, Phases 8–11 & Native iOS `.ipa`:** `INTENTIONALLY DEFERRED` — `forge-backend/.env` preserves `PORT=3030`, `ENABLE_PHASE2_WORKSPACES="false"`, `ENABLE_OWNER_CONSOLE="false"`, `ENABLE_OPENWA_LIVE="false"`, `OPENWA_BASE_URL="http://localhost:3001"`; `ENABLE_INSTAGRAM_LIVE="false"` remains enforced; live customer WhatsApp dispatches stay disabled until operator activation approval.
 - **Database & Runtime Hygiene:** Temporary QA servers on `:3045` & `:3046` stopped (`QA_PORTS_CLEAN`); `forge_dev` verified completely untouched (`User=3 | Organization=1 | JournalEntry=0 | CrmContact=0 | ChannelAccount=0 | BusinessConversation=0 | Exercise=4501 | Gym=1713`).
 
+---
+
 ### Workstream A independent recovery audit (2026-12-04)
 
 - **Historical recovery and pilot foundation** — `IMPLEMENTED AND VERIFIED` for recovered revision `00d4dc6`, tracked login source and assets, Android member sign-in, local session persistence with opt-in, and the offline vault replay tests. Exact asset approval and visual acceptance are recorded by OpenCode separately.
@@ -287,3 +289,16 @@ Migration `0012_media_asset_registry` applied as migration 12 on isolated Postgr
 | Flutter and owner web regression | `IMPLEMENTED AND VERIFIED` | `flutter analyze --no-pub` reported no issues and `flutter test --no-pub -j 2 --reporter expanded` passed 27 tests, including existing offline sync and 390×844 layout. Owner web lint, build and type check exited 0 with two pre-existing warnings. Source and original login assets had no changes in this workstream. |
 | Selected provider instances and device acceptance | `PARTIALLY IMPLEMENTED` | Clerk CLI required authentication and provider credentials were absent. Cloudinary account permissions and quotas were unavailable. Meta used simulation. Android emulator reported three installed FORGE packages, including the isolated QA package. Current-branch native provider flows were not exercised. iOS build and simulator verification are pending full Xcode. |
 | Wider Owner readiness | `PARTIALLY IMPLEMENTED` | Phases 8 and 9 have locally verified backend flows in the rows above. Billed returns, tax-inclusive pricing, written-down-value depreciation, automated compensation and disbursement, Phase 10 BI and Phase 11 production acceptance remain open. Live messaging, production payments and deployment remain `INTENTIONALLY DEFERRED`. |
+
+---
+
+### Workstream B — Visual Assets & Reference Frontend (2026-12-04)
+
+Branch: `visual/frontend-references` (worktree `/Users/m.lokesh/Desktop/forge-visual-frontend`), commit `52e86f9`.
+
+- **Asset extraction from the 15 user-supplied references:** `IMPLEMENTED AND VERIFIED` — 51 image assets (`avatars 11`, `athletes 14`, `exercise_photos 7`, `anatomy 4`, `food_photos 12`, `ingredients 2`, `assistant 1`) produced deterministically by `FORGE_VISUAL_WORKSPACE/analysis/extract.py`; every row in `ASSET_MANIFEST.json` carries crop box, rotation, output size, SHA-256, mean luminance and `known_limitations`. Classification split: `EXACT_VISIBLE_PIXEL_CROP 31`, `TRANSPARENT_EXTRACTION 14`, `PERSPECTIVE_CORRECTED_CROP 6`. No asset is AI-generated or inpainted.
+- **Reconstructed icons:** `IMPLEMENTED AND VERIFIED` — 70 SVG icons in 7 categories, rendered to 96 px white-on-transparent PNGs and reviewed in `contact_sheets/CS08_icons.png`.
+- **Known asset defects (documented, not patched):** `reports/VISUAL_DEFECT_REGISTER.md` — ref_08 avatar seam (`AVT-08-01/04`), baked-in UI text (`ATH-02-01`, `ATH-06-01`, `FOD-14-02/03`), scanner blur bands (`FOD-11-01`, `FOD-12-01`), low-resolution ref_03 anatomy (`36–44 × 87–98 px`), and `MISSING-REF-01` (the lime “Workout / 102 Results Found” reference has no source file).
+- **Flutter visual layer + screens:** `IMPLEMENTED AND VERIFIED` — measured tokens (`lib/visual/tokens/`), primitives (`ForgeIcon`, `ForgeAvatar`, `ForgePhoto`, `ForgeRing`, `ForgeSegmentedRing`, `ForgeMeter`), components, and four screens: `NutritionScreen` (refs 10/11/14/15), `ExerciseLibraryScreen` (refs 06/07), `ProfileScreen` (ref 05), `ProgressScreen` (ref 04), plus 6-step `OnboardingFlow` (`B2.2`, 49 passing tests). Backed only by pre-existing contracts: `GET/POST/DELETE /learn/food-logs`, `GET /learn/recipes`, `GET /exercises`, `GET /exercises/sections`, `GET/PATCH /auth/me`, `GET /workouts/sessions`.
+- **Preserved invariants:** approved login screen and five-tab shell (`Home · Exercises · Learn · Inbox · Settings`) unmodified; global theme `forge_theme.dart` unmodified; no backend/Prisma/migration/auth/accounting/CRM/owner change; new assets isolated under `assets/forge_visual/`.
+- **Deliverable archive:** `FORGE_VISUAL_WORKSPACE/FORGE_VISUAL_ASSETS.zip` (251 files) plus reports in `FORGE_VISUAL_WORKSPACE/reports/`.

@@ -1,0 +1,13 @@
+<resources>
+    <string name="app_name">FORGE FITNESS</string>
+    <string name="brand_wordmark">FORGE</string>
+    <string name="auth_welcome_title">Welcome back</string>
+    <string name="auth_welcome_subtitle">Log in to continue your training, track progress, and stay consistent.</string>
+    <string name="auth_signup_title">Create account</string>
+    <string name="auth_signup_subtitle">Start training and track your progress with Forge.</string>
+    <string name="tab_home">Home</string>
+    <string name="tab_exercises">Exercises</string>
+    <string name="tab_learn">Learn</string>
+    <string name="tab_inbox">Inbox</string>
+    <string name="tab_settings">Settings</string>
+</resources>

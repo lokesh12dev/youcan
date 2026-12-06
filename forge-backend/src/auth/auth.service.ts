@@ -25,10 +25,22 @@ export interface AuthUserResponse {
   email: string | null;
   phone: string | null;
   name: string;
+  avatarUrl: string | null;
+  clerkUserId?: string | null;
   activeGymId: string | null;
   hidePhoneNumber: boolean;
   preferredUnits: string;
   preferredTheme: string;
+  onboardingGoal?: string | null;
+  onboardingExperience?: string | null;
+  onboardingEquipmentJson?: string | null;
+  onboardingDaysPerWeek?: number | null;
+  onboardingWeekdaysJson?: string | null;
+  onboardingBirthday?: string | null;
+  heightCm?: number | null;
+  weightKg?: number | null;
+  artworkAvatarId?: string | null;
+  onboardingCompleted?: boolean;
   tokenVersion: number;
 }
 
@@ -45,6 +57,36 @@ export class AuthService {
     return crypto.createHash('sha256').update(code).digest('hex');
   }
 
+  private safeJsonStringArray(raw?: string | null): string[] {
+    if (!raw) return [];
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      return Array.isArray(parsed) ? parsed.map((v) => String(v)) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  private safeJsonIntArray(raw?: string | null): number[] {
+    if (!raw) return [];
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      return Array.isArray(parsed)
+        ? parsed.map((v) => Number(v)).filter((n) => Number.isInteger(n))
+        : [];
+    } catch {
+      return [];
+    }
+  }
+
+  toPublicUser(user: AuthUserResponse) {
+    return this.sanitizeUser(user);
+  }
+
+  issueSessionForUser(user: AuthUserResponse) {
+    return this.signTokens(user);
+  }
+
   private sanitizeUser(user: AuthUserResponse) {
     return {
       id: user.id,
@@ -52,10 +94,22 @@ export class AuthService {
       email: user.email,
       phone: user.phone,
       role: user.role,
+      avatarUrl: user.avatarUrl,
+      clerkLinked: Boolean(user.clerkUserId),
       activeGymId: user.activeGymId,
       hidePhoneNumber: user.hidePhoneNumber,
       preferredUnits: user.preferredUnits,
       preferredTheme: user.preferredTheme,
+      onboardingGoal: user.onboardingGoal ?? null,
+      onboardingExperience: user.onboardingExperience ?? null,
+      onboardingEquipment: this.safeJsonStringArray(user.onboardingEquipmentJson),
+      onboardingDaysPerWeek: user.onboardingDaysPerWeek ?? null,
+      onboardingWeekdays: this.safeJsonIntArray(user.onboardingWeekdaysJson),
+      onboardingBirthday: user.onboardingBirthday ?? null,
+      heightCm: user.heightCm ?? null,
+      weightKg: user.weightKg ?? null,
+      artworkAvatarId: user.artworkAvatarId ?? null,
+      onboardingCompleted: Boolean(user.onboardingCompleted),
     };
   }
 
@@ -188,8 +242,17 @@ export class AuthService {
     }
 
     const email = tokenInfo.email.toLowerCase();
-    let user = await this.prisma.user.findUnique({ where: { email } });
+    let user = await this.prisma.user.findUnique({ where: { googleId: tokenInfo.sub } });
     if (!user) {
+      const existingByEmail = await this.prisma.user.findUnique({ where: { email } });
+      if (existingByEmail) {
+        if (existingByEmail.googleId && existingByEmail.googleId !== tokenInfo.sub) {
+          throw new UnauthorizedException('Google account mismatch for this email.');
+        }
+        throw new ConflictException(
+          'An existing FORGE account already uses this email. Sign in with your FORGE password instead of auto-merging via Google.',
+        );
+      }
       user = await this.prisma.user.create({
         data: {
           email,
@@ -312,6 +375,17 @@ export class AuthService {
   }
 
   async updateMe(userId: string, dto: UpdateProfileDto) {
+    if (dto.avatarUrl !== undefined) {
+      const trimmedAvatar = dto.avatarUrl.trim();
+      const allowedUrl =
+        trimmedAvatar.startsWith('https://') || trimmedAvatar.startsWith('/media/');
+      if (trimmedAvatar.length > 0 && !allowedUrl) {
+        throw new BadRequestException(
+          'avatarUrl must be a valid HTTPS Cloudinary URL or internal /media/ path.',
+        );
+      }
+    }
+
     const updated = await this.prisma.user.update({
       where: { id: userId },
       data: {
@@ -324,6 +398,39 @@ export class AuthService {
           : {}),
         ...(dto.preferredTheme !== undefined
           ? { preferredTheme: dto.preferredTheme }
+          : {}),
+        ...(dto.avatarUrl !== undefined
+          ? { avatarUrl: dto.avatarUrl.trim() || null }
+          : {}),
+        ...(dto.onboardingGoal !== undefined
+          ? { onboardingGoal: dto.onboardingGoal }
+          : {}),
+        ...(dto.onboardingExperience !== undefined
+          ? { onboardingExperience: dto.onboardingExperience }
+          : {}),
+        ...(dto.onboardingEquipment !== undefined
+          ? {
+              onboardingEquipmentJson: JSON.stringify(
+                dto.onboardingEquipment.map((item) => item.trim()).filter(Boolean),
+              ),
+            }
+          : {}),
+        ...(dto.onboardingDaysPerWeek !== undefined
+          ? { onboardingDaysPerWeek: dto.onboardingDaysPerWeek }
+          : {}),
+        ...(dto.onboardingWeekdays !== undefined
+          ? { onboardingWeekdaysJson: JSON.stringify(dto.onboardingWeekdays) }
+          : {}),
+        ...(dto.onboardingBirthday !== undefined
+          ? { onboardingBirthday: dto.onboardingBirthday }
+          : {}),
+        ...(dto.heightCm !== undefined ? { heightCm: dto.heightCm } : {}),
+        ...(dto.weightKg !== undefined ? { weightKg: dto.weightKg } : {}),
+        ...(dto.artworkAvatarId !== undefined
+          ? { artworkAvatarId: dto.artworkAvatarId }
+          : {}),
+        ...(dto.onboardingCompleted !== undefined
+          ? { onboardingCompleted: dto.onboardingCompleted }
           : {}),
       },
     });

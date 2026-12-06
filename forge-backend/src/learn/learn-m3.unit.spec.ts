@@ -1,0 +1,75 @@
+import { BadRequestException, ServiceUnavailableException } from '@nestjs/common';
+import { CloudinaryMediaProvider } from '../media/cloudinary-media.provider';
+import { NutritionAiService } from './nutrition-ai.service';
+
+describe('M3 Contracts — Nutrition AI Fail-Closed, Barcode Validation & Media Provider Safety', () => {
+  const originalGeminiKey = process.env.GEMINI_API_KEY;
+  const originalCloudName = process.env.CLOUDINARY_CLOUD_NAME;
+  const originalUploadsFlag = process.env.FORGE_MEDIA_ENABLE_CLOUDINARY;
+
+  afterEach(() => {
+    if (originalGeminiKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = originalGeminiKey;
+    if (originalCloudName === undefined) delete process.env.CLOUDINARY_CLOUD_NAME;
+    else process.env.CLOUDINARY_CLOUD_NAME = originalCloudName;
+    if (originalUploadsFlag === undefined) delete process.env.FORGE_MEDIA_ENABLE_CLOUDINARY;
+    else process.env.FORGE_MEDIA_ENABLE_CLOUDINARY = originalUploadsFlag;
+  });
+
+  it('rejects malformed barcodes before calling external services', async () => {
+    const svc = new NutritionAiService({} as never);
+    await expect(svc.lookupBarcode('not-a-barcode')).rejects.toThrow(BadRequestException);
+    await expect(svc.lookupBarcode('123')).rejects.toThrow(BadRequestException);
+  });
+
+  it('fails closed on Vision scan and Nutrition Assistant when GEMINI_API_KEY is unset', async () => {
+    delete process.env.GEMINI_API_KEY;
+    const svc = new NutritionAiService({} as never);
+    expect(svc.getAiStatus().configured).toBe(false);
+    expect(svc.getAiStatus().mode).toBe('UNCONFIGURED_FAIL_CLOSED');
+
+    await expect(
+      svc.scanNutritionImage({
+        mode: 'LABEL',
+        mimeType: 'image/jpeg',
+        imageBase64: 'A'.repeat(64),
+      }),
+    ).rejects.toThrow(ServiceUnavailableException);
+
+    await expect(
+      svc.askNutritionAssistant('user-1', 'How much protein should I eat after training?'),
+    ).rejects.toThrow(ServiceUnavailableException);
+  });
+
+  it('fails closed on Cloudinary publish when FORGE_MEDIA_ENABLE_CLOUDINARY is unset or false and builds signed asset URLs', async () => {
+    process.env.CLOUDINARY_CLOUD_NAME = 'forge-dev-cloud';
+    process.env.FORGE_MEDIA_ENABLE_CLOUDINARY = 'false';
+
+    const provider = new CloudinaryMediaProvider();
+    await expect(
+      provider.publish(
+        {
+          id: 'asset-1',
+          purpose: 'CATALOG',
+          category: 'exercises',
+          status: 'READY',
+          sha256: 'a'.repeat(64),
+          bytes: 1024,
+          resourceType: 'video',
+          format: 'mp4',
+        } as never,
+        Buffer.from('test'),
+      ),
+    ).rejects.toThrow(ServiceUnavailableException);
+
+    const urls = provider.urls({
+      provider: 'CLOUDINARY',
+      providerCloud: 'forge-dev-cloud',
+      publicId: 'forge/exercises/' + 'a'.repeat(64),
+      providerVersion: '1700000000',
+      format: 'mp4',
+      resourceType: 'video',
+    } as never);
+    expect(urls?.original).toContain('https://res.cloudinary.com/forge-dev-cloud/video/upload/');
+  });
+});

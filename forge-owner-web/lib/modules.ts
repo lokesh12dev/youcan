@@ -224,6 +224,18 @@ export const DESKTOP_SIDEBAR_DESTINATIONS: SidebarDestination[] = [
     plannedBoundaries: ['Commission clawbacks on refunds', 'Salary slip PDF generation', 'Accrual payroll journal integration'],
   },
   {
+    slug: 'analytics',
+    label: 'BI & AI Analytics',
+    href: '/owner/analytics',
+    group: 'Core',
+    phase: 10,
+    activeInPhase1: true,
+    isLive: true,
+    requiredPermission: 'REPORTS_READ',
+    summary: 'Executive Business Intelligence KPIs, transparent metric formulas, CSV exports & read-only AI Copilot.',
+    plannedBoundaries: ['Live PostgreSQL Financial, Membership, Sales & Ops KPIs', 'Formula transparency & CSV export', 'Read-only Gemini Executive Copilot (zero autonomous posting)'],
+  },
+  {
     slug: 'reports',
     label: 'Reports',
     href: '/owner/reports',

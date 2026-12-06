@@ -1,10 +1,17 @@
 import {
+  ArrayMaxSize,
+  IsArray,
   IsBoolean,
   IsEmail,
   IsIn,
+  IsInt,
+  IsNumber,
   IsOptional,
   IsString,
+  Matches,
+  Max,
   MaxLength,
+  Min,
   MinLength,
 } from 'class-validator';
 
@@ -107,4 +114,63 @@ export class UpdateProfileDto {
   @IsOptional()
   @IsIn(['LIGHT', 'DARK', 'SYSTEM'])
   preferredTheme?: 'LIGHT' | 'DARK' | 'SYSTEM';
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  avatarUrl?: string;
+
+  @IsOptional()
+  @IsIn(['FAT_LOSS', 'MUSCLE_BUILDING', 'STRENGTH', 'ENDURANCE'])
+  onboardingGoal?: 'FAT_LOSS' | 'MUSCLE_BUILDING' | 'STRENGTH' | 'ENDURANCE';
+
+  @IsOptional()
+  @IsIn(['BEGINNER', 'INTERMEDIATE', 'ADVANCED'])
+  onboardingExperience?: 'BEGINNER' | 'INTERMEDIATE' | 'ADVANCED';
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(8)
+  @IsString({ each: true })
+  onboardingEquipment?: string[];
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(7)
+  onboardingDaysPerWeek?: number;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(7)
+  @IsInt({ each: true })
+  @Min(1, { each: true })
+  @Max(7, { each: true })
+  onboardingWeekdays?: number[];
+
+  @IsOptional()
+  @IsString()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  onboardingBirthday?: string;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(50)
+  @Max(300)
+  heightCm?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(20)
+  @Max(400)
+  weightKg?: number;
+
+  @IsOptional()
+  @IsIn(['avt_08_01', 'avt_08_02', 'avt_08_03', 'avt_08_04', 'avt_08_05', 'avt_08_06'])
+  artworkAvatarId?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  onboardingCompleted?: boolean;
 }
+

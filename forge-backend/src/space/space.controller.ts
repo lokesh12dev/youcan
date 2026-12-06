@@ -6,7 +6,9 @@ import {
   Get,
   NotFoundException,
   Param,
+  Patch,
   Post,
+  Put,
   Query,
 } from '@nestjs/common';
 import { IsIn, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
@@ -23,6 +25,14 @@ import {
   SPACE_MESSAGE_TYPES,
 } from './coaching-access';
 import { SpaceGateway } from './space.gateway';
+import {
+  AssignNutritionTargetsDto,
+  CreateTrainerAppointmentDto,
+  CreateTrainerProgramDto,
+  TrainerProfileUpdateDto,
+  TrainerWorkspaceService,
+  UpdateAppointmentStatusDto,
+} from './trainer-workspace.service';
 
 export class CreateSpaceMessageDto {
   @IsOptional()
@@ -69,13 +79,54 @@ export class AllocatePlanDto {
   summary: string;
 }
 
+export class ShareFoodSummaryDto {
+  @IsString()
+  receiverId: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  gymId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(10)
+  loggedDate?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  note?: string;
+}
+
 @Phase2Only()
 @Controller('space')
 export class SpaceController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly gateway: SpaceGateway,
+    private readonly trainerWorkspace: TrainerWorkspaceService,
   ) {}
+
+  @Get('unread-count')
+  async unreadCount(@CurrentUser() user: AuthenticatedUser) {
+    const unreadMessages = await this.prisma.spaceMessage.findMany({
+      where: {
+        receiverId: user.userId,
+        readAt: null,
+      },
+      select: { senderId: true },
+      take: 200,
+    });
+    const bySender: Record<string, number> = {};
+    for (const msg of unreadMessages) {
+      bySender[msg.senderId] = (bySender[msg.senderId] ?? 0) + 1;
+    }
+    return {
+      unreadCount: unreadMessages.length,
+      bySender,
+    };
+  }
 
   @Get('messages')
   async listMessages(
@@ -91,8 +142,15 @@ export class SpaceController {
     if (after && Number.isNaN(after.getTime())) {
       throw new BadRequestException('since must be a valid date.');
     }
-    const membership = await findCoachingMembership(this.prisma, user.userId, peerId, gymId);
-    if (!membership) throw new ForbiddenException('No matching active coaching assignment.');
+    const membership = await findCoachingMembership(
+      this.prisma,
+      user.userId,
+      peerId,
+      gymId,
+    );
+    if (!membership) {
+      throw new ForbiddenException('No matching active coaching assignment.');
+    }
     return this.prisma.spaceMessage.findMany({
       where: {
         gymId: membership.gymId,
@@ -112,8 +170,15 @@ export class SpaceController {
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: CreateSpaceMessageDto,
   ) {
-    const membership = await findCoachingMembership(this.prisma, user.userId, dto.receiverId, dto.gymId);
-    if (!membership) throw new ForbiddenException('No matching active coaching assignment.');
+    const membership = await findCoachingMembership(
+      this.prisma,
+      user.userId,
+      dto.receiverId,
+      dto.gymId,
+    );
+    if (!membership) {
+      throw new ForbiddenException('No matching active coaching assignment.');
+    }
     const body = dto.body.trim();
     if (!body) throw new BadRequestException('Message must not be empty.');
     const saved = await this.prisma.spaceMessage.create({
@@ -130,6 +195,72 @@ export class SpaceController {
     return saved;
   }
 
+  @Post('share-food-summary')
+  async shareFoodDiarySummary(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: ShareFoodSummaryDto,
+  ) {
+    const membership = await findCoachingMembership(
+      this.prisma,
+      user.userId,
+      dto.receiverId,
+      dto.gymId,
+    );
+    if (!membership) {
+      throw new ForbiddenException('No matching active coaching assignment.');
+    }
+    const targetDate =
+      dto.loggedDate && /^\d{4}-\d{2}-\d{2}$/.test(dto.loggedDate)
+        ? dto.loggedDate
+        : new Date().toISOString().slice(0, 10);
+
+    const logs = await this.prisma.foodLog.findMany({
+      where: { userId: user.userId, loggedDate: targetDate },
+      select: {
+        itemName: true,
+        mealType: true,
+        calories: true,
+        proteinGrams: true,
+        carbsGrams: true,
+        fatsGrams: true,
+      },
+    });
+
+    const totalCalories = logs.reduce((acc, item) => acc + item.calories, 0);
+    const totalProtein = logs.reduce((acc, item) => acc + item.proteinGrams, 0);
+    const totalCarbs = logs.reduce((acc, item) => acc + item.carbsGrams, 0);
+    const totalFats = logs.reduce((acc, item) => acc + item.fatsGrams, 0);
+
+    const summaryBody = [
+      `Authorized Food Diary Summary (${targetDate})`,
+      `${totalCalories} kcal · P ${totalProtein}g · C ${totalCarbs}g · F ${totalFats}g (${logs.length} logged items)`,
+      dto.note?.trim() ? `Note: ${dto.note.trim()}` : null,
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const saved = await this.prisma.spaceMessage.create({
+      data: {
+        gymId: membership.gymId,
+        senderId: user.userId,
+        receiverId: dto.receiverId,
+        type: 'DIET_CARD',
+        body: summaryBody,
+        metadataJson: JSON.stringify({
+          authorizedByClient: true,
+          loggedDate: targetDate,
+          itemCount: logs.length,
+          totalCalories,
+          totalProtein,
+          totalCarbs,
+          totalFats,
+        }),
+      },
+    });
+    this.gateway.emitNewMessage(saved);
+    return saved;
+  }
+
   @Post('messages/:id/read')
   async markRead(
     @CurrentUser() user: AuthenticatedUser,
@@ -139,9 +270,15 @@ export class SpaceController {
     if (!existing || existing.receiverId !== user.userId) {
       throw new NotFoundException('Message not found.');
     }
-    if (!existing.gymId || !(await findCoachingMembership(
-      this.prisma, user.userId, existing.senderId, existing.gymId,
-    ))) {
+    if (
+      !existing.gymId ||
+      !(await findCoachingMembership(
+        this.prisma,
+        user.userId,
+        existing.senderId,
+        existing.gymId,
+      ))
+    ) {
       throw new ForbiddenException('No matching active coaching assignment.');
     }
     const marked = await this.prisma.spaceMessage.updateMany({
@@ -206,7 +343,12 @@ export class SpaceController {
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: AllocatePlanDto,
   ) {
-    const assignment = await findCoachingMembership(this.prisma, user.userId, dto.clientId, dto.gymId);
+    const assignment = await findCoachingMembership(
+      this.prisma,
+      user.userId,
+      dto.clientId,
+      dto.gymId,
+    );
     if (!assignment || assignment.trainerId !== user.userId) {
       throw new ForbiddenException('Client is not assigned to this trainer.');
     }
@@ -222,5 +364,76 @@ export class SpaceController {
     });
     this.gateway.emitNewMessage(saved);
     return saved;
+  }
+
+  @Get('trainer/profile')
+  getTrainerProfile(@CurrentUser() user: AuthenticatedUser) {
+    return this.trainerWorkspace.getTrainerProfile(user.userId);
+  }
+
+  @Put('trainer/profile')
+  upsertTrainerProfile(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: TrainerProfileUpdateDto,
+  ) {
+    return this.trainerWorkspace.upsertTrainerProfile(user.userId, dto);
+  }
+
+  @Roles('TRAINER', 'OWNER')
+  @Get('trainer/dashboard')
+  trainerDashboard(@CurrentUser() user: AuthenticatedUser) {
+    return this.trainerWorkspace.getTrainerDashboard(user);
+  }
+
+  @Roles('TRAINER', 'OWNER')
+  @Get('trainer/clients/:clientId/overview')
+  trainerClientOverview(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('clientId') clientId: string,
+  ) {
+    return this.trainerWorkspace.getClientOverview(user, clientId);
+  }
+
+  @Roles('TRAINER', 'OWNER')
+  @Post('trainer/programs')
+  createTrainerProgram(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: CreateTrainerProgramDto,
+  ) {
+    return this.trainerWorkspace.createAndAssignProgram(user, dto);
+  }
+
+  @Roles('TRAINER', 'OWNER')
+  @Post('trainer/nutrition-targets')
+  assignTrainerNutritionTargets(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: AssignNutritionTargetsDto,
+  ) {
+    return this.trainerWorkspace.assignNutritionTargets(user, dto);
+  }
+
+  @Roles('TRAINER', 'OWNER')
+  @Get('trainer/appointments')
+  listTrainerAppointments(@CurrentUser() user: AuthenticatedUser) {
+    return this.trainerWorkspace.listTrainerAppointments(user);
+  }
+
+  @Roles('TRAINER', 'OWNER')
+  @Post('trainer/appointments')
+  bookTrainerAppointment(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: CreateTrainerAppointmentDto,
+  ) {
+    return this.trainerWorkspace.bookAppointment(user, dto);
+  }
+
+  @Roles('TRAINER', 'OWNER')
+  @Patch('trainer/appointments/:id/status')
+  updateTrainerAppointmentStatus(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() dto: UpdateAppointmentStatusDto,
+  ) {
+    return this.trainerWorkspace.updateAppointmentStatus(user, id, dto);
   }
 }

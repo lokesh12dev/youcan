@@ -799,23 +799,37 @@ model User {
   requestedPurchases PurchaseRequest[] @relation("PurchaseRequester")
   decidedPurchases PurchaseRequest[] @relation("PurchaseApprover")
   issuedPurchases PurchaseOrder[]
-  id              String   @id @default(cuid())
-  email           String?  @unique
-  phone           String?  @unique
-  passwordHash    String?
-  googleId        String?  @unique
-  name            String
-  role            String   @default("CLIENT") // CLIENT | TRAINER | OWNER
-  avatarUrl       String?
-  activeGymId     String?
-  tokenVersion    Int      @default(0)
-  hidePhoneNumber Boolean  @default(true)
-  preferredUnits  String   @default("METRIC") // METRIC | IMPERIAL
-  preferredTheme  String   @default("SYSTEM") // LIGHT | DARK | SYSTEM
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  id                        String   @id @default(cuid())
+  email                     String?  @unique
+  phone                     String?  @unique
+  passwordHash              String?
+  googleId                  String?  @unique
+  clerkUserId               String?  @unique
+  name                      String
+  role                      String   @default("CLIENT") // CLIENT | TRAINER | OWNER
+  avatarUrl                 String?
+  activeGymId               String?
+  tokenVersion              Int      @default(0)
+  hidePhoneNumber           Boolean  @default(true)
+  preferredUnits            String   @default("METRIC") // METRIC | IMPERIAL
+  preferredTheme            String   @default("SYSTEM") // LIGHT | DARK | SYSTEM
+  onboardingGoal            String?
+  onboardingExperience      String?
+  onboardingEquipmentJson   String?
+  onboardingDaysPerWeek     Int?
+  onboardingWeekdaysJson    String?
+  onboardingBirthday        String?
+  heightCm                  Float?
+  weightKg                  Float?
+  artworkAvatarId           String?
+  onboardingCompleted       Boolean  @default(false)
+  createdAt                 DateTime @default(now())
+  updatedAt                 DateTime @updatedAt
 
   clerkDevIdentity       ClerkDevIdentity?
+  nutritionTarget        NutritionTarget?
+  waterLogs              WaterLog[]
+  trainerProfile         TrainerProfile?
   mediaAssets            MediaAsset[]
   ownedGyms              Gym[]              @relation("GymOwner")
   memberships            GymMembership[]    @relation("ClientMemberships")
@@ -1098,6 +1112,8 @@ model Organization {
   messagingWindowEvents MessagingWindowEvent[]
   docAccessRequests DocumentAccessRequest[]
   dataDeletionRequests DataDeletionRequest[]
+  leaveRequests     LeaveRequest[]
+  trainerCommissionRules TrainerCommissionRule[]
 
   @@index([ownerUserId])
 }
@@ -1250,6 +1266,7 @@ model Branch {
   communicationCampaigns CommunicationCampaign[]
   automationWorkflows AutomationWorkflow[]
   oauthAuthAttempts OAuthAuthorizationAttempt[]
+  trainerCommissionRules TrainerCommissionRule[]
 
   @@unique([organizationId, code])
   @@unique([organizationId, id])
@@ -1343,22 +1360,82 @@ model MessagingChannelConfig {
 }
 
 model Exercise {
-  id              String   @id @default(cuid())
-  assetId         String   @unique
-  name            String
-  section         String
-  muscleSection   String
-  primaryMuscles  String
-  analysis        String?
-  mediaType       String   @default("Video")
-  durationSeconds Float?
-  videoPath       String?
-  targetZones     String?
-  warningZones    String?
-  createdAt       DateTime @default(now())
+  id                     String   @id @default(cuid())
+  assetId                String   @unique
+  name                   String
+  section                String
+  muscleSection          String
+  primaryMuscles         String
+  analysis               String?
+  mediaType              String   @default("Video")
+  durationSeconds        Float?
+  videoPath              String?
+  thumbnailUrl           String?
+  cloudinaryPublicId     String?
+  targetZones            String?
+  warningZones           String?
+  canonicalSlug          String?
+  aliasesJson            String?
+  movementPattern        String?
+  secondaryMusclesJson   String?
+  stabilizingMusclesJson String?
+  equipment              String?
+  difficulty             String?
+  category               String?
+  instructionsJson       String?
+  commonMistakesJson     String?
+  correctiveCuesJson     String?
+  isWarmup               Boolean  @default(false)
+  isCooldown             Boolean  @default(false)
+  createdAt              DateTime @default(now())
+
+  mediaAssets ExerciseMediaAsset[]
 
   @@index([section])
   @@index([muscleSection])
+  @@index([canonicalSlug])
+  @@index([equipment])
+}
+
+model ExerciseMediaAsset {
+  id                       String   @id @default(cuid())
+  mediaId                  String   @unique
+  exerciseId               String
+  originalFilename         String
+  sourceArchive            String?
+  sha256                   String
+  mediaType                String   @default("VIDEO")
+  variation                String?
+  cameraAngle              String?
+  durationSeconds          Float?
+  width                    Int?
+  height                   Int?
+  fps                      String?
+  codec                    String?
+  mimeType                 String   @default("video/mp4")
+  bytes                    Int      @default(0)
+  thumbnailKey             String?
+  playbackKey              String
+  storageProvider          String   @default("LOCAL_LIBRARY")
+  cloudinaryPublicId       String?
+  cloudinarySecureUrl      String?
+  source                   String?
+  creator                  String?
+  license                  String   @default("UNVERIFIED")
+  attribution              String?
+  classificationConfidence Float    @default(0.0)
+  reviewStatus             String   @default("APPROVED")
+  playbackStatus           String   @default("VERIFIED")
+  isPrimary                Boolean  @default(false)
+  sortOrder                Int      @default(0)
+  createdAt                DateTime @default(now())
+  updatedAt                DateTime @updatedAt
+
+  exercise Exercise @relation(fields: [exerciseId], references: [id], onDelete: Cascade)
+
+  @@index([exerciseId, isPrimary])
+  @@index([sha256])
+  @@index([reviewStatus, playbackStatus])
 }
 
 model SpaceMessage {
@@ -1401,6 +1478,7 @@ model WorkoutProgram {
   location      String
   daysPerWeek   Int
   summary       String
+  coverImageUrl String?
   exercisesJson String
   createdAt     DateTime @default(now())
 }
@@ -1438,6 +1516,7 @@ model Recipe {
   carbsGrams   Int
   fatsGrams    Int
   prepMinutes  Int
+  imageUrl     String?
   ingredients  String
   instructions String
   createdAt    DateTime @default(now())
@@ -6080,6 +6159,7 @@ model PurchaseReturnLine {
 
 model Employee {
   payrollLines PayrollLine[]
+  leaveRequests LeaveRequest[]
   id             String   @id @default(cuid())
   organizationId String
   branchId       String
@@ -6176,4 +6256,104 @@ model PayrollLine {
   employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
 
   @@unique([runId, employeeId])
+}
+
+model NutritionTarget {
+  id            String   @id @default(cuid())
+  userId        String   @unique
+  dailyCalories Int      @default(2200)
+  proteinGrams  Int      @default(150)
+  carbsGrams    Int      @default(230)
+  fatsGrams     Int      @default(70)
+  waterMl       Int      @default(2500)
+  source        String   @default("MANUAL")
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model WaterLog {
+  id         String   @id @default(cuid())
+  userId     String
+  clientId   String?  @unique
+  amountMl   Int
+  loggedDate String
+  createdAt  DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, loggedDate])
+}
+
+model ClerkWebhookEvent {
+  id          String   @id @default(cuid())
+  svixId      String   @unique
+  eventType   String
+  clerkUserId String?
+  status      String   @default("PROCESSED")
+  detailJson  String?
+  processedAt DateTime @default(now())
+
+  @@index([eventType, processedAt])
+}
+
+model TrainerProfile {
+  id                  String   @id @default(cuid())
+  userId              String   @unique
+  bio                 String?
+  experienceYears     Int      @default(0)
+  qualificationsJson  String?
+  specializationsJson String?
+  languagesJson       String?
+  availabilityJson    String?
+  verificationStatus  String   @default("PROFILE_INCOMPLETE")
+  reviewNotes         String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model LeaveRequest {
+  id              String    @id @default(cuid())
+  organizationId  String
+  employeeId      String
+  leaveType       String
+  startDate       DateTime  @db.Date
+  endDate         DateTime  @db.Date
+  daysCount       Int
+  reason          String?
+  status          String    @default("PENDING")
+  decidedByUserId String?
+  decisionNotes   String?
+  decidedAt       DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  employee     Employee     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, status])
+  @@index([employeeId, startDate])
+}
+
+model TrainerCommissionRule {
+  id              String   @id @default(cuid())
+  organizationId  String
+  branchId        String?
+  name            String
+  triggerType     String
+  flatPaise       BigInt   @default(0) @db.BigInt
+  rateBps         Int      @default(0)
+  effectiveFrom   DateTime @db.Date
+  isActive        Boolean  @default(true)
+  createdByUserId String
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch       Branch?      @relation(fields: [branchId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, isActive, triggerType])
 }

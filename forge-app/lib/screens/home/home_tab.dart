@@ -8,6 +8,7 @@ import '../../models/user_role.dart';
 import '../../models/workout_models.dart';
 import '../../services/api_client.dart';
 import '../../theme/forge_theme.dart';
+import '../../visual/screens/progress_screen.dart';
 import '../workouts/workout_history_screen.dart';
 import '../workouts/workout_plans_screen.dart';
 import '../workouts/workout_session_screen.dart';
@@ -523,6 +524,19 @@ class _HomeTabState extends State<HomeTab> {
                         ),
                       ],
                     ),
+                  ),
+                  IconButton(
+                    key: const Key('home-progress-btn'),
+                    tooltip: 'Progress',
+                    onPressed: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => ProgressScreen(api: widget.api),
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.insights_outlined),
+                    color: ForgeColors.charcoal,
                   ),
                   const CircleAvatar(
                     radius: 22,

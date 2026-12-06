@@ -1,0 +1,139 @@
+{
+  "generated": "2026-12-05",
+  "workstream": "B",
+  "stage": 2,
+  "verified_contracts": [
+    { "id": "V1", "feature": "session", "method": "GET", "path": "/auth/me" },
+    { "id": "V2", "feature": "profile", "method": "PATCH", "path": "/auth/me", "fields": ["name", "hidePhoneNumber", "preferredUnits", "preferredTheme"] },
+    { "id": "V3", "feature": "exercises", "method": "GET", "path": "/exercises", "query": ["section", "muscleSection", "q", "limit"] },
+    { "id": "V4", "feature": "plans", "method": "GET/POST/PATCH/DELETE", "path": "/workouts/plans" },
+    { "id": "V5", "feature": "sessions", "method": "GET/POST/PATCH/DELETE", "path": "/workouts/sessions" },
+    { "id": "V6", "feature": "prs", "method": "GET", "path": "/workouts/prs" },
+    { "id": "V7", "feature": "programs", "method": "GET", "path": "/learn/workouts" },
+    { "id": "V8", "feature": "articles", "method": "GET", "path": "/learn/articles" },
+    { "id": "V9", "feature": "diet_plans", "method": "GET", "path": "/learn/diet-plans" },
+    { "id": "V10", "feature": "recipes", "method": "GET", "path": "/learn/recipes" },
+    { "id": "V11", "feature": "food_logs", "method": "GET/POST/PATCH/DELETE", "path": "/learn/food-logs" },
+    { "id": "V12", "feature": "form_sessions", "method": "GET/POST", "path": "/form/sessions" },
+    { "id": "V13", "feature": "messages", "method": "GET/POST", "path": "/space/messages", "gate": "PHASE2_ONLY" }
+  ],
+  "missing": [
+    {
+      "id": "D1",
+      "priority": "high",
+      "feature": "onboarding_profile",
+      "blocked": ["B2.2", "home_personalisation", "profile_summary"],
+      "current": "User.avatarUrl exists in Prisma; UpdateProfileDto exposes only name/hidePhoneNumber/preferredUnits/preferredTheme.",
+      "proposed": {
+        "method": "PATCH",
+        "path": "/auth/me",
+        "fields": {
+          "avatarUrl": "https nullable https URL, max 2048",
+          "birthday": "string ISO date YYYY-MM-DD, age >= 13",
+          "heightCm": "number 80-250",
+          "weightKg": "number 25-350",
+          "experienceLevel": "BEGINNER|INTERMEDIATE|ADVANCED",
+          "trainingGoal": "FAT_LOSS|MUSCLE_BUILDING|STRENGTH|ENDURANCE",
+          "equipmentAccess": "array of GYM|HOME|DUMBBELLS|BODYWEIGHT",
+          "trainingDaysPerWeek": "int 1-7",
+          "onboardingCompletedAt": "string ISO datetime"
+        },
+        "response": "User (same fields as GET /auth/me)",
+        "migrationRequired": true
+      },
+      "fallback": "Encrypted local vault, labelled device-only."
+    },
+    {
+      "id": "D2",
+      "priority": "high",
+      "feature": "avatar_upload",
+      "blocked": ["B2.2 avatar step"],
+      "proposed": {
+        "method": "POST",
+        "path": "/auth/me/avatar",
+        "contentType": "multipart/form-data",
+        "field": "file",
+        "limits": "2 MB, image/jpeg|png|webp",
+        "response": { "avatarUrl": "string" }
+      },
+      "alternative": "Client uploads to approved Cloudinary account; URL sent via D1.",
+      "fallback": "Initials tile; stock avatars are app artwork only."
+    },
+    {
+      "id": "D3",
+      "priority": "high",
+      "feature": "nutrition_targets",
+      "blocked": ["B2.8 rings", "home_macros"],
+      "current": "DietPlan is a global catalog; no per-user assignment.",
+      "proposed": [
+        { "method": "GET", "path": "/learn/nutrition-targets" },
+        { "method": "PUT", "path": "/learn/nutrition-targets", "fields": ["calories", "proteinGrams", "carbsGrams", "fatsGrams", "waterMl"] },
+        { "method": "POST", "path": "/learn/diet-plans/:id/assign", "note": "snapshots values" }
+      ],
+      "fallback": "Consumed totals only; goal rings say Goal not set."
+    },
+    {
+      "id": "D4",
+      "priority": "medium",
+      "feature": "food_scanner",
+      "blocked": ["B2.9 scanner"],
+      "proposed": [
+        { "method": "GET", "path": "/foods/barcode/:code", "response": ["name", "brand", "servingSize", "calories", "proteinGrams", "carbsGrams", "fatsGrams"], "dependency": "approved free catalog or licensed DB" },
+        { "method": "POST", "path": "/foods/label", "contentType": "multipart/form-data", "dependency": "OCR provider + cost approval" },
+        { "method": "POST", "path": "/foods/recognize", "contentType": "multipart/form-data", "dependency": "vision provider + cost approval" }
+      ],
+      "fallback": "Actions disabled with explicit reason; manual logging works."
+    },
+    {
+      "id": "D5",
+      "priority": "medium",
+      "feature": "nutrition_assistant",
+      "blocked": ["B2.9 assistant"],
+      "proposed": [
+        { "method": "POST", "path": "/assistant/messages", "body": { "message": "string", "context": "object?" }, "response": { "reply": "string", "citations": "array?" } },
+        { "method": "GET", "path": "/assistant/messages", "query": ["since"] }
+      ],
+      "dependency": "LLM provider, key, rate limits, moderation, retention policy",
+      "fallback": "Read-only explanation; input disabled."
+    },
+    {
+      "id": "D6",
+      "priority": "low",
+      "feature": "achievements",
+      "blocked": [],
+      "current": "Derivable client-side from /workouts/sessions and /workouts/prs.",
+      "proposed": "No new endpoint unless badges must be shared/awarded server-side.",
+      "fallback": "Calculated from logged sessions; labelled as such."
+    },
+    {
+      "id": "D7",
+      "priority": "medium",
+      "feature": "program_detail_assignment",
+      "blocked": ["B2.5 program detail", "program to plan"],
+      "current": "GET /learn/workouts returns a list; no detail route, no assignment table.",
+      "proposed": [
+        { "method": "GET", "path": "/learn/workouts/:id" },
+        { "method": "POST", "path": "/workouts/plans/from-program", "body": { "programId": "string", "scheduledWeekdays": "int[]" } }
+      ],
+      "fallback": "Render list payload; create plans only through /workouts/plans."
+    },
+    {
+      "id": "D8",
+      "priority": "medium",
+      "feature": "media_delivery",
+      "blocked": ["remote hero images"],
+      "current": "Exercise.videoPath exists; no thumbnailUrl/coverImageUrl; recipes have no image column.",
+      "proposed": ["Exercise.thumbnailUrl", "Recipe.imageUrl", "WorkoutProgram.coverImageUrl"],
+      "fallback": "Bundled reference crops + icon tiles; Cloudinary never mandatory at startup."
+    },
+    {
+      "id": "D9",
+      "priority": "deferred",
+      "feature": "trainer_owner_workspace",
+      "blocked": ["inbox", "trainer roster"],
+      "current": "/space/* is @Phase2Only(); ENABLE_PHASE2_WORKSPACES=false.",
+      "proposed": "Keep gated until Stages 1-8 individual-user gates pass.",
+      "fallback": "Inbox shows explicit deferred state; no client financial mutations."
+    }
+  ]
+}
