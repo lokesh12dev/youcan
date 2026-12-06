@@ -230,4 +230,162 @@ export const inventoryOpsApi = {
       `/owner/organizations/${orgId}/branches/${branchId}/equipment/${equipmentId}/financials`,
     );
   },
+
+  // Phase 4 Purchasing Workflow
+  listPurchaseRequests(orgId: string, branchId: string, status?: string) {
+    const qs = status ? `?status=${encodeURIComponent(status)}` : '';
+    return bffRequest<{ items: PurchaseRequestDto[]; nextCursor: string | null }>(
+      `/owner/organizations/${orgId}/branches/${branchId}/purchasing/requests${qs}`,
+    );
+  },
+
+  submitPurchaseRequest(
+    orgId: string,
+    branchId: string,
+    body: {
+      idempotencyKey: string;
+      notes?: string;
+      lines: Array<{ productId: string; quantityMilli: number }>;
+    },
+  ) {
+    return bffRequest<PurchaseRequestDto>(
+      `/owner/organizations/${orgId}/branches/${branchId}/purchasing/requests`,
+      { method: 'POST', body },
+    );
+  },
+
+  decidePurchaseRequest(
+    orgId: string,
+    branchId: string,
+    requestId: string,
+    body: { status: 'APPROVED' | 'REJECTED'; reason?: string },
+  ) {
+    return bffRequest<PurchaseRequestDto>(
+      `/owner/organizations/${orgId}/branches/${branchId}/purchasing/requests/${requestId}/decision`,
+      { method: 'POST', body },
+    );
+  },
+
+  issuePurchaseOrder(
+    orgId: string,
+    branchId: string,
+    requestId: string,
+    body: {
+      supplierId: string;
+      lines: Array<{ requestLineId: string; unitPriceMinor: string }>;
+    },
+  ) {
+    return bffRequest<PurchaseRequestDto>(
+      `/owner/organizations/${orgId}/branches/${branchId}/purchasing/requests/${requestId}/order`,
+      { method: 'POST', body },
+    );
+  },
+
+  listOrderReceipts(orgId: string, branchId: string, orderId: string) {
+    return bffRequest<{ items: GoodsReceiptDto[]; nextCursor: string | null }>(
+      `/owner/organizations/${orgId}/branches/${branchId}/purchasing/orders/${orderId}/receipts`,
+    );
+  },
+
+  createGoodsReceipt(
+    orgId: string,
+    branchId: string,
+    orderId: string,
+    body: {
+      idempotencyKey: string;
+      warehouseId: string;
+      receivedDate: string;
+      supplierDeliveryReference?: string;
+      lines: Array<{ orderLineId: string; quantityMilli: number }>;
+    },
+  ) {
+    return bffRequest<GoodsReceiptDto>(
+      `/owner/organizations/${orgId}/branches/${branchId}/purchasing/orders/${orderId}/receipts`,
+      { method: 'POST', body },
+    );
+  },
+
+  listOrderBills(orgId: string, branchId: string, orderId: string) {
+    return bffRequest<{ items: PurchaseBillDto[]; nextCursor: string | null }>(
+      `/owner/organizations/${orgId}/branches/${branchId}/purchasing/orders/${orderId}/bills`,
+    );
+  },
+
+  createPurchaseBill(
+    orgId: string,
+    branchId: string,
+    orderId: string,
+    body: {
+      idempotencyKey: string;
+      supplierInvoiceNumber: string;
+      invoiceDate: string;
+      dueDate: string;
+      postingDate: string;
+      totalMinor: string;
+      lines: Array<{
+        receiptLineId: string;
+        quantityMilli: number;
+        unitPriceMinor: string;
+        netMinor: string;
+      }>;
+    },
+  ) {
+    return bffRequest<PurchaseBillDto>(
+      `/owner/organizations/${orgId}/branches/${branchId}/purchasing/orders/${orderId}/bills`,
+      { method: 'POST', body },
+    );
+  },
 };
+
+export interface PurchaseRequestDto {
+  id: string;
+  organizationId: string;
+  branchId: string;
+  status: 'SUBMITTED' | 'APPROVED' | 'REJECTED' | 'ORDERED';
+  notes: string | null;
+  createdAt: string;
+  lines: Array<{
+    id: string;
+    productId: string;
+    sku: string;
+    productName: string;
+    unit: string;
+    quantityMilli: number;
+  }>;
+  order: {
+    id: string;
+    supplierId: string;
+    status: string;
+    totalMinor: string;
+    createdAt: string;
+    lines: Array<{
+      id: string;
+      requestLineId: string;
+      productId: string;
+      quantityMilli: number;
+      unitPriceMinor: string;
+      lineTotalMinor: string;
+    }>;
+  } | null;
+}
+
+export interface GoodsReceiptDto {
+  id: string;
+  receivedDate: string;
+  supplierDeliveryReference: string | null;
+  lines: Array<{
+    id: string;
+    orderLineId: string;
+    productId: string;
+    quantityMilli: number;
+  }>;
+}
+
+export interface PurchaseBillDto {
+  id: string;
+  supplierInvoiceNumber: string;
+  invoiceDate: string;
+  dueDate: string;
+  totalMinor: string;
+  status: string;
+}

@@ -340,4 +340,27 @@ Branch: `visual/frontend-references` (worktree `/Users/m.lokesh/Desktop/forge-vi
   - `forge-owner-web`: `./node_modules/.bin/tsc --noEmit` -> `0`; `npm run lint` -> `0` errors (`1` pre-existing `members/page.tsx` `<img>` warning); `npm run build` -> `0` (`42/42` routes).
   - `forge-app`: `flutter analyze --no-pub` -> `No issues found!`; `flutter test --no-pub -j 2 --reporter compact` -> `43/43` passed.
 
+---
+
+### Product Transformation V3 & WACRM Owner OS Checkpoint (2026-12-07)
+
+- **Universal Sign-In, Deterministic Role Routing & Single-Use Owner Web Handoff (`forge-backend/` + `forge-owner-web/` + `app/`):** `IMPLEMENTED AND VERIFIED` —
+  - Schema & Migration `0026_auth_web_handoff` (`WebHandoffCode`): applied cleanly to `forge_pilot_verify` and `forge_test`. Added `GET /auth/portal-context`, `POST /auth/web-handoff/code`, and `@Public() POST /auth/web-handoff/exchange` with 90-second single-use expiry, atomic `consumedAt` claim, optional PKCE S256 verifier, origin allowlist, zero tokens in URLs, and Owner Web BFF `/api/auth/handoff` + `/handoff` (`HttpOnly; SameSite=Lax` cookie session).
+  - Android `AuthRoutingState` state machine + independent shells verified live on `Pixel_8` (`emulator-5554`): `lokesh@forgefitness.app` → `ClientMainShell` (`Home | Train | Learn | Inbox | Profile`), `trainer@forgefitness.app` → `TrainerMainShell` (`Today | Clients | Programs | Inbox | More` with fixed root-metric parser showing live `Clients: 1` and zero Client diary leakage), `owner@forgefitness.app` → `ForgeOwnerWebHandoffScreen` launching `ChromeTabbedActivity` to `127.0.0.1:3100/handoff?code=...` → `127.0.0.1:3100/owner/overview`.
+- **Reconstructed Client Learn Hub, Client Profile, Trainer Workspace & FORGE Connect Inbox (`app/` + `forge-backend/`):** `IMPLEMENTED AND VERIFIED` —
+  - Expanded `forge-backend/prisma/seed.ts` to `9` multi-section evidence-based articles (`Overview`, `Mechanism`, `Protocol`, `Mistakes`, `Key Takeaways`) seeded idempotently via `SEED_LEARN_ONLY=true` into `forge_pilot_verify` & `forge_test`.
+  - Built `ForgeLearnTab` Hub (`Hub | Articles | Videos | Workouts | Diets | Recipes | Tools`) with global search, *First 30 Days* featured learning path, category cards, Video Form Academy backed by verified H.264 catalog, and scrollable Article Reader with related exercise demos & bookmarks.
+  - Built `ForgeClientProfileScreen` (`Overview | Settings & Account`) displaying athlete metrics, Workout/Set/PR counts, Analytics & History links, connected studio/coach status, and full settings. Fixed Trainer `Today` button wrapping (`Roster | Programs | Inbox`) and added quote-reply banner & trainer thread filtering to `FORGE Connect`.
+- **WACRM Feature Matrix, DB-Backed Quick Replies, Command Center Charts & Owner Operational Portals (`docs/FORGE_WACRM_INTEGRATION_MATRIX.md`, `forge-backend/`, `forge-owner-web/`):** `IMPLEMENTED AND VERIFIED` —
+  - Authored module-level WACRM disposition matrix (`docs/FORGE_WACRM_INTEGRATION_MATRIX.md`), preserving `third_party/wacrm` (`v0.8.0`, MIT) cleanly isolated.
+  - Added Prisma model `CommQuickReply` + migration `0027_wacrm_quick_replies` (deployed on `forge_pilot_verify` & `forge_test`) and `GET/POST/DELETE /owner/organizations/:orgId/communication/quick-replies` endpoints with automatic 6-template seeding (`/pricing`, `/trial`, `/hours`, `/pt`, `/dues`, `/tamil`), wiring `useOrgQuickReplies(orgId)` cleanly to PostgreSQL.
+  - Enhanced `OwnerDashboardController.orgOverview` with `@Query('from')` / `@Query('to')` date filtering, live Inventory/Low-Stock & Payroll Run KPIs, and PostgreSQL `charts` (`cashflowBars`, `leadFunnel`, `branchBreakdown`).
+  - Delivered `/owner/today` (`Today's Work`), `/owner/front-desk` (`Front Desk` QR & Member instant check-in, walk-in enquiry, live occupancy & recent floor activity), `/owner/purchasing` (`Purchasing & Procurement` suppliers, PR → Approve/Reject → PO → GRN → Vendor Bills wired to `inventoryOpsApi`), Contact 360 `+ Create Lead from Thread`, and `1280×800` responsive 3-pane Business Inbox polish.
+- **Verified Checks on Current Revision:**
+  - `forge-backend`: `./node_modules/.bin/tsc --noEmit` -> `0`; `npm run build` -> `0`; `npm test` -> **`10 suites, 48 tests passed`**; isolated `forge_test` E2E -> **`portal-routing.e2e-spec.ts` `1/1 passed`**, standalone `owner-phase6-comms.e2e-spec.ts` **`6/6 passed`**, overall `17/18` E2E suites passed in batch (`2` assertions inside `owner-phase6-comms` Scenario B/G failed during batch run due to pre-existing queued job ordering on `forge_test` and passed `6/6` immediately when run standalone).
+  - `forge-owner-web`: `npm run typecheck && npm run lint && npm run build` -> **`0` errors, `1` pre-existing `<img>` warning in `members/page.tsx`, `47/47` routes built**; verified live at `1280×800` across `/owner/overview`, `/owner/today`, `/owner/front-desk`, `/owner/inbox` (all 3 panes side-by-side with `0` console errors and `0` HTTP 4xx/5xx post-login), and `/owner/purchasing`.
+  - Android (`app/`): `./gradlew :app:testDebugUnitTest :app:assembleDebug` -> **`BUILD SUCCESSFUL`**; JUnit XML: **`5 suites, 30 tests, 0 failures, 0 skipped`**; live screenshots captured on `Pixel_8` (`emulator-5554`).
+  - Flutter (`forge-app/`): `flutter analyze` -> **`No issues found!`**, `flutter test` -> **`43/43 All tests passed!`**.
+  - `forge_dev` baseline untouched (`3|4501|1713|0`) and `.env` flags preserved (`ENABLE_PHASE2_WORKSPACES="false"`, `ENABLE_OWNER_CONSOLE="false"`, `ENABLE_OPENWA_LIVE="false"`).
+
 

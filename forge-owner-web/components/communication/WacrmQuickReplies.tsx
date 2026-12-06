@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Plus, Tag, Trash2, Zap } from 'lucide-react';
+import { communicationApi } from '@/lib/communication-api';
 
 export interface WacrmQuickReply {
   id: string;
@@ -101,57 +102,42 @@ export function interpolateQuickReply(
 }
 
 export function useOrgQuickReplies(orgId: string) {
-  const storageKey = `forge_wacrm_quick_replies_${orgId || 'default'}`;
-  const [customReplies, setCustomReplies] = useState<WacrmQuickReply[]>([]);
+  const [replies, setReplies] = useState<WacrmQuickReply[]>(DEFAULT_WACRM_QUICK_REPLIES);
 
-  useEffect(() => {
-    if (typeof window === 'undefined' || !orgId) return;
+  const reload = useCallback(async () => {
+    if (!orgId) return;
     try {
-      const saved = window.localStorage.getItem(storageKey);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) setCustomReplies(parsed);
-      } else {
-        setCustomReplies([]);
+      const rows = await communicationApi.listQuickReplies(orgId);
+      if (Array.isArray(rows) && rows.length > 0) {
+        setReplies(rows);
       }
     } catch {
-      setCustomReplies([]);
+      setReplies(DEFAULT_WACRM_QUICK_REPLIES);
     }
-  }, [orgId, storageKey]);
+  }, [orgId]);
 
-  const replies = useMemo(
-    () => [...customReplies, ...DEFAULT_WACRM_QUICK_REPLIES],
-    [customReplies],
-  );
+  useEffect(() => {
+    void reload();
+  }, [reload]);
 
-  const addCustomReply = (input: { shortcut: string; title: string; contentText: string }) => {
-    const cleanShortcut = input.shortcut.trim().startsWith('/')
-      ? input.shortcut.trim().toLowerCase()
-      : `/${input.shortcut.trim().toLowerCase()}`;
-    const item: WacrmQuickReply = {
-      id: `qr_custom_${Date.now()}`,
-      shortcut: cleanShortcut.replace(/\s+/g, '-'),
-      title: input.title.trim(),
+  const addCustomReply = async (input: { shortcut: string; title: string; contentText: string }) => {
+    if (!orgId) return;
+    const saved = await communicationApi.createQuickReply(orgId, {
+      shortcut: input.shortcut,
+      title: input.title,
       category: 'CUSTOM',
-      contentText: input.contentText.trim(),
-      isSystem: false,
-    };
-    const next = [item, ...customReplies];
-    setCustomReplies(next);
-    if (typeof window !== 'undefined') {
-      window.localStorage.setItem(storageKey, JSON.stringify(next));
-    }
+      contentText: input.contentText,
+    });
+    setReplies((prev) => [saved, ...prev.filter((r) => r.id !== saved.id && r.shortcut !== saved.shortcut)]);
   };
 
-  const removeCustomReply = (id: string) => {
-    const next = customReplies.filter((r) => r.id !== id);
-    setCustomReplies(next);
-    if (typeof window !== 'undefined') {
-      window.localStorage.setItem(storageKey, JSON.stringify(next));
-    }
+  const removeCustomReply = async (id: string) => {
+    if (!orgId) return;
+    await communicationApi.deleteQuickReply(orgId, id);
+    setReplies((prev) => prev.filter((r) => r.id !== id));
   };
 
-  return { replies, addCustomReply, removeCustomReply };
+  return { replies, addCustomReply, removeCustomReply, reload };
 }
 
 /** Quick-reply ribbon & slash-command bar adapted from WACRM quick-reply workflow. */

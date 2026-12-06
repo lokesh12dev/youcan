@@ -715,3 +715,24 @@ export class RedeemDocumentAccessDto {
   @IsNotEmpty()
   token!: string;
 }
+
+export class CreateQuickReplyDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(32)
+  shortcut!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(80)
+  title!: string;
+
+  @IsOptional()
+  @IsIn(['SALES', 'SUPPORT', 'BILLING', 'CUSTOM'])
+  category?: 'SALES' | 'SUPPORT' | 'BILLING' | 'CUSTOM';
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(1200)
+  contentText!: string;
+}

@@ -599,4 +599,38 @@ export const communicationApi = {
       { method: 'POST' },
     );
   },
+  listQuickReplies(orgId: string) {
+    return bffRequest<
+      Array<{
+        id: string;
+        shortcut: string;
+        title: string;
+        category: 'SALES' | 'SUPPORT' | 'BILLING' | 'CUSTOM';
+        contentText: string;
+        isSystem: boolean;
+      }>
+    >(`/owner/organizations/${orgId}/communication/quick-replies`);
+  },
+  createQuickReply(
+    orgId: string,
+    body: { shortcut: string; title: string; category?: string; contentText: string },
+  ) {
+    return bffRequest<{
+      id: string;
+      shortcut: string;
+      title: string;
+      category: 'SALES' | 'SUPPORT' | 'BILLING' | 'CUSTOM';
+      contentText: string;
+      isSystem: boolean;
+    }>(`/owner/organizations/${orgId}/communication/quick-replies`, {
+      method: 'POST',
+      body,
+    });
+  },
+  deleteQuickReply(orgId: string, replyId: string) {
+    return bffRequest<{ deleted: boolean; id: string }>(
+      `/owner/organizations/${orgId}/communication/quick-replies/${replyId}`,
+      { method: 'DELETE' },
+    );
+  },
 };

@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Delete,
   ForbiddenException,
   Get,
   Param,
@@ -33,6 +34,7 @@ import {
   CreateCampaignDto,
   CreateChannelAccountDto,
   CreateDocumentAccessLinkDto,
+  CreateQuickReplyDto,
   CreateSimulatedInstagramDto,
   EvaluateOptOutMessageDto,
   LinkExternalIdentityDto,
@@ -867,5 +869,36 @@ export class CommunicationController {
       conversationId,
       ctx,
     );
+  }
+
+  // ---------- WACRM DATABASE-BACKED QUICK REPLIES ----------
+
+  @Get('quick-replies')
+  @OrgScopeFrom('params', 'orgId')
+  @RequireOwnerPermissions('INBOX_READ')
+  listQuickReplies(@OwnerContext() ctx: OwnerResolvedContext) {
+    return this.templatesService.listQuickReplies(ctx.organizationId);
+  }
+
+  @Post('quick-replies')
+  @OrgScopeFrom('params', 'orgId')
+  @RequireOwnerPermissions('INBOX_WRITE')
+  createQuickReply(
+    @CurrentUser() user: AuthenticatedUser,
+    @OwnerContext() ctx: OwnerResolvedContext,
+    @Body() dto: CreateQuickReplyDto,
+  ) {
+    return this.templatesService.createQuickReply(ctx.organizationId, user.userId, dto);
+  }
+
+  @Delete('quick-replies/:replyId')
+  @OrgScopeFrom('params', 'orgId')
+  @RequireOwnerPermissions('INBOX_WRITE')
+  deleteQuickReply(
+    @CurrentUser() user: AuthenticatedUser,
+    @OwnerContext() ctx: OwnerResolvedContext,
+    @Param('replyId') replyId: string,
+  ) {
+    return this.templatesService.deleteQuickReply(ctx.organizationId, user.userId, replyId);
   }
 }

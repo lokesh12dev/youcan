@@ -976,6 +976,7 @@ model GymMembership {
 
 model Organization {
   purchaseRequests PurchaseRequest[]
+  quickReplies     CommQuickReply[]
   id                      String   @id @default(cuid())
   name                    String
   slug                    String   @unique
@@ -6372,4 +6373,21 @@ model TrainerCommissionRule {
   branch       Branch?      @relation(fields: [branchId], references: [id], onDelete: SetNull)
 
   @@index([organizationId, isActive, triggerType])
+}
+
+model CommQuickReply {
+  id             String   @id @default(cuid())
+  organizationId String
+  shortcut       String
+  title          String
+  category       String   @default("CUSTOM")
+  contentText    String
+  isSystem       Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, shortcut])
+  @@index([organizationId, category])
 }

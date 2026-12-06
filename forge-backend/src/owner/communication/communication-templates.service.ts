@@ -2,7 +2,58 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { MessageTemplateCategory, MessageTemplateStatus } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { OwnerAuditService } from '../audit/owner-audit.service';
-import { UpsertMessageTemplateDto } from './communication.dto';
+import { CreateQuickReplyDto, UpsertMessageTemplateDto } from './communication.dto';
+
+const DEFAULT_GYM_QUICK_REPLIES = [
+  {
+    shortcut: '/pricing',
+    title: 'Membership & PT Pricing',
+    category: 'SALES',
+    contentText:
+      'Vanakkam {{MemberName}}! At {{GymName}} ({{BranchName}}), memberships start at ₹1,499/mo, 3M Transformation ₹3,999, and 12M Pro ₹11,999 with coach check-ins. Shall I book a complimentary tour?',
+    isSystem: true,
+  },
+  {
+    shortcut: '/trial',
+    title: 'Free Trial Slot',
+    category: 'SALES',
+    contentText:
+      'Vanakkam {{MemberName}}! We would love to host you for a complimentary gym + AI form assessment at {{BranchName}}. Which slot suits you — Morning (6–10 AM) or Evening (5–9 PM)?',
+    isSystem: true,
+  },
+  {
+    shortcut: '/hours',
+    title: 'Branch Hours & Facilities',
+    category: 'SUPPORT',
+    contentText:
+      '{{BranchName}} is open Mon–Sat 5:30 AM – 10:30 PM and Sun 6:30 AM – 8:30 PM. Climate-controlled strength floor, functional turf, and locker showers are included.',
+    isSystem: true,
+  },
+  {
+    shortcut: '/pt',
+    title: '1-on-1 Coaching Details',
+    category: 'SALES',
+    contentText:
+      'Hi {{MemberName}}, our 1-on-1 Personal Training includes custom workout splits, weekly body-composition check-ins, and nutrition review in the FORGE app. Want our coach to call you?',
+    isSystem: true,
+  },
+  {
+    shortcut: '/dues',
+    title: 'Invoice & Renewal Reminder',
+    category: 'BILLING',
+    contentText:
+      'Vanakkam {{MemberName}}, gentle reminder from {{GymName}} ({{BranchName}}) regarding your pending invoice/renewal. Reply if you would like a fresh PDF invoice copy sent right here.',
+    isSystem: true,
+  },
+  {
+    shortcut: '/tamil',
+    title: 'Tamil Welcome Greeting',
+    category: 'SALES',
+    contentText:
+      'வணக்கம் {{MemberName}}! FORGE Fitness ({{BranchName}}) உங்களை வரவேற்கிறது. இலவச ட்ரையல் மற்றும் உறுப்பினர் விவரங்களுக்கு உங்கள் விருப்பமான நேரத்தை சொல்லுங்கள்!',
+    isSystem: true,
+  },
+];
 
 export interface TemplateVariableMeta {
   key: string;
@@ -495,5 +546,77 @@ export class CommunicationTemplatesService {
       where: { id: tpl.id },
       data: { status: 'ARCHIVED' },
     });
+  }
+
+  // ---------- WACRM DATABASE-BACKED QUICK REPLIES ----------
+
+  async listQuickReplies(organizationId: string) {
+    const count = await this.prisma.commQuickReply.count({ where: { organizationId } });
+    if (count === 0) {
+      await this.prisma.commQuickReply.createMany({
+        data: DEFAULT_GYM_QUICK_REPLIES.map((r) => ({ ...r, organizationId })),
+        skipDuplicates: true,
+      });
+    }
+    return this.prisma.commQuickReply.findMany({
+      where: { organizationId },
+      orderBy: [{ isSystem: 'asc' }, { createdAt: 'desc' }],
+    });
+  }
+
+  async createQuickReply(
+    organizationId: string,
+    actorUserId: string,
+    dto: CreateQuickReplyDto,
+  ) {
+    const raw = dto.shortcut.trim().toLowerCase().replace(/\s+/g, '-');
+    const shortcut = raw.startsWith('/') ? raw : `/${raw}`;
+    const saved = await this.prisma.commQuickReply.upsert({
+      where: { organizationId_shortcut: { organizationId, shortcut } },
+      update: {
+        title: dto.title.trim(),
+        category: dto.category ?? 'CUSTOM',
+        contentText: dto.contentText.trim(),
+      },
+      create: {
+        organizationId,
+        shortcut,
+        title: dto.title.trim(),
+        category: dto.category ?? 'CUSTOM',
+        contentText: dto.contentText.trim(),
+        isSystem: false,
+      },
+    });
+    await this.auditService.record({
+      organizationId,
+      actorUserId,
+      action: 'COMM_QUICK_REPLY_UPSERTED',
+      resourceType: 'COMM_QUICK_REPLY',
+      resourceId: saved.id,
+      metadata: { shortcut: saved.shortcut },
+    });
+    return saved;
+  }
+
+  async deleteQuickReply(organizationId: string, actorUserId: string, replyId: string) {
+    const existing = await this.prisma.commQuickReply.findFirst({
+      where: { id: replyId, organizationId },
+    });
+    if (!existing) {
+      throw new NotFoundException('Quick reply not found.');
+    }
+    if (existing.isSystem) {
+      throw new BadRequestException('Default gym starter quick replies cannot be deleted.');
+    }
+    await this.prisma.commQuickReply.delete({ where: { id: existing.id } });
+    await this.auditService.record({
+      organizationId,
+      actorUserId,
+      action: 'COMM_QUICK_REPLY_DELETED',
+      resourceType: 'COMM_QUICK_REPLY',
+      resourceId: existing.id,
+      metadata: { shortcut: existing.shortcut },
+    });
+    return { deleted: true, id: existing.id };
   }
 }

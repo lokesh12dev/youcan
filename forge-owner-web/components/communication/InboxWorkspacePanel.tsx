@@ -329,7 +329,7 @@ export function InboxWorkspacePanel({
         {/* Column 1: Conversations List */}
         <section
           className={`forge-card ${mobilePane !== 'LIST' ? 'forge-inbox-col-hidden-mobile' : ''}`}
-          style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 10, maxHeight: '78vh', minWidth: 0, overflow: 'hidden' }}
+          style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 10, height: 'min(610px, calc(100vh - 185px))', minHeight: 440, minWidth: 0, overflow: 'hidden' }}
         >
           <div style={{ display: 'flex', gap: 6, alignItems: 'center', minWidth: 0 }}>
             <div style={{ position: 'relative', flex: 1, minWidth: 0 }}>
@@ -433,12 +433,13 @@ export function InboxWorkspacePanel({
                       width: '100%',
                       minWidth: 0,
                       overflow: 'hidden',
+                      color: 'var(--forge-ink)',
                       border: isSel ? '2px solid var(--forge-accent)' : '1px solid var(--forge-border)',
                       backgroundColor: isSel ? 'var(--forge-surface-muted)' : 'var(--forge-surface)',
                     }}
                   >
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                      <strong style={{ fontSize: 13 }}>{c.contact?.fullName || c.title}</strong>
+                      <strong style={{ fontSize: 13, color: 'var(--forge-ink)' }}>{c.contact?.fullName || c.title}</strong>
                       {c.unreadCount > 0 ? (
                         <span
                           style={{
@@ -505,7 +506,7 @@ export function InboxWorkspacePanel({
         {/* Column 2: Active Message Thread */}
         <section
           className={`forge-card ${mobilePane !== 'THREAD' ? 'forge-inbox-col-hidden-mobile' : ''}`}
-          style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10, maxHeight: '78vh', minWidth: 0, overflow: 'hidden' }}
+          style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 8, height: 'min(610px, calc(100vh - 185px))', minHeight: 440, minWidth: 0, overflow: 'hidden' }}
         >
           {!activeConv ? (
             <EmptyState
@@ -876,7 +877,7 @@ export function InboxWorkspacePanel({
         {/* Column 3: Right Context Panel (CRM, Member & Invoices) */}
         <section
           className={`forge-card ${mobilePane !== 'CONTEXT' ? 'forge-inbox-col-hidden-mobile' : ''}`}
-          style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 12, maxHeight: '78vh', overflowY: 'auto', minWidth: 0 }}
+          style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 12, height: 'min(610px, calc(100vh - 185px))', minHeight: 440, overflowY: 'auto', minWidth: 0 }}
         >
           {!activeConv ? (
             <EmptyState title="Context Rail" description="CRM lead, membership status, and invoice quick-send actions appear here." />
@@ -995,6 +996,44 @@ export function InboxWorkspacePanel({
                       </div>
                     </div>
                   ) : null}
+                </div>
+              ) : null}
+
+              {!activeConv.lead && canWrite ? (
+                <div style={{ borderTop: '1px solid var(--forge-border)', paddingTop: 10 }}>
+                  <div style={{ fontSize: 12, fontWeight: 800, marginBottom: 6 }}>CRM &amp; Front Desk Actions</div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    <button
+                      type="button"
+                      className="forge-btn-primary"
+                      style={{ padding: '7px 10px', fontSize: 11, width: '100%' }}
+                      onClick={async () => {
+                        const phone = activeConv.contact?.displayPhone || activeConv.externalThreadId?.replace(/@.*/, '') || '9840000000';
+                        try {
+                          const created = await crmApi.createLead(orgId, {
+                            branchId: activeConv.branchId || branches[0]?.id,
+                            fullName: activeConv.contact?.fullName || activeConv.title,
+                            phone,
+                            sourceCode: activeConv.channelAccount?.channelType === 'INSTAGRAM_META' ? 'INSTAGRAM' : 'WHATSAPP',
+                            priority: 'HIGH',
+                          });
+                          pushToast(`Created CRM Lead ${created.lead.leadNumber}`, 'success');
+                          await loadDetail(activeConv.id);
+                        } catch (err: unknown) {
+                          pushToast(err instanceof ApiClientError ? err.message : 'Unable to create lead from conversation.', 'error');
+                        }
+                      }}
+                    >
+                      + Create Lead from Thread
+                    </button>
+                    <Link
+                      href="/owner/front-desk"
+                      className="forge-btn-secondary"
+                      style={{ textDecoration: 'none', textAlign: 'center', fontSize: 11, padding: '6px 10px' }}
+                    >
+                      Open Front Desk &amp; Trials
+                    </Link>
+                  </div>
                 </div>
               ) : null}
             </>

@@ -88,10 +88,14 @@ export class OwnerDashboardController {
   async orgOverview(
     @OwnerContext() ctx: OwnerResolvedContext,
     @Query('branchId') branchId?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
   ) {
     return this.buildOverviewPayload({
       organizationId: ctx.organizationId,
       branchId: branchId?.trim() || undefined,
+      from: from?.trim() || undefined,
+      to: to?.trim() || undefined,
       roles: ctx.roles,
       permissions: ctx.permissions,
       hasAllBranchAccess: ctx.hasAllBranchAccess,
@@ -102,6 +106,8 @@ export class OwnerDashboardController {
   private async buildOverviewPayload(params: {
     organizationId: string;
     branchId?: string;
+    from?: string;
+    to?: string;
     roles: string[];
     permissions: string[];
     hasAllBranchAccess: boolean;
@@ -174,11 +180,29 @@ export class OwnerDashboardController {
             org.id,
             defaultEntity.id,
             params.branchId,
+            params.from,
+            params.to,
           ),
           this.accountingReports.getBalanceSheet(org.id, defaultEntity.id),
         ]);
       }
     }
+
+    const nowUtc = new Date();
+    const todayUtc = new Date(
+      Date.UTC(nowUtc.getUTCFullYear(), nowUtc.getUTCMonth(), nowUtc.getUTCDate()),
+    );
+    const defaultStartUtc = new Date(
+      Date.UTC(nowUtc.getUTCFullYear(), nowUtc.getUTCMonth(), 1),
+    );
+    const parsedFrom = params.from && /^\d{4}-\d{2}-\d{2}$/.test(params.from)
+      ? new Date(`${params.from}T00:00:00.000Z`)
+      : defaultStartUtc;
+    const parsedTo = params.to && /^\d{4}-\d{2}-\d{2}$/.test(params.to)
+      ? new Date(`${params.to}T23:59:59.999Z`)
+      : new Date(todayUtc.getTime() + 86400000 - 1);
+    const windowFromIso = parsedFrom.toISOString().slice(0, 10);
+    const windowToIso = parsedTo.toISOString().slice(0, 10);
 
     const acctRowVal = (code: string): string | null => {
       if (!liveBs) return null;
@@ -186,14 +210,8 @@ export class OwnerDashboardController {
       return all.find((r) => r.code === code)?.balance.amountDecimal ?? '0.00';
     };
 
-    // Live Phase 3 client/membership & operational action counts (never mocked)
-    const nowUtc = new Date();
-    const todayUtc = new Date(
-      Date.UTC(nowUtc.getUTCFullYear(), nowUtc.getUTCMonth(), nowUtc.getUTCDate()),
-    );
-    const monthStartUtc = new Date(
-      Date.UTC(nowUtc.getUTCFullYear(), nowUtc.getUTCMonth(), 1),
-    );
+    const monthStartUtc = parsedFrom;
+    const windowEndUtc = parsedTo;
     const in14DaysUtc = new Date(todayUtc.getTime() + 14 * 86400000);
     const branchIdListFilter =
       params.branchId
@@ -226,6 +244,13 @@ export class OwnerDashboardController {
       crmReviewQueueCount,
       commUnreadAgg,
       commUnknownJobsCount,
+      inventorySkusCount,
+      lowStockCount,
+      payrollPendingAgg,
+      windowPayments,
+      windowExpenses,
+      leadFunnelGroups,
+      branchActiveContracts,
     ] = await Promise.all([
       this.prisma.customer.count({
         where: {
@@ -250,7 +275,7 @@ export class OwnerDashboardController {
       this.prisma.customer.count({
         where: {
           organizationId: org.id,
-          joiningDate: { gte: monthStartUtc },
+          joiningDate: { gte: monthStartUtc, lte: windowEndUtc },
           ...(branchIdListFilter ? { homeBranchId: branchIdListFilter } : {}),
         },
       }),
@@ -379,9 +404,97 @@ export class OwnerDashboardController {
           ...(branchIdListFilter ? { branchId: branchIdListFilter } : {}),
         },
       }),
+      this.prisma.inventoryProduct.count({
+        where: { organizationId: org.id },
+      }),
+      this.prisma.warehouseStock.count({
+        where: {
+          quantityMilli: { lte: 5000n },
+          product: { organizationId: org.id },
+        },
+      }),
+      this.prisma.payrollRun.aggregate({
+        _sum: { netMinor: true },
+        _count: true,
+        where: {
+          organizationId: org.id,
+          status: 'DRAFT',
+          ...(branchIdListFilter ? { branchId: branchIdListFilter } : {}),
+        },
+      }),
+      this.prisma.payment.findMany({
+        where: {
+          organizationId: org.id,
+          status: 'POSTED',
+          paymentDate: { gte: monthStartUtc, lte: windowEndUtc },
+          ...(branchIdListFilter ? { branchId: branchIdListFilter } : {}),
+        },
+        select: { paymentDate: true, amountPaise: true },
+      }),
+      this.prisma.expense.findMany({
+        where: {
+          organizationId: org.id,
+          status: 'POSTED',
+          expenseDate: { gte: monthStartUtc, lte: windowEndUtc },
+          ...(branchIdListFilter ? { branchId: branchIdListFilter } : {}),
+        },
+        select: { expenseDate: true, totalAmountPaise: true },
+      }),
+      this.prisma.crmLeadRecord.groupBy({
+        by: ['status'],
+        where: {
+          organizationId: org.id,
+          ...(branchIdListFilter ? { branchId: branchIdListFilter } : {}),
+        },
+        _count: true,
+      }),
+      this.prisma.membershipContract.groupBy({
+        by: ['branchId'],
+        where: {
+          organizationId: org.id,
+          status: 'ACTIVE',
+          ...(branchIdListFilter ? { branchId: branchIdListFilter } : {}),
+        },
+        _count: true,
+      }),
     ]);
     const unreadInboxMessagesCount = Number(commUnreadAgg._sum.unreadCount ?? 0);
     const hasPhase3Members = customerCount > 0 || activeContractsCount > 0;
+    const upcomingPayrollRunsCount = Number(payrollPendingAgg._count ?? 0);
+    const upcomingPayrollMinor = (
+      Number(payrollPendingAgg._sum?.netMinor ?? 0n) / 100
+    ).toFixed(2);
+
+    const dailyCashMap = new Map<string, { label: string; inflows: number; outflows: number }>();
+    for (const p of windowPayments) {
+      const k = p.paymentDate.toISOString().slice(0, 10);
+      const cur = dailyCashMap.get(k) ?? { label: k, inflows: 0, outflows: 0 };
+      cur.inflows += Number(p.amountPaise) / 100;
+      dailyCashMap.set(k, cur);
+    }
+    for (const e of windowExpenses) {
+      const k = e.expenseDate.toISOString().slice(0, 10);
+      const cur = dailyCashMap.get(k) ?? { label: k, inflows: 0, outflows: 0 };
+      cur.outflows += Number(e.totalAmountPaise) / 100;
+      dailyCashMap.set(k, cur);
+    }
+    const cashflowBars = Array.from(dailyCashMap.values())
+      .sort((a, b) => a.label.localeCompare(b.label))
+      .slice(-10);
+
+    const leadFunnel = leadFunnelGroups.map((g) => ({
+      stage: g.status,
+      count: g._count,
+    }));
+
+    const branchCountMap = new Map(branchActiveContracts.map((b) => [b.branchId, b._count]));
+    const branchBreakdown = branches.map((b) => ({
+      branchId: b.id,
+      code: b.code,
+      name: b.name,
+      activeContracts: branchCountMap.get(b.id) ?? 0,
+      capacity: b.maxCapacity ?? 0,
+    }));
 
     const kpiSlots: OverviewMetricSlot[] = [
       {
@@ -548,22 +661,22 @@ export class OwnerDashboardController {
       },
       {
         key: 'low_inventory',
-        label: 'Low Inventory SKUs',
+        label: 'Inventory & Low Stock',
         category: 'OPERATIONS',
-        status: 'UNCONFIGURED',
+        status: 'LIVE',
         scheduledPhase: 8,
-        value: null,
-        note: 'Requires Phase 8 Retail Warehouse & Stock Ledger.',
+        value: String(lowStockCount),
+        note: `${inventorySkusCount} catalog SKU(s) tracked across branches (${lowStockCount} at or below 5 units).`,
       },
       {
         key: 'upcoming_payroll',
-        label: 'Upcoming Payroll',
+        label: 'Payroll Runs',
         category: 'HRMS',
-        status: 'UNCONFIGURED',
+        status: 'LIVE',
         scheduledPhase: 9,
-        value: null,
+        value: upcomingPayrollMinor,
         currency: org.baseCurrency,
-        note: 'Requires Phase 9 HRMS Attendance & Salary Runs.',
+        note: `${upcomingPayrollRunsCount} open/approved payroll run(s) ready in HR & Payroll.`,
       },
     ];
 
@@ -707,6 +820,12 @@ export class OwnerDashboardController {
       })),
       kpiSlots,
       todaysActions,
+      dateRange: { from: windowFromIso, to: windowToIso },
+      charts: {
+        cashflowBars,
+        leadFunnel,
+        branchBreakdown,
+      },
     };
   }
 }

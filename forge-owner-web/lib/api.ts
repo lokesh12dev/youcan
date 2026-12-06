@@ -114,6 +114,18 @@ export interface OwnerOverviewResponse {
     severity: 'INFO' | 'ACTION';
     targetRoute: string;
   }>;
+  dateRange?: { from: string; to: string };
+  charts?: {
+    cashflowBars: Array<{ label: string; inflows: number; outflows: number }>;
+    leadFunnel: Array<{ stage: string; count: number }>;
+    branchBreakdown: Array<{
+      branchId: string;
+      code: string;
+      name: string;
+      activeContracts: number;
+      capacity: number;
+    }>;
+  };
 }
 
 export interface OrgMembershipDto {
@@ -268,8 +280,12 @@ export const ownerApi = {
       directPath: true,
     });
   },
-  getOverview(orgId: string, branchId?: string) {
-    const qs = branchId ? `?branchId=${encodeURIComponent(branchId)}` : '';
+  getOverview(orgId: string, branchId?: string, from?: string, to?: string) {
+    const params = new URLSearchParams();
+    if (branchId) params.set('branchId', branchId);
+    if (from) params.set('from', from);
+    if (to) params.set('to', to);
+    const qs = params.toString() ? `?${params.toString()}` : '';
     return bffRequest<OwnerOverviewResponse>(`/owner/organizations/${orgId}/overview${qs}`);
   },
   getRbacMatrix() {

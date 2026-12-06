@@ -162,7 +162,7 @@ body {
 
 .forge-inbox-grid {
   display: grid;
-  grid-template-columns: minmax(260px, 310px) minmax(0, 1fr) minmax(260px, 320px);
+  grid-template-columns: minmax(215px, 260px) minmax(0, 1fr) minmax(220px, 270px);
   gap: 12px;
   align-items: stretch;
 }
@@ -181,7 +181,7 @@ body {
   display: none;
 }
 
-@media (max-width: 1120px) {
+@media (max-width: 960px) {
   .forge-inbox-grid {
     grid-template-columns: minmax(0, 1fr);
   }

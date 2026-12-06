@@ -32,7 +32,12 @@ export default function OverviewPage() {
     setLoading(true);
     setErrorText(null);
     try {
-      const res = await ownerApi.getOverview(activeOrgId, activeBranchId || undefined);
+      const res = await ownerApi.getOverview(
+        activeOrgId,
+        activeBranchId || undefined,
+        dateRange.from,
+        dateRange.to,
+      );
       setData(res);
     } catch (err: unknown) {
       setErrorText(
@@ -41,7 +46,7 @@ export default function OverviewPage() {
     } finally {
       setLoading(false);
     }
-  }, [activeBranchId, activeOrgId, authenticated]);
+  }, [activeBranchId, activeOrgId, authenticated, dateRange.from, dateRange.to]);
 
   useEffect(() => {
     if (authenticated && activeOrgId) {
@@ -117,18 +122,28 @@ export default function OverviewPage() {
               alignItems: 'center',
               flexWrap: 'wrap',
               gap: 12,
+              background:
+                'radial-gradient(650px 180px at 8% 0%, rgba(173, 39, 32, 0.16), transparent 65%), var(--forge-surface)',
             }}
           >
             <div>
-              <div style={{ fontSize: 14, fontWeight: 800 }}>
-                FORGE Finance &amp; Business OS — Live PostgreSQL Ledger
+              <div style={{ fontSize: 15, fontWeight: 800 }}>
+                FORGE Owner OS — Multi-Branch Command Center
               </div>
               <div style={{ fontSize: 12, color: 'var(--forge-ink-muted)', marginTop: 3 }}>
-                Phase 1–3 Accounting, Banking, Debt, Billing &amp; Members show live PostgreSQL balances; unbuilt Phase 4–7 slots remain honestly unconfigured ({data.organization.baseCurrency}, FY starts month {data.organization.fiscalYearStartMonth}).
+                Live PostgreSQL telemetry ({data.dateRange?.from ?? dateRange.from} →{' '}
+                {data.dateRange?.to ?? dateRange.to}) · {data.organization.baseCurrency} · FY starts month{' '}
+                {data.organization.fiscalYearStartMonth}
               </div>
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <DateRangeSelector from={dateRange.from} to={dateRange.to} onChange={setDateRange} />
+              <Link href="/owner/today" className="forge-btn-primary" style={{ textDecoration: 'none' }}>
+                Today&apos;s Work
+              </Link>
+              <Link href="/owner/front-desk" className="forge-btn-secondary" style={{ textDecoration: 'none' }}>
+                Front Desk
+              </Link>
               <button type="button" className="forge-btn-secondary" onClick={loadOverview}>
                 <RefreshCw size={14} /> Refresh
               </button>
@@ -193,7 +208,7 @@ export default function OverviewPage() {
               }}
             >
               <h2 style={{ fontSize: 14, fontWeight: 800, margin: 0 }}>
-                Business & Financial KPIs (Phase 2–7 Readiness)
+                Business, Finance &amp; Operations KPIs
               </h2>
               <FilterSelect
                 value={categoryFilter}
@@ -238,6 +253,93 @@ export default function OverviewPage() {
                   />
                 );
               })}
+            </div>
+          </section>
+
+          {/* Interactive Revenue/Cashflow, Funnel & Branch Charts */}
+          <section
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
+              gap: 14,
+            }}
+          >
+            <div className="forge-card" style={{ padding: 16 }}>
+              <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 4 }}>
+                Window Cash Flow (Inflows vs Outflows)
+              </div>
+              <div style={{ fontSize: 11, color: 'var(--forge-ink-muted)', marginBottom: 12 }}>
+                Posted payments &amp; expenses for {data.dateRange?.from ?? dateRange.from} → {data.dateRange?.to ?? dateRange.to}
+              </div>
+              {(data.charts?.cashflowBars.length ?? 0) === 0 ? (
+                <div style={{ fontSize: 12, color: 'var(--forge-ink-muted)', padding: '18px 0' }}>
+                  No posted payments or expenses recorded in this date window.
+                </div>
+              ) : (
+                (() => {
+                  const bars = data.charts!.cashflowBars;
+                  const maxVal = Math.max(1, ...bars.flatMap((b) => [b.inflows, b.outflows]));
+                  return (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                      {bars.map((b) => (
+                        <div key={b.label} style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
+                            <span style={{ fontWeight: 700 }}>{b.label}</span>
+                            <span className="tabular-nums" style={{ color: 'var(--forge-ink-muted)' }}>
+                              +{b.inflows.toFixed(0)} / -{b.outflows.toFixed(0)} {data.organization.baseCurrency}
+                            </span>
+                          </div>
+                          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4 }}>
+                            <div style={{ height: 7, borderRadius: 99, backgroundColor: 'var(--forge-surface-muted)', overflow: 'hidden' }}>
+                              <div style={{ height: '100%', width: `${Math.min(100, (b.inflows / maxVal) * 100)}%`, backgroundColor: '#16A34A' }} />
+                            </div>
+                            <div style={{ height: 7, borderRadius: 99, backgroundColor: 'var(--forge-surface-muted)', overflow: 'hidden' }}>
+                              <div style={{ height: '100%', width: `${Math.min(100, (b.outflows / maxVal) * 100)}%`, backgroundColor: 'var(--forge-accent)' }} />
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  );
+                })()
+              )}
+            </div>
+
+            <div className="forge-card" style={{ padding: 16 }}>
+              <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 4 }}>
+                CRM Lead Pipeline &amp; Branch Contracts
+              </div>
+              <div style={{ fontSize: 11, color: 'var(--forge-ink-muted)', marginBottom: 12 }}>
+                Live distribution across pipeline statuses &amp; branch active memberships
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {(data.charts?.leadFunnel ?? []).map((f) => {
+                  const totalLeads = Math.max(1, ...(data.charts?.leadFunnel ?? []).map((x) => x.count));
+                  return (
+                    <div key={f.stage}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, marginBottom: 2 }}>
+                        <span style={{ fontWeight: 700 }}>{f.stage}</span>
+                        <span className="tabular-nums">{f.count}</span>
+                      </div>
+                      <div style={{ height: 7, borderRadius: 99, backgroundColor: 'var(--forge-surface-muted)', overflow: 'hidden' }}>
+                        <div style={{ height: '100%', width: `${(f.count / totalLeads) * 100}%`, backgroundColor: 'var(--forge-accent)' }} />
+                      </div>
+                    </div>
+                  );
+                })}
+                {(data.charts?.branchBreakdown ?? []).length > 0 ? (
+                  <div style={{ borderTop: '1px solid var(--forge-border)', paddingTop: 10, marginTop: 4, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    {data.charts!.branchBreakdown.map((br) => (
+                      <div key={br.branchId} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12 }}>
+                        <span><strong>{br.code}</strong> · {br.name}</span>
+                        <span className="tabular-nums" style={{ fontWeight: 700 }}>
+                          {br.activeContracts} active{br.capacity ? ` / ${br.capacity} cap` : ''}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
             </div>
           </section>
 
