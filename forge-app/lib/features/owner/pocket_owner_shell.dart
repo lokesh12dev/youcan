@@ -212,7 +212,7 @@ class _PocketOwnerShellState extends State<PocketOwnerShell> {
           FilledButton(
             style: FilledButton.styleFrom(
               backgroundColor: ForgeColors.lime,
-              foregroundColor: ForgeColors.charcoal,
+              foregroundColor: ForgeColors.onAccent,
             ),
             onPressed: () async {
               if (codeCtrl.text.trim().isEmpty || nameCtrl.text.trim().isEmpty) {
@@ -377,32 +377,41 @@ class _PocketOwnerShellState extends State<PocketOwnerShell> {
       body: Column(
         children: [
           if (_statusNotice != null)
-            Container(
-              width: double.infinity,
-              margin: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(
-                color: ForgeColors.limeSoft,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      _statusNotice!,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: ForgeColors.charcoal,
+            Builder(
+              builder: (context) {
+                final isDark = Theme.of(context).brightness == Brightness.dark;
+                return Container(
+                  width: double.infinity,
+                  margin: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: isDark ? ForgeColors.darkLimeSoft : ForgeColors.limeSoft,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          _statusNotice!,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: isDark ? ForgeColors.darkTextPrimary : ForgeColors.charcoal,
+                          ),
+                        ),
                       ),
-                    ),
+                      InkWell(
+                        onTap: () => setState(() => _statusNotice = null),
+                        child: Icon(
+                          Icons.close,
+                          size: 16,
+                          color: isDark ? ForgeColors.darkTextPrimary : ForgeColors.charcoal,
+                        ),
+                      ),
+                    ],
                   ),
-                  InkWell(
-                    onTap: () => setState(() => _statusNotice = null),
-                    child: const Icon(Icons.close, size: 16, color: ForgeColors.charcoal),
-                  ),
-                ],
-              ),
+                );
+              },
             ),
           Expanded(child: body),
         ],
@@ -603,7 +612,7 @@ class _PocketOwnerShellState extends State<PocketOwnerShell> {
               FilledButton.icon(
                 style: FilledButton.styleFrom(
                   backgroundColor: ForgeColors.lime,
-                  foregroundColor: ForgeColors.charcoal,
+                  foregroundColor: ForgeColors.onAccent,
                 ),
                 onPressed: _showCreateBranchDialog,
                 icon: const Icon(Icons.add, size: 16),

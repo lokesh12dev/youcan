@@ -4,6 +4,7 @@ import com.opennutritracker.app.forge.model.ClerkBackendStatus
 import com.opennutritracker.app.forge.model.CloudinaryBackendStatus
 import com.opennutritracker.app.forge.model.CloudinarySignedUploadParams
 import com.opennutritracker.app.forge.model.ForgeWorkspaceParser
+import com.opennutritracker.app.forge.model.MemberCoachItem
 import com.opennutritracker.app.forge.model.MemberDigitalCard
 import com.opennutritracker.app.forge.model.MemberPortalOverview
 import com.opennutritracker.app.forge.model.OwnerOverviewSummary
@@ -27,6 +28,9 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -192,7 +196,12 @@ class ForgeWorkspaceApi(private val api: ForgeApiClient) {
         return "Linked to $orgName ($code)"
     }
 
-    // --- Trainer Space (Server-Verified RBAC + Phase 2 Guard) ---
+    // --- Trainer Space & Client FORGE Connect (Server-Verified RBAC + Phase 2 Guard) ---
+    suspend fun fetchMemberCoaches(): List<MemberCoachItem> {
+        val raw = api.execute("GET", "/space/member/coaches", notifyOn401 = false)
+        return ForgeWorkspaceParser.parseMemberCoaches(raw)
+    }
+
     suspend fun fetchTrainerRoster(): List<TrainerRosterClient> {
         val raw = api.execute("GET", "/space/trainer/roster")
         return ForgeWorkspaceParser.parseTrainerRoster(raw)
@@ -204,23 +213,61 @@ class ForgeWorkspaceApi(private val api: ForgeApiClient) {
         return ForgeWorkspaceParser.parseSpaceMessages(raw)
     }
 
-    suspend fun sendSpaceMessage(receiverId: String, body: String, type: String = "TEXT"): SpaceMessageItem {
-        val raw = api.execute(
-            "POST",
-            "/space/messages",
-            JSONObject()
-                .put("receiverId", receiverId)
-                .put("type", type)
-                .put("body", body.trim())
-        )
-        val obj = JSONObject(raw)
-        return SpaceMessageItem(
-            id = obj.optString("id"),
-            senderId = obj.optString("senderId"),
-            receiverId = obj.optString("receiverId"),
-            type = obj.optString("type", type),
-            body = obj.optString("body"),
-            createdAt = obj.optString("createdAt")
+    suspend fun sendSpaceMessage(
+        receiverId: String,
+        body: String,
+        type: String = "TEXT",
+        metadataJson: String? = null
+    ): SpaceMessageItem {
+        val payload = JSONObject()
+            .put("receiverId", receiverId)
+            .put("type", type)
+            .put("body", body.trim())
+        if (!metadataJson.isNullOrBlank()) {
+            payload.put("metadataJson", metadataJson.take(4000))
+        }
+        val raw = api.execute("POST", "/space/messages", payload)
+        return ForgeWorkspaceParser.parseSingleSpaceMessage(raw)
+    }
+
+    suspend fun markSpaceMessageRead(messageId: String): SpaceMessageItem {
+        val raw = api.execute("POST", "/space/messages/${messageId.trim()}/read", JSONObject(), notifyOn401 = false)
+        return ForgeWorkspaceParser.parseSingleSpaceMessage(raw)
+    }
+
+    /**
+     * Real-time Engine.IO v4 WebSocket bridge onto NestJS /space namespace.
+     * Fails cleanly to REST refresh if WS transport or Phase 2 is unavailable.
+     */
+    fun openSpaceWebSocket(
+        onConnectedChange: (Boolean) -> Unit,
+        onSpaceEvent: () -> Unit
+    ): WebSocket? {
+        val (wsUrl, token) = api.spaceSocketConnectionInfo() ?: return null
+        val req = Request.Builder().url(wsUrl).build()
+        return api.client.newWebSocket(
+            req,
+            object : WebSocketListener() {
+                override fun onMessage(webSocket: WebSocket, text: String) {
+                    when {
+                        text.startsWith("0") -> {
+                            val authJson = JSONObject().put("token", token).toString()
+                            webSocket.send("40/space,$authJson")
+                        }
+                        text == "2" -> webSocket.send("3")
+                        text.startsWith("40/space") -> onConnectedChange(true)
+                        text.startsWith("42/space,") -> onSpaceEvent()
+                    }
+                }
+
+                override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                    onConnectedChange(false)
+                }
+
+                override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                    onConnectedChange(false)
+                }
+            }
         )
     }
 

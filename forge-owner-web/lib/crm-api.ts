@@ -457,4 +457,16 @@ export const crmApi = {
       `/owner/organizations/${orgId}/crm/deals${qs({ branchId })}`,
     );
   },
+  upsertTag(orgId: string, body: { code: string; label: string; colorHex?: string }) {
+    return bffRequest<{ id: string; code: string; label: string; colorHex: string }>(
+      `/owner/organizations/${orgId}/crm/tags`,
+      { method: 'POST', body },
+    );
+  },
+  attachTagToLead(orgId: string, leadId: string, tagId: string) {
+    return bffRequest<{ tag: { id: string; code: string; label: string; colorHex: string } }>(
+      `/owner/organizations/${orgId}/crm/leads/${leadId}/tags/${tagId}`,
+      { method: 'POST', body: {} },
+    );
+  },
 };

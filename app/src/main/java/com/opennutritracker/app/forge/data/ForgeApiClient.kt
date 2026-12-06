@@ -2,6 +2,7 @@ package com.opennutritracker.app.forge.data
 
 import com.opennutritracker.app.forge.model.BackendFoodLog
 import com.opennutritracker.app.forge.model.ExerciseCatalogEntry
+import com.opennutritracker.app.forge.model.ExerciseMediaAssetItem
 import com.opennutritracker.app.forge.model.ForgeNutritionTargets
 import com.opennutritracker.app.forge.model.ForgeOnboardingProfile
 import com.opennutritracker.app.forge.model.ForgeSession
@@ -49,9 +50,53 @@ class ForgeApiClient(
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
     private val localLoopbackHosts = setOf("localhost", "127.0.0.1", "::1", "10.0.2.2")
 
+    internal val authenticatedMediaClient: OkHttpClient = client.newBuilder()
+        .readTimeout(20, TimeUnit.SECONDS)
+        .followRedirects(false)
+        .addInterceptor { chain ->
+            val orig = chain.request()
+            val reqBuilder = orig.newBuilder()
+            val token = tokenProvider()?.trim()
+            if (!token.isNullOrEmpty() && orig.header("Authorization") == null) {
+                reqBuilder.addHeader("Authorization", "Bearer $token")
+            }
+            chain.proceed(reqBuilder.build())
+        }
+        .build()
+
+    fun resolveApiRelativeUrl(pathOrUrl: String?): String? {
+        val raw = pathOrUrl?.trim().orEmpty()
+        if (raw.isEmpty()) return null
+        if (raw.startsWith("https://")) return raw
+        if (raw.startsWith("http://")) {
+            val host = raw.toHttpUrlOrNull()?.host
+            return if (host != null && localLoopbackHosts.contains(host)) raw else null
+        }
+        val base = normalizeBaseUrl() // e.g. http://10.0.2.2:3030/api/v1
+        val origin = base.removeSuffix("/api/v1")
+        return when {
+            raw.startsWith("/api/v1/") -> "$origin$raw"
+            raw.startsWith("/") -> "$base$raw"
+            else -> "$base/$raw"
+        }
+    }
+
     private fun normalizeBaseUrl(): String {
         val raw = baseUrlProvider().trim().trimEnd('/')
         return if (raw.endsWith("/api/v1")) raw else "$raw/api/v1"
+    }
+
+    fun spaceSocketConnectionInfo(): Pair<String, String>? {
+        val token = tokenProvider()?.trim()?.takeIf { it.isNotBlank() } ?: return null
+        val apiBase = normalizeBaseUrl()
+        runCatching { validateTransport(apiBase) }.getOrNull() ?: return null
+        val origin = apiBase.removeSuffix("/api/v1")
+        val wsOrigin = when {
+            origin.startsWith("https://") -> "wss://" + origin.removePrefix("https://")
+            origin.startsWith("http://") -> "ws://" + origin.removePrefix("http://")
+            else -> return null
+        }
+        return "$wsOrigin/socket.io/?EIO=4&transport=websocket" to token
     }
 
     private fun validateTransport(url: String) {
@@ -337,27 +382,85 @@ class ForgeApiClient(
         return "Connected ($status · Pilot Phase $phase)"
     }
 
+    private fun parseJsonStringList(rawJson: String?): List<String> {
+        val raw = rawJson?.trim().orEmpty()
+        if (raw.isEmpty() || raw == "null") return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val item = arr.optString(i).trim()
+                    if (item.isNotEmpty()) add(item)
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
     suspend fun fetchExercises(section: String?, query: String?): List<ExerciseCatalogEntry> {
         val params = buildList {
             if (!section.isNullOrBlank() && section != "All") add("section=${java.net.URLEncoder.encode(section, "UTF-8")}")
             if (!query.isNullOrBlank()) add("q=${java.net.URLEncoder.encode(query, "UTF-8")}")
-            add("limit=200")
+            add("includeMedia=true")
+            add("limit=500")
         }.joinToString("&")
         val raw = execute("GET", "/exercises?$params")
         val arr = JSONArray(raw)
         return buildList {
             for (i in 0 until arr.length()) {
                 val obj = arr.getJSONObject(i)
+                val mediaArr = obj.optJSONArray("mediaAssets")
+                val parsedMedia = buildList {
+                    if (mediaArr != null) {
+                        for (m in 0 until mediaArr.length()) {
+                            val mObj = mediaArr.getJSONObject(m)
+                            val mid = mObj.optString("mediaId").trim()
+                            if (mid.isNotEmpty()) {
+                                add(
+                                    ExerciseMediaAssetItem(
+                                        mediaId = mid,
+                                        mediaType = mObj.optString("mediaType", "VIDEO"),
+                                        variation = mObj.optString("variation").takeIf { it.isNotBlank() && it != "null" },
+                                        cameraAngle = mObj.optString("cameraAngle").takeIf { it.isNotBlank() && it != "null" },
+                                        durationSeconds = mObj.optDouble("durationSeconds").takeIf { !it.isNaN() && it > 0.0 },
+                                        width = mObj.optInt("width").takeIf { it > 0 },
+                                        height = mObj.optInt("height").takeIf { it > 0 },
+                                        thumbnailUrl = resolveApiRelativeUrl("/exercises/media/$mid/thumbnail"),
+                                        streamUrl = resolveApiRelativeUrl("/exercises/media/$mid/stream"),
+                                        playbackKey = mObj.optString("playbackKey", ""),
+                                        isPrimary = mObj.optBoolean("isPrimary", false)
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+                val assetIdVal = obj.optString("assetId").ifBlank { obj.optString("id") }
+                val rawSec = obj.optString("section", "General").replace(Regex("^\\d+\\s+"), "")
+                val hasVid = parsedMedia.any { it.mediaType.equals("VIDEO", ignoreCase = true) && !it.streamUrl.isNullOrBlank() } ||
+                    obj.optString("videoPath").isNotBlank()
                 add(
                     ExerciseCatalogEntry(
                         id = obj.optString("id"),
+                        assetId = assetIdVal,
                         name = obj.optString("name", obj.optString("title", "Exercise")),
-                        section = obj.optString("section", "General"),
-                        muscleGroup = obj.optString("muscleGroup", obj.optString("targetMuscle", "")),
+                        section = rawSec,
+                        muscleGroup = obj.optString("muscleSection", obj.optString("muscleGroup", obj.optString("targetMuscle", ""))),
                         primaryMuscles = obj.optString("primaryMuscles", ""),
-                        analysis = obj.optString("instructions", obj.optString("description", "")),
-                        mediaType = if (obj.optString("videoUrl").isNotBlank()) "Video" else "Text",
-                        source = "FORGE Server"
+                        analysis = obj.optString("analysis", obj.optString("instructions", obj.optString("description", ""))),
+                        mediaType = if (hasVid) "Video" else obj.optString("mediaType", "Text"),
+                        source = "FORGE Verified Media",
+                        equipment = obj.optString("equipment", "").takeIf { it != "null" }.orEmpty(),
+                        difficulty = obj.optString("difficulty", "Intermediate").takeIf { it.isNotBlank() && it != "null" } ?: "Intermediate",
+                        category = obj.optString("category", "Strength").takeIf { it.isNotBlank() && it != "null" } ?: "Strength",
+                        durationSeconds = obj.optDouble("durationSeconds").takeIf { !it.isNaN() && it > 0.0 },
+                        secondaryMuscles = parseJsonStringList(obj.optString("secondaryMusclesJson")),
+                        stabilizingMuscles = parseJsonStringList(obj.optString("stabilizingMusclesJson")),
+                        instructions = parseJsonStringList(obj.optString("instructionsJson")),
+                        commonMistakes = parseJsonStringList(obj.optString("commonMistakesJson")),
+                        correctiveCues = parseJsonStringList(obj.optString("correctiveCuesJson")),
+                        isWarmup = obj.optBoolean("isWarmup", false),
+                        isCooldown = obj.optBoolean("isCooldown", false),
+                        mediaAssets = parsedMedia
                     )
                 )
             }

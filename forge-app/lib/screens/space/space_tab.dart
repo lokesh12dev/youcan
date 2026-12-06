@@ -76,7 +76,7 @@ class SpaceTab extends StatelessWidget {
                       child: FilledButton.icon(
                         style: FilledButton.styleFrom(
                           backgroundColor: ForgeColors.lime,
-                          foregroundColor: ForgeColors.charcoal,
+                          foregroundColor: ForgeColors.onAccent,
                         ),
                         onPressed: () {
                           Navigator.of(context).push(

@@ -170,7 +170,7 @@ class _PocketPhase4OpsViewState extends State<PocketPhase4OpsView> {
               child: FilledButton(
                 style: FilledButton.styleFrom(
                     backgroundColor: ForgeColors.lime,
-                    foregroundColor: ForgeColors.charcoal),
+                    foregroundColor: ForgeColors.onAccent),
                 onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
                 child: const Text('Validate & Check In'),
               ),
@@ -251,7 +251,7 @@ class _PocketPhase4OpsViewState extends State<PocketPhase4OpsView> {
                 child: FilledButton(
                   style: FilledButton.styleFrom(
                       backgroundColor: ForgeColors.lime,
-                      foregroundColor: ForgeColors.charcoal),
+                      foregroundColor: ForgeColors.onAccent),
                   onPressed: () => Navigator.of(ctx).pop(true),
                   child: const Text('Check In Now'),
                 ),
@@ -363,7 +363,7 @@ class _PocketPhase4OpsViewState extends State<PocketPhase4OpsView> {
                 child: FilledButton(
                   style: FilledButton.styleFrom(
                       backgroundColor: ForgeColors.lime,
-                      foregroundColor: ForgeColors.charcoal),
+                      foregroundColor: ForgeColors.onAccent),
                   onPressed: () => Navigator.of(ctx).pop(true),
                   child: const Text('Reserve Slot'),
                 ),
@@ -471,7 +471,7 @@ class _PocketPhase4OpsViewState extends State<PocketPhase4OpsView> {
                 FilledButton.icon(
                   style: FilledButton.styleFrom(
                       backgroundColor: ForgeColors.lime,
-                      foregroundColor: ForgeColors.charcoal),
+                      foregroundColor: ForgeColors.onAccent),
                   onPressed: _offline ? null : _showQrCheckinSheet,
                   icon: const Icon(Icons.qr_code_scanner, size: 16),
                   label: const Text('QR Check-In'),
@@ -676,7 +676,7 @@ class _PocketPhase4OpsViewState extends State<PocketPhase4OpsView> {
                     ? FilledButton(
                         style: FilledButton.styleFrom(
                             backgroundColor: ForgeColors.lime,
-                            foregroundColor: ForgeColors.charcoal),
+                            foregroundColor: ForgeColors.onAccent),
                         onPressed: _offline
                             ? null
                             : () async {

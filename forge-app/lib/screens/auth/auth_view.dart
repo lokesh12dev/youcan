@@ -3,12 +3,14 @@ import 'package:flutter/services.dart';
 
 import 'auth_header.dart';
 
-const _canvas = Color(0xFFFBF6F1);
-const _ink = Color(0xFF24201F);
-const _muted = Color(0xFF605956);
-const _border = Color(0xFFCFC6BE);
-const _lime = Color(0xFFC1EB36);
-const _accentInk = Color(0xFF4F660A);
+const _canvas = Color(0xFF141414);
+const _surface = Color(0xFF1C1C1C);
+const _ink = Color(0xFFF5F5F7);
+const _muted = Color(0xFFA1A1AA);
+const _border = Color(0xFF2E2E32);
+const _lime = Color(0xFF9C2019);
+const _accentInk = Color(0xFFFF6D64);
+const _onAccent = Color(0xFFFFFFFF);
 
 class AuthView extends StatelessWidget {
   const AuthView({
@@ -40,7 +42,7 @@ class AuthView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.dark,
+      value: SystemUiOverlayStyle.light,
       child: Scaffold(
         backgroundColor: _canvas,
         body: SafeArea(
@@ -87,7 +89,7 @@ class AuthView extends StatelessWidget {
                         contentPadding: EdgeInsets.zero,
                         visualDensity: VisualDensity.compact,
                         activeColor: _lime,
-                        checkColor: _ink,
+                        checkColor: _onAccent,
                         checkboxShape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(5),
                         ),
@@ -111,9 +113,9 @@ class AuthView extends StatelessWidget {
                           borderRadius: BorderRadius.circular(14),
                         ),
                         backgroundColor: _lime,
-                        foregroundColor: _ink,
+                        foregroundColor: _onAccent,
                         disabledBackgroundColor: _lime.withValues(alpha: .55),
-                        disabledForegroundColor: _ink,
+                        disabledForegroundColor: _onAccent,
                         textStyle: const TextStyle(
                           fontSize: 18,
                           fontWeight: FontWeight.w800,
@@ -124,7 +126,7 @@ class AuthView extends StatelessWidget {
                               dimension: 21,
                               child: CircularProgressIndicator(
                                 strokeWidth: 2,
-                                color: _ink,
+                                color: _onAccent,
                                 semanticsLabel: 'Submitting account details',
                               ),
                             )
@@ -175,8 +177,9 @@ class AuthView extends StatelessWidget {
   Widget _modeSelector() {
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: const Color(0xFFEDE5DC),
+        color: _surface,
         borderRadius: BorderRadius.circular(32),
+        border: Border.all(color: _border),
       ),
       child: Padding(
         padding: const EdgeInsets.all(3),
@@ -195,10 +198,8 @@ class AuthView extends StatelessWidget {
         child: TextButton(
           onPressed: submitting ? null : () => onModeChanged(value),
           style: TextButton.styleFrom(
-            backgroundColor: selected
-                ? const Color(0xFFFFFDFC)
-                : Colors.transparent,
-            foregroundColor: selected ? _ink : _muted,
+            backgroundColor: selected ? _lime : Colors.transparent,
+            foregroundColor: selected ? _onAccent : _muted,
             minimumSize: const Size(0, 44),
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
@@ -290,7 +291,7 @@ class AuthView extends StatelessWidget {
         labelText: label,
         labelStyle: const TextStyle(color: _muted),
         filled: true,
-        fillColor: const Color(0xFFFCF8F4),
+        fillColor: _surface,
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 14,
           vertical: 15,
@@ -341,7 +342,7 @@ class AuthView extends StatelessWidget {
     return OutlinedButton(
       onPressed: submitting ? null : () => onProvider(provider),
       style: OutlinedButton.styleFrom(
-        backgroundColor: const Color(0xFFFCF8F4),
+        backgroundColor: _surface,
         foregroundColor: _ink,
         side: const BorderSide(color: _border),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
@@ -395,14 +396,15 @@ class _AuthError extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const foreground = Color(0xFF8A2622);
+    const foreground = Color(0xFFFFB4AB);
     return Semantics(
       key: const Key('auth-error-banner'),
       liveRegion: true,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: const Color(0xFFFFE7E2),
+          color: const Color(0xFF3A1212),
           borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: const Color(0xFFAD2720)),
         ),
         child: Padding(
           padding: const EdgeInsets.all(12),

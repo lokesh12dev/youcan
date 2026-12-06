@@ -34,7 +34,7 @@ object ForgeSmartExerciseMatcher {
     )
 
     fun inferEquipment(ex: ExerciseCatalogEntry): String {
-        val t = "${ex.name} ${ex.analysis}".lowercase()
+        val t = "${ex.equipment} ${ex.name} ${ex.analysis}".lowercase()
         return when {
             t.contains("barbell") || t.contains("smith") -> "Barbell"
             t.contains("dumbbell") || t.contains("db ") || t.contains("goblet") -> "Dumbbell"
@@ -46,6 +46,9 @@ object ForgeSmartExerciseMatcher {
     }
 
     fun inferDifficulty(ex: ExerciseCatalogEntry): String {
+        if (ex.difficulty.isNotBlank() && !ex.difficulty.equals("Intermediate", ignoreCase = true)) {
+            return ex.difficulty
+        }
         val t = "${ex.name} ${ex.analysis}".lowercase()
         return when {
             t.contains("snatch") || t.contains("clean") || t.contains("muscle-up") ||

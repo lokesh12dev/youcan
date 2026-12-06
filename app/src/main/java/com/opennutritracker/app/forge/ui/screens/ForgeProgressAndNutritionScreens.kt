@@ -8,8 +8,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -70,7 +73,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -78,7 +88,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.opennutritracker.app.R
 import com.opennutritracker.app.domain.calc.BMICalc
 import com.opennutritracker.app.domain.model.MealType
 import com.opennutritracker.app.forge.data.ClientIntelligenceReply
@@ -86,7 +98,15 @@ import com.opennutritracker.app.forge.data.ForgeMediaHelper
 import com.opennutritracker.app.forge.data.NutritionAssistantResponse
 import com.opennutritracker.app.forge.data.NutritionScanCandidate
 import com.opennutritracker.app.forge.model.ForgeWorkoutAnalytics
+import com.opennutritracker.app.forge.model.WorkoutSessionRecord
 import com.opennutritracker.app.forge.model.WorkoutStatus
+import com.opennutritracker.app.forge.ui.components.ForgeAtmosphericBackdrop
+import com.opennutritracker.app.forge.ui.components.ForgeConsistencyHeatmap
+import com.opennutritracker.app.forge.ui.components.ForgeCrimsonCtaButton
+import com.opennutritracker.app.forge.ui.components.ForgeSemanticPill
+import com.opennutritracker.app.forge.ui.theme.ForgeDisplayFont
+import com.opennutritracker.app.forge.ui.theme.ForgeNumericFont
+import com.opennutritracker.app.forge.ui.theme.ForgePalette
 import com.opennutritracker.app.forge.ui.theme.LocalForgeColors
 import com.opennutritracker.app.forge.viewmodel.ForgeUiState
 import kotlinx.coroutines.delay
@@ -131,8 +151,20 @@ fun ForgeProgressAnalyticsOverlay(
     val bmi = BMICalc.getBmi(currentWeight, currentHeight)
     var weightInput by remember(currentWeight) { mutableStateOf(String.format("%.1f", currentWeight)) }
 
-    Surface(
-        color = cs.background,
+    val dateIntensity = remember(completedSessions) {
+        buildMap<String, Int> {
+            completedSessions.groupBy { it.performedDate }.forEach { (dateIso, list) ->
+                val sets = list.sumOf { it.workingSetCount }
+                put(dateIso, when {
+                    sets >= 15 -> 3
+                    sets >= 6 -> 2
+                    else -> 1
+                })
+            }
+        }
+    }
+
+    ForgeAtmosphericBackdrop(
         modifier = Modifier
             .fillMaxSize()
             .windowInsetsPadding(WindowInsets.safeDrawing)
@@ -153,14 +185,18 @@ fun ForgeProgressAnalyticsOverlay(
                                 .size(48.dp)
                                 .testTag("progress_back_button")
                         ) {
-                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = Color.White)
                         }
                         Column {
-                            Text("Progress & Analytics", style = MaterialTheme.typography.headlineSmall)
                             Text(
-                                text = "Derived strictly from your logged workouts and metrics",
+                                "Progress & Analytics",
+                                style = MaterialTheme.typography.headlineSmall.copy(fontFamily = ForgeDisplayFont),
+                                color = Color.White
+                            )
+                            Text(
+                                text = "Real telemetry · Workouts, Volume & Estimated 1RM",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = cs.onSurfaceVariant
+                                color = ForgePalette.CrimsonTextBright
                             )
                         }
                     }
@@ -212,7 +248,7 @@ fun ForgeProgressAnalyticsOverlay(
 
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Card(
-                            shape = MaterialTheme.shapes.large,
+                            shape = RoundedCornerShape(20.dp),
                             colors = CardDefaults.cardColors(containerColor = cs.surface),
                             border = BorderStroke(1.dp, forge.border),
                             modifier = Modifier.fillMaxWidth()
@@ -221,7 +257,7 @@ fun ForgeProgressAnalyticsOverlay(
                                 modifier = Modifier.padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Text("Training Consistency & Streak", style = MaterialTheme.typography.titleMedium)
+                                Text("Training Consistency & Streak", style = MaterialTheme.typography.titleMedium, color = Color.White)
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween
@@ -231,6 +267,13 @@ fun ForgeProgressAnalyticsOverlay(
                                     ProgressStatCol("Streak", "${streakDays}d")
                                     ProgressStatCol("PRs", "${state.personalRecords.size}")
                                 }
+                                HorizontalDivider(color = forge.border)
+                                Text(
+                                    "14-Week Consistency Heatmap",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = cs.onSurfaceVariant
+                                )
+                                ForgeConsistencyHeatmap(dateIntensity = dateIntensity, weeksCount = 14)
                                 HorizontalDivider(color = forge.border)
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -243,6 +286,9 @@ fun ForgeProgressAnalyticsOverlay(
                                 }
                             }
                         }
+
+                        // Interactive Workout Performance & Volume Progression Chart
+                        ForgeVolumeProgressionCard(completedSessions = completedSessions)
 
                         Card(
                             shape = MaterialTheme.shapes.large,
@@ -309,7 +355,7 @@ fun ForgeProgressAnalyticsOverlay(
                                     },
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = forge.lime,
-                                        contentColor = Color(0xFF161616)
+                                        contentColor = Color.White
                                     ),
                                     modifier = Modifier.height(52.dp)
                                 ) {
@@ -474,9 +520,119 @@ fun ForgeProgressAnalyticsOverlay(
 }
 
 @Composable
+private fun ForgeVolumeProgressionCard(completedSessions: List<WorkoutSessionRecord>) {
+    val cs = MaterialTheme.colorScheme
+    val forge = LocalForgeColors.current
+    val recent = remember(completedSessions) {
+        completedSessions
+            .sortedBy { it.performedDate }
+            .takeLast(12)
+    }
+    var metricIndex by remember { mutableIntStateOf(0) } // 0=Volume kg, 1=Sets, 2=Calories
+    var selectedIdx by remember(recent.size) { mutableIntStateOf((recent.size - 1).coerceAtLeast(0)) }
+
+    Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = cs.surface),
+        border = BorderStroke(1.dp, forge.border),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Performance Trend", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf("Vol", "Sets", "Kcal").forEachIndexed { idx, lbl ->
+                        Surface(
+                            onClick = { metricIndex = idx },
+                            shape = CircleShape,
+                            color = if (metricIndex == idx) ForgePalette.CrimsonPrimary else ForgePalette.ObsidianElevated,
+                            border = BorderStroke(1.dp, if (metricIndex == idx) ForgePalette.CrimsonBorder else forge.border)
+                        ) {
+                            Text(
+                                lbl,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (recent.isEmpty()) {
+                Text(
+                    "Log and finish workouts in the live runner to plot interactive volume, sets, and calorie curves.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = cs.onSurfaceVariant
+                )
+            } else {
+                val values = recent.map { s ->
+                    when (metricIndex) {
+                        1 -> s.workingSetCount.toFloat()
+                        2 -> s.caloriesBurned.toFloat()
+                        else -> s.totalVolumeKg.toFloat()
+                    }
+                }
+                val unit = when (metricIndex) {
+                    1 -> "sets"
+                    2 -> "kcal"
+                    else -> "kg"
+                }
+                val safeIdx = selectedIdx.coerceIn(0, recent.lastIndex)
+                val focused = recent[safeIdx]
+                val focusedVal = values[safeIdx].roundToInt()
+                Text(
+                    text = "${focused.title} (${focused.performedDate}): $focusedVal $unit · Tap bar to inspect",
+                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = ForgeNumericFont),
+                    color = ForgePalette.CrimsonTextBright
+                )
+
+                val maxVal = values.maxOrNull()?.coerceAtLeast(1f) ?: 1f
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(118.dp)
+                        .pointerInput(recent.size) {
+                            detectTapGestures { offset ->
+                                val barW = size.width.toFloat() / recent.size.toFloat()
+                                val tapped = (offset.x / barW).toInt().coerceIn(0, recent.lastIndex)
+                                selectedIdx = tapped
+                            }
+                        }
+                ) {
+                    val slotW = size.width / recent.size.toFloat()
+                    val barW = (slotW * 0.56f).coerceIn(10.dp.toPx(), 40.dp.toPx())
+                    recent.forEachIndexed { idx, _ ->
+                        val frac = (values[idx] / maxVal).coerceIn(0.08f, 1f)
+                        val barH = size.height * 0.85f * frac
+                        val left = idx * slotW + (slotW - barW) / 2f
+                        val top = size.height - barH
+                        drawRoundRect(
+                            color = if (idx == safeIdx) Color(0xFFCF3A32) else Color(0xFF3E3E46),
+                            topLeft = Offset(left, top),
+                            size = Size(barW, barH),
+                            cornerRadius = CornerRadius(5.dp.toPx())
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun ProgressStatCol(label: String, value: String) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
+        Text(
+            value,
+            style = MaterialTheme.typography.titleMedium.copy(fontFamily = ForgeNumericFont),
+            fontWeight = FontWeight.Bold,
+            color = Color.White
+        )
         Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -545,13 +701,13 @@ fun ForgeNutritionScannerAndAssistantOverlay(
         }
     }
 
-    Surface(
-        color = cs.background,
-        modifier = Modifier
-            .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.safeDrawing)
-    ) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    ForgeAtmosphericBackdrop {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing),
+            contentAlignment = Alignment.TopCenter
+        ) {
             LazyColumn(
                 modifier = Modifier
                     .widthIn(max = 640.dp)
@@ -567,10 +723,22 @@ fun ForgeNutritionScannerAndAssistantOverlay(
                                 .size(48.dp)
                                 .testTag("scanner_back_button")
                         ) {
-                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = cs.onSurface)
                         }
-                        Column {
-                            Text("Nutrition Scanner & AI", style = MaterialTheme.typography.headlineSmall)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "FORGE VISION · NUTRITION AI",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = forge.accentInk,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                "Nutrition Scanner & AI",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontFamily = ForgeDisplayFont,
+                                fontWeight = FontWeight.Bold,
+                                color = cs.onSurface
+                            )
                             Text(
                                 text = "Barcode lookup, food label/photo scan & contextual nutrition Q&A",
                                 style = MaterialTheme.typography.bodySmall,
@@ -580,42 +748,204 @@ fun ForgeNutritionScannerAndAssistantOverlay(
                     }
                 }
 
+                // Signature Crimson Obsidian Segmented Pill Switcher
                 item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = activePane == "SCANNER",
-                            onClick = { activePane = "SCANNER" },
-                            label = { Text("Food Scanner") },
-                            leadingIcon = { Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = ForgePalette.ObsidianElevated,
+                        border = BorderStroke(1.dp, forge.border),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
                             modifier = Modifier
-                                .weight(1f)
-                                .testTag("pane_food_scanner")
-                        )
-                        FilterChip(
-                            selected = activePane == "ASSISTANT",
-                            onClick = { activePane = "ASSISTANT" },
-                            label = { Text("Nutrition Assistant") },
-                            leadingIcon = { Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("pane_nutrition_assistant")
-                        )
+                                .fillMaxWidth()
+                                .padding(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            val scanSelected = activePane == "SCANNER"
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (scanSelected) forge.crimsonPrimary else Color.Transparent,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable { activePane = "SCANNER" }
+                                    .testTag("pane_food_scanner")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.QrCodeScanner,
+                                        contentDescription = null,
+                                        tint = if (scanSelected) Color.White else cs.onSurfaceVariant,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        "Food Scanner",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = if (scanSelected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (scanSelected) Color.White else cs.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            val aiSelected = activePane == "ASSISTANT"
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (aiSelected) forge.crimsonPrimary else Color.Transparent,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable { activePane = "ASSISTANT" }
+                                    .testTag("pane_nutrition_assistant")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.AutoAwesome,
+                                        contentDescription = null,
+                                        tint = if (aiSelected) Color.White else cs.onSurfaceVariant,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        "Nutrition Assistant",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = if (aiSelected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (aiSelected) Color.White else cs.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 
                 if (activePane == "SCANNER") {
                     item {
+                        // AI Camera Viewfinder & Barcode Card
                         Card(
-                            shape = MaterialTheme.shapes.large,
-                            colors = CardDefaults.cardColors(containerColor = cs.surface),
+                            shape = RoundedCornerShape(22.dp),
+                            colors = CardDefaults.cardColors(containerColor = ForgePalette.ObsidianSurface),
                             border = BorderStroke(1.dp, forge.border),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
                                 modifier = Modifier.padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                                verticalArrangement = Arrangement.spacedBy(14.dp)
                             ) {
-                                Text("1. Barcode Lookup (Open Food Facts)", style = MaterialTheme.typography.titleMedium)
+                                // Framed Camera Viewfinder Header
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(148.dp)
+                                        .clip(RoundedCornerShape(16.dp))
+                                ) {
+                                    Image(
+                                        painter = painterResource(id = R.drawable.img_hero_protein_salad_1796403221467),
+                                        contentDescription = "Meal & nutrition label optical scanner",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(
+                                                Brush.verticalGradient(
+                                                    listOf(Color(0x66141414), Color(0xEC141414))
+                                                )
+                                            )
+                                    )
+                                    // Viewfinder reticle brackets
+                                    Canvas(modifier = Modifier.fillMaxSize().padding(10.dp)) {
+                                        val corner = 18.dp.toPx()
+                                        val stroke = 2.5.dp.toPx()
+                                        val c = forge.accentInk
+                                        // Top-left
+                                        drawLine(c, Offset(0f, 0f), Offset(corner, 0f), strokeWidth = stroke, cap = StrokeCap.Round)
+                                        drawLine(c, Offset(0f, 0f), Offset(0f, corner), strokeWidth = stroke, cap = StrokeCap.Round)
+                                        // Top-right
+                                        drawLine(c, Offset(size.width, 0f), Offset(size.width - corner, 0f), strokeWidth = stroke, cap = StrokeCap.Round)
+                                        drawLine(c, Offset(size.width, 0f), Offset(size.width, corner), strokeWidth = stroke, cap = StrokeCap.Round)
+                                        // Bottom-left
+                                        drawLine(c, Offset(0f, size.height), Offset(corner, size.height), strokeWidth = stroke, cap = StrokeCap.Round)
+                                        drawLine(c, Offset(0f, size.height), Offset(0f, size.height - corner), strokeWidth = stroke, cap = StrokeCap.Round)
+                                        // Bottom-right
+                                        drawLine(c, Offset(size.width, size.height), Offset(size.width - corner, size.height), strokeWidth = stroke, cap = StrokeCap.Round)
+                                        drawLine(c, Offset(size.width, size.height), Offset(size.width, size.height - corner), strokeWidth = stroke, cap = StrokeCap.Round)
+                                    }
+                                    Column(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomStart)
+                                            .padding(start = 22.dp, end = 22.dp, bottom = 18.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        ForgeSemanticPill(
+                                            text = "GEMINI VISION · VERIFIED CONFIRMATION",
+                                            accentColor = forge.emerald,
+                                            containerColor = forge.emeraldSoft
+                                        )
+                                        Text(
+                                            "Scan Label or Meal Photo",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontFamily = ForgeDisplayFont,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White
+                                        )
+                                    }
+                                }
+
+                                Text(
+                                    text = "1. Food Label or Meal Photo Scan (Zero-Permission Photo Picker)",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "Returns extracted draft macros for your review and confirmation (fails closed when unconfigured).",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = cs.onSurfaceVariant
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    ForgeCrimsonCtaButton(
+                                        text = "Scan Label",
+                                        height = 48.dp,
+                                        enabled = !scanBusy,
+                                        onClick = {
+                                            scanMode = "LABEL"
+                                            imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                        },
+                                        leadingIcon = {
+                                            Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    OutlinedButton(
+                                        enabled = !scanBusy,
+                                        onClick = {
+                                            scanMode = "PHOTO"
+                                            imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                        },
+                                        border = BorderStroke(1.dp, forge.crimsonBorder.copy(alpha = 0.65f)),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(48.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.CameraAlt, contentDescription = null, tint = forge.accentInk, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Meal Photo", color = cs.onSurface, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+
+                                HorizontalDivider(color = forge.border)
+
+                                Text(
+                                    "2. Barcode Lookup (Open Food Facts)",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
                                 OutlinedTextField(
                                     value = barcodeInput,
                                     onValueChange = { barcodeInput = it.filter { ch -> ch.isDigit() } },
@@ -626,7 +956,9 @@ fun ForgeNutritionScannerAndAssistantOverlay(
                                         .fillMaxWidth()
                                         .testTag("scanner_barcode_input")
                                 )
-                                Button(
+                                ForgeCrimsonCtaButton(
+                                    text = "Lookup Barcode",
+                                    height = 48.dp,
                                     enabled = !scanBusy && barcodeInput.length >= 8,
                                     onClick = {
                                         scope.launch {
@@ -651,60 +983,14 @@ fun ForgeNutritionScannerAndAssistantOverlay(
                                             scanBusy = false
                                         }
                                     },
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = forge.lime,
-                                        contentColor = Color(0xFF161616)
-                                    ),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(48.dp)
                                         .testTag("scanner_barcode_lookup_button")
-                                ) {
-                                    Text("Lookup Barcode", fontWeight = FontWeight.Bold)
-                                }
-
-                                HorizontalDivider(color = forge.border)
-
-                                Text("2. Food Label or Meal Photo Scan (Server Gemini Vision)", style = MaterialTheme.typography.titleMedium)
-                                Text(
-                                    text = "Uses zero-permission Android Photo Picker. Server-side Gemini Vision returns draft values for your confirmation (fails closed when unconfigured).",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = cs.onSurfaceVariant
                                 )
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedButton(
-                                        enabled = !scanBusy,
-                                        onClick = {
-                                            scanMode = "LABEL"
-                                            imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                                        },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(48.dp)
-                                    ) {
-                                        Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Scan Label")
-                                    }
-                                    OutlinedButton(
-                                        enabled = !scanBusy,
-                                        onClick = {
-                                            scanMode = "PHOTO"
-                                            imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                                        },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(48.dp)
-                                    ) {
-                                        Icon(Icons.Rounded.CameraAlt, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Scan Meal Photo")
-                                    }
-                                }
 
                                 if (scanBusy) {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = forge.accentInk)
                                         Text("Analyzing with FORGE backend...", style = MaterialTheme.typography.bodySmall)
                                     }
                                 }
@@ -719,11 +1005,15 @@ fun ForgeNutritionScannerAndAssistantOverlay(
                                     }
                                 }
                                 if (!loggedMessage.isNullOrBlank()) {
-                                    Surface(shape = MaterialTheme.shapes.medium, color = forge.limeSoft) {
+                                    Surface(
+                                        shape = MaterialTheme.shapes.medium,
+                                        color = forge.emeraldSoft,
+                                        border = BorderStroke(1.dp, forge.emerald.copy(alpha = 0.55f))
+                                    ) {
                                         Text(
                                             text = loggedMessage!!,
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = forge.accentInk,
+                                            color = forge.emerald,
                                             fontWeight = FontWeight.SemiBold,
                                             modifier = Modifier.padding(12.dp)
                                         )
@@ -738,9 +1028,9 @@ fun ForgeNutritionScannerAndAssistantOverlay(
                     if (currentCandidate != null) {
                         item {
                             Card(
-                                shape = MaterialTheme.shapes.large,
-                                colors = CardDefaults.cardColors(containerColor = cs.surface),
-                                border = BorderStroke(1.5.dp, forge.lime),
+                                shape = RoundedCornerShape(22.dp),
+                                colors = CardDefaults.cardColors(containerColor = ForgePalette.ObsidianElevated),
+                                border = BorderStroke(1.5.dp, forge.emerald),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("scanner_confirmation_card")
@@ -749,11 +1039,21 @@ fun ForgeNutritionScannerAndAssistantOverlay(
                                     modifier = Modifier.padding(16.dp),
                                     verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    Text("Confirm Nutrition Before Logging", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    ForgeSemanticPill(
+                                        text = "${currentCandidate.source} · ${currentCandidate.confidence}",
+                                        accentColor = forge.emerald,
+                                        containerColor = forge.emeraldSoft
+                                    )
                                     Text(
-                                        text = "Source: ${currentCandidate.source} · Serving: ${currentCandidate.servingDescription} · Confidence: ${currentCandidate.confidence}",
+                                        "Confirm Nutrition Before Logging",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontFamily = ForgeDisplayFont,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = "Serving: ${currentCandidate.servingDescription}",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = forge.accentInk
+                                        color = forge.amber
                                     )
                                     Text(currentCandidate.notes, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                                     OutlinedTextField(
@@ -804,7 +1104,9 @@ fun ForgeNutritionScannerAndAssistantOverlay(
                                             )
                                         }
                                     }
-                                    Button(
+                                    ForgeCrimsonCtaButton(
+                                        text = "Confirm & Add to Food Diary",
+                                        height = 48.dp,
                                         onClick = {
                                             onConfirmAndLogFood(
                                                 selectedMealType,
@@ -817,17 +1119,10 @@ fun ForgeNutritionScannerAndAssistantOverlay(
                                             loggedMessage = "Saved \"$editableName\" to your ${selectedMealType.label} diary."
                                             candidate = null
                                         },
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = forge.lime,
-                                            contentColor = Color(0xFF161616)
-                                        ),
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .height(48.dp)
                                             .testTag("scanner_confirm_log_button")
-                                    ) {
-                                        Text("Confirm & Add to Food Diary", fontWeight = FontWeight.Bold)
-                                    }
+                                    )
                                 }
                             }
                         }
@@ -836,8 +1131,8 @@ fun ForgeNutritionScannerAndAssistantOverlay(
                     // Multi-turn English / Tamil Client AI Fitness & Nutrition Assistant
                     item {
                         Card(
-                            shape = MaterialTheme.shapes.large,
-                            colors = CardDefaults.cardColors(containerColor = cs.surface),
+                            shape = RoundedCornerShape(22.dp),
+                            colors = CardDefaults.cardColors(containerColor = ForgePalette.ObsidianSurface),
                             border = BorderStroke(1.dp, forge.border),
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -853,11 +1148,16 @@ fun ForgeNutritionScannerAndAssistantOverlay(
                                         painter = painterResource(id = ForgeMediaHelper.assistantAvatarDrawable()),
                                         contentDescription = "FORGE AI Fitness & Nutrition Assistant",
                                         modifier = Modifier
-                                            .size(48.dp)
+                                            .size(50.dp)
                                             .clip(CircleShape)
                                     )
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text("FORGE AI Coach & Nutrition", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                        Text(
+                                            "FORGE AI Coach & Nutrition",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontFamily = ForgeDisplayFont,
+                                            fontWeight = FontWeight.Bold
+                                        )
                                         Text(
                                             text = "Grounded in your logged workouts & daily macros (EN / தமிழ்). Not medical advice.",
                                             style = MaterialTheme.typography.bodySmall,
@@ -909,27 +1209,41 @@ fun ForgeNutritionScannerAndAssistantOverlay(
                                     }
                                 }
 
-                                // Multi-turn thread bubbles with provenance pills
+                                // Multi-turn thread bubbles with directional Crimson / Obsidian styling
                                 if (assistantThread.isNotEmpty()) {
-                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                         assistantThread.takeLast(8).forEach { (role, text, meta) ->
                                             val isUser = role == "user"
-                                            Surface(
-                                                shape = RoundedCornerShape(12.dp),
-                                                color = if (isUser) forge.surfaceMuted else forge.limeSoft,
-                                                modifier = Modifier.fillMaxWidth()
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start
                                             ) {
-                                                Column(
-                                                    modifier = Modifier.padding(12.dp),
-                                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                                Surface(
+                                                    shape = RoundedCornerShape(
+                                                        topStart = 16.dp,
+                                                        topEnd = 16.dp,
+                                                        bottomStart = if (isUser) 16.dp else 4.dp,
+                                                        bottomEnd = if (isUser) 4.dp else 16.dp
+                                                    ),
+                                                    color = if (isUser) forge.crimsonDeep.copy(alpha = 0.72f) else ForgePalette.ObsidianElevated,
+                                                    border = BorderStroke(
+                                                        1.dp,
+                                                        if (isUser) forge.crimsonBorder else forge.emerald.copy(alpha = 0.4f)
+                                                    ),
+                                                    modifier = Modifier.fillMaxWidth(0.9f)
                                                 ) {
-                                                    Text(
-                                                        text = if (isUser) "You" else meta,
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = if (isUser) cs.onSurfaceVariant else forge.accentInk
-                                                    )
-                                                    Text(text, style = MaterialTheme.typography.bodyMedium)
+                                                    Column(
+                                                        modifier = Modifier.padding(12.dp),
+                                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                                    ) {
+                                                        Text(
+                                                            text = if (isUser) "You" else meta,
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = if (isUser) Color(0xFFFFD8D5) else forge.emerald
+                                                        )
+                                                        Text(text, style = MaterialTheme.typography.bodyMedium, color = Color.White)
+                                                    }
                                                 }
                                             }
                                         }
@@ -949,8 +1263,9 @@ fun ForgeNutritionScannerAndAssistantOverlay(
                                             .weight(1f)
                                             .testTag("assistant_question_input")
                                     )
+                                    val sendReady = !assistantBusy && questionInput.trim().length >= 2
                                     IconButton(
-                                        enabled = !assistantBusy && questionInput.trim().length >= 2,
+                                        enabled = sendReady,
                                         onClick = {
                                             val q = questionInput.trim()
                                             questionInput = ""
@@ -987,15 +1302,21 @@ fun ForgeNutritionScannerAndAssistantOverlay(
                                         },
                                         modifier = Modifier
                                             .size(48.dp)
+                                            .clip(CircleShape)
+                                            .background(if (sendReady) forge.crimsonPrimary else ForgePalette.ObsidianElevated)
                                             .testTag("assistant_send_button")
                                     ) {
-                                        Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Send question")
+                                        Icon(
+                                            Icons.AutoMirrored.Rounded.Send,
+                                            contentDescription = "Send question",
+                                            tint = if (sendReady) Color.White else cs.onSurfaceVariant
+                                        )
                                     }
                                 }
 
                                 if (assistantBusy) {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = forge.accentInk)
                                         Text("Asking FORGE Intelligence Layer...", style = MaterialTheme.typography.bodySmall)
                                     }
                                 }
@@ -1222,7 +1543,7 @@ fun ForgeCameraCoachOverlay(
                                     onClick = { tempoRunning = !tempoRunning },
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = forge.lime,
-                                        contentColor = Color(0xFF161616)
+                                        contentColor = Color.White
                                     ),
                                     modifier = Modifier
                                         .weight(1f)

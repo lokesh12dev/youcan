@@ -1,6 +1,6 @@
 'use client';
 
-import { bffRequest } from './api';
+import { bffRequest, downloadBffFile } from './api';
 
 export interface EmployeeRowDto {
   id: string;
@@ -29,6 +29,7 @@ export interface LeaveRequestRowDto {
 
 export interface PayrollRunRowDto {
   id: string;
+  branchId?: string;
   periodCode: string;
   status: string;
   totalGrossFormatted: string;
@@ -36,6 +37,39 @@ export interface PayrollRunRowDto {
   totalDeductionsFormatted: string;
   totalNetFormatted: string;
   approvedAt: string | null;
+}
+
+export interface BranchPayrollRunDto {
+  id: string;
+  branchId: string;
+  monthStart: string;
+  revision: number;
+  status: string;
+  grossMinor: string;
+  withholdingMinor: string;
+  netMinor: string;
+  postedAt: string | null;
+  journalId: string | null;
+}
+
+export interface BranchPayrollDetailDto extends BranchPayrollRunDto {
+  lines: Array<{
+    id: string;
+    employeeId: string;
+    grossMinor: string;
+    withholdingMinor: string;
+    netMinor: string;
+    employee: { id: string; code: string; fullName: string; jobTitle: string };
+  }>;
+}
+
+export interface EmployeeShiftRowDto {
+  id: string;
+  employeeId: string;
+  startsAt: string;
+  endsAt: string;
+  status: string;
+  attendance?: { absent: boolean; checkedInAt: string | null; checkedOutAt: string | null; note: string | null } | null;
 }
 
 export interface PayrollLineItemDto {
@@ -159,22 +193,65 @@ export const hrmsBiApi = {
 
   createEmployee(
     orgId: string,
+    branchId: string,
     payload: {
-      branchId: string;
-      employeeCode: string;
+      code: string;
       fullName: string;
-      department: string;
-      designation: string;
-      employmentType: 'FULL_TIME' | 'PART_TIME' | 'TRAINER' | 'CONTRACT';
-      joiningDate: string;
-      baseSalaryPaise: number;
-      hraPaise?: number;
-      allowancesPaise?: number;
+      jobTitle: string;
+      hiredOn: string;
     },
   ) {
-    return bffRequest<{ id: string; employeeCode: string }>(
-      `/owner/organizations/${orgId}/hrms/employees`,
-      { method: 'POST', body: JSON.stringify(payload) },
+    return bffRequest<{ id: string; code: string; fullName: string; jobTitle: string }>(
+      `/owner/organizations/${orgId}/branches/${branchId}/hr/employees`,
+      { method: 'POST', body: payload },
+    );
+  },
+
+  listEmployeeShifts(orgId: string, branchId: string, employeeId: string) {
+    return bffRequest<{ items: EmployeeShiftRowDto[]; nextCursor: string | null }>(
+      `/owner/organizations/${orgId}/branches/${branchId}/hr/employees/${employeeId}/shifts`,
+    );
+  },
+
+  createEmployeeShift(
+    orgId: string,
+    branchId: string,
+    employeeId: string,
+    payload: { idempotencyKey: string; startsAt: string; endsAt: string },
+  ) {
+    return bffRequest<EmployeeShiftRowDto>(
+      `/owner/organizations/${orgId}/branches/${branchId}/hr/employees/${employeeId}/shifts`,
+      { method: 'POST', body: payload },
+    );
+  },
+
+  recordStaffAttendance(
+    orgId: string,
+    branchId: string,
+    employeeId: string,
+    shiftId: string,
+    payload: { absent: boolean; checkedInAt?: string; checkedOutAt?: string; note?: string },
+  ) {
+    return bffRequest<Record<string, unknown>>(
+      `/owner/organizations/${orgId}/branches/${branchId}/hr/employees/${employeeId}/shifts/${shiftId}/attendance`,
+      { method: 'POST', body: payload },
+    );
+  },
+
+  createLeaveRequest(
+    orgId: string,
+    payload: {
+      employeeId: string;
+      leaveType: 'CASUAL' | 'SICK' | 'EARNED' | 'UNPAID';
+      startDate: string;
+      endDate: string;
+      daysCount: number;
+      reason?: string;
+    },
+  ) {
+    return bffRequest<{ id: string; status: string }>(
+      `/owner/organizations/${orgId}/hrms/leaves`,
+      { method: 'POST', body: payload },
     );
   },
 
@@ -185,7 +262,7 @@ export const hrmsBiApi = {
   ) {
     return bffRequest<{ id: string; status: string }>(
       `/owner/organizations/${orgId}/hrms/leaves/${leaveId}/decision`,
-      { method: 'PATCH', body: JSON.stringify(payload) },
+      { method: 'PATCH', body: payload },
     );
   },
 
@@ -202,17 +279,34 @@ export const hrmsBiApi = {
   ) {
     return bffRequest<{ id: string; name: string }>(
       `/owner/organizations/${orgId}/hrms/commission-rules`,
-      { method: 'POST', body: JSON.stringify(payload) },
+      { method: 'POST', body: payload },
     );
   },
 
-  generatePayrollRun(
+  listBranchPayroll(orgId: string, branchId: string) {
+    return bffRequest<{ items: BranchPayrollRunDto[]; nextCursor: string | null }>(
+      `/owner/organizations/${orgId}/branches/${branchId}/hr/payroll`,
+    );
+  },
+
+  getBranchPayrollDetail(orgId: string, branchId: string, runId: string) {
+    return bffRequest<BranchPayrollDetailDto>(
+      `/owner/organizations/${orgId}/branches/${branchId}/hr/payroll/${runId}`,
+    );
+  },
+
+  preparePayrollRun(
     orgId: string,
-    payload: { branchId?: string; periodCode: string; workingDays?: number },
+    branchId: string,
+    payload: {
+      month: string;
+      expectedRevision?: number;
+      lines: Array<{ employeeId: string; grossMinor: string; withholdingMinor: string }>;
+    },
   ) {
-    return bffRequest<{ id: string; periodCode: string; status: string }>(
-      `/owner/organizations/${orgId}/hrms/payroll/runs`,
-      { method: 'POST', body: JSON.stringify(payload) },
+    return bffRequest<BranchPayrollRunDto>(
+      `/owner/organizations/${orgId}/branches/${branchId}/hr/payroll`,
+      { method: 'POST', body: payload },
     );
   },
 
@@ -222,17 +316,17 @@ export const hrmsBiApi = {
     );
   },
 
-  approvePayrollRun(orgId: string, runId: string) {
-    return bffRequest<{ id: string; status: string }>(
-      `/owner/organizations/${orgId}/hrms/payroll/runs/${runId}/approve`,
-      { method: 'POST', body: JSON.stringify({}) },
+  approvePayrollRun(orgId: string, branchId: string, runId: string, expectedRevision: number) {
+    return bffRequest<BranchPayrollRunDto>(
+      `/owner/organizations/${orgId}/branches/${branchId}/hr/payroll/${runId}/approve`,
+      { method: 'POST', body: { expectedRevision } },
     );
   },
 
-  reversePayrollRun(orgId: string, runId: string, reason: string) {
-    return bffRequest<{ id: string; status: string }>(
-      `/owner/organizations/${orgId}/hrms/payroll/runs/${runId}/reverse`,
-      { method: 'POST', body: JSON.stringify({ reason }) },
+  downloadPayslipPdf(orgId: string, branchId: string, runId: string, employeeId: string, label: string) {
+    return downloadBffFile(
+      `/owner/organizations/${orgId}/branches/${branchId}/hr/payroll/${runId}/payslips/${employeeId}`,
+      `payslip-${label}.pdf`,
     );
   },
 
@@ -250,7 +344,7 @@ export const hrmsBiApi = {
   ) {
     return bffRequest<OwnerAssistantEnvelope>(
       `/intelligence/owner/${orgId}/assistant`,
-      { method: 'POST', body: JSON.stringify(payload) },
+      { method: 'POST', body: payload },
     );
   },
 };

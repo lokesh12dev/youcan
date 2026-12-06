@@ -11,17 +11,17 @@ class ForgeVisual {
 
   // ---------------------------------------------------------------- canvas
   /// Near-black canvas measured across refs 01/02/05/08/09/13 (#0A0A0B–#131216).
-  static const Color canvas = Color(0xFF0A0A0B);
-  static const Color canvasRaised = Color(0xFF121214);
-  static const Color surface = Color(0xFF17171A);
-  static const Color surfaceHigh = Color(0xFF1F1F23);
-  static const Color hairline = Color(0xFF2A2A2F);
+  static const Color canvas = Color(0xFF141414);
+  static const Color canvasRaised = Color(0xFF18181B);
+  static const Color surface = Color(0xFF1C1C1C);
+  static const Color surfaceHigh = Color(0xFF262626);
+  static const Color hairline = Color(0xFF2E2E32);
 
   // --------------------------------------------------------------- brand
-  /// FORGE lime — the approved login screen accent (#D4F95A).
-  static const Color lime = Color(0xFFD4F95A);
-  static const Color limeDeep = Color(0xFFA8C880); // ref_09 accent
-  static const Color limeMuted = Color(0xFF2B3516);
+  /// FORGE Signature Crimson Obsidian accent (#9C2019).
+  static const Color lime = Color(0xFF9C2019);
+  static const Color limeDeep = Color(0xFFAD2720);
+  static const Color limeMuted = Color(0xFF45120F);
 
   // ------------------------------------------------ reference palettes
   /// ref_09 olive canvas (#506040).
@@ -43,10 +43,10 @@ class ForgeVisual {
   static const Color rose = Color(0xFFF85870);
 
   // ------------------------------------------------------------- text
-  static const Color textPrimary = Color(0xFFF4F4F0);
-  static const Color textSecondary = Color(0xFFA1A19A);
-  static const Color textTertiary = Color(0xFF6E6E68);
-  static const Color onLime = Color(0xFF101208);
+  static const Color textPrimary = Color(0xFFF5F5F7);
+  static const Color textSecondary = Color(0xFFA1A1AA);
+  static const Color textTertiary = Color(0xFF71717A);
+  static const Color onLime = Color(0xFFFFFFFF);
 
   // ------------------------------------------------------------- radii
   static const double rXs = 8;
@@ -143,13 +143,13 @@ class ForgeVisual {
   static const LinearGradient limeGlow = LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
-    colors: [Color(0xFFD4F95A), Color(0xFFA8C880)],
+    colors: [Color(0xFFAD2720), Color(0xFF9C2019), Color(0xFF45120F)],
   );
 
   static const LinearGradient emberGlow = LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
-    colors: [Color(0xFF803010), Color(0xFF3A1206)],
+    colors: [Color(0xFF9C2019), Color(0xFF45120F)],
   );
 
   // ------------------------------------------------------------- shadows
@@ -163,7 +163,7 @@ class ForgeVisual {
 
   static List<BoxShadow> get limeShadow => const [
         BoxShadow(
-          color: Color(0x33D4F95A),
+          color: Color(0x409C2019),
           blurRadius: 22,
           offset: Offset(0, 8),
         ),

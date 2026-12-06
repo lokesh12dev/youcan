@@ -1,31 +1,53 @@
 :root {
-  --forge-bg: #f7f7f5;
+  --forge-bg: #f6f5f4;
   --forge-surface: #ffffff;
-  --forge-surface-muted: #eeeeec;
-  --forge-lime: #d4f95a;
-  --forge-lime-soft: #ecf9b8;
-  --forge-ink: #161616;
-  --forge-ink-muted: #6e6e6a;
-  --forge-border: #e6e6e2;
-  --forge-success: #2e8b57;
-  --forge-warning: #d97706;
-  --forge-danger: #dc2626;
+  --forge-surface-muted: #eeecea;
+  --forge-lime: #9c2019;
+  --forge-lime-soft: rgba(156, 32, 25, 0.12);
+  --forge-accent: #9c2019;
+  --forge-accent-bright: #ad2720;
+  --forge-accent-deep: #45120f;
+  --forge-accent-glow: #ff6d64;
+  --forge-on-accent: #ffffff;
+  --forge-emerald: #078348;
+  --forge-emerald-soft: rgba(7, 131, 72, 0.14);
+  --forge-emerald-ink: #066939;
+  --forge-amber: #c99b43;
+  --forge-amber-soft: rgba(201, 155, 67, 0.16);
+  --forge-lavender: #7561c8;
+  --forge-ink: #161618;
+  --forge-ink-muted: #66666d;
+  --forge-border: #e3e1de;
+  --forge-success: #078348;
+  --forge-warning: #c99b43;
+  --forge-danger: #c62828;
   --forge-radius-card: 20px;
   --forge-radius-control: 12px;
 }
 
 [data-theme='dark'] {
-  --forge-bg: #111210;
-  --forge-surface: #1a1b18;
-  --forge-surface-muted: #262722;
-  --forge-lime: #d4f95a;
-  --forge-lime-soft: #2b3516;
-  --forge-ink: #f4f4f0;
-  --forge-ink-muted: #a1a19a;
-  --forge-border: #2f302b;
-  --forge-success: #4ade80;
-  --forge-warning: #fbbf24;
-  --forge-danger: #f87171;
+  --forge-bg: #141414;
+  --forge-surface: #1c1c1c;
+  --forge-surface-muted: #262626;
+  --forge-lime: #9c2019;
+  --forge-lime-soft: rgba(156, 32, 25, 0.2);
+  --forge-accent: #9c2019;
+  --forge-accent-bright: #ad2720;
+  --forge-accent-deep: #45120f;
+  --forge-accent-glow: #ff6d64;
+  --forge-on-accent: #ffffff;
+  --forge-emerald: #078348;
+  --forge-emerald-soft: rgba(7, 131, 72, 0.18);
+  --forge-emerald-ink: #34d399;
+  --forge-amber: #c99b43;
+  --forge-amber-soft: rgba(201, 155, 67, 0.18);
+  --forge-lavender: #7561c8;
+  --forge-ink: #f5f5f7;
+  --forge-ink-muted: #9f9fa8;
+  --forge-border: #2e2e32;
+  --forge-success: #34d399;
+  --forge-warning: #e5b85c;
+  --forge-danger: #ff6d64;
 }
 
 * {
@@ -53,9 +75,9 @@ body {
 }
 
 .forge-btn-primary {
-  background-color: var(--forge-lime);
-  color: #161616;
-  border: 1px solid rgba(22, 22, 22, 0.08);
+  background: linear-gradient(135deg, #ad2720 0%, #9c2019 52%, #45120f 100%);
+  color: #ffffff;
+  border: 1px solid rgba(255, 109, 100, 0.28);
   border-radius: var(--forge-radius-control);
   font-weight: 700;
   padding: 10px 16px;

@@ -10,21 +10,27 @@ import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -73,9 +79,16 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.opennutritracker.app.forge.ui.components.ForgeAtmosphericBackdrop
+import com.opennutritracker.app.forge.ui.components.ForgeCrimsonCtaButton
+import com.opennutritracker.app.forge.ui.theme.ForgeDisplayFont
+import com.opennutritracker.app.forge.ui.theme.ForgeNumericFont
+import com.opennutritracker.app.forge.ui.theme.ForgePalette
+import com.opennutritracker.app.forge.ui.theme.LocalForgeColors
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.pose.PoseDetection
 import com.google.mlkit.vision.pose.defaults.PoseDetectorOptions
@@ -99,6 +112,7 @@ fun ForgeCameraPoseCoachScreen(
     onBack: () -> Unit,
     onSavePoseSession: (PoseSessionSummary) -> Unit
 ) {
+    androidx.activity.compose.BackHandler(onBack = onBack)
     var activeTab by remember { mutableIntStateOf(0) } // 0 = Camera Pose Coach, 1 = Tempo Timer Tool
     var selectedExercise by remember { mutableStateOf(SupportedPoseExercise.BODYWEIGHT_SQUAT) }
     var useFrontCamera by remember { mutableStateOf(true) }
@@ -146,46 +160,78 @@ fun ForgeCameraPoseCoachScreen(
         )
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("AI Pose Coach & Tempo", fontWeight = FontWeight.Bold) },
-                navigationIcon = {
+    val cs = MaterialTheme.colorScheme
+    val forge = LocalForgeColors.current
+    ForgeAtmosphericBackdrop(
+        modifier = Modifier
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onBack, modifier = Modifier.testTag("pose_coach_back_button")) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
                     }
-                },
-                actions = {
-                    if (activeTab == 0 && hasCameraPermission) {
-                        IconButton(
-                            onClick = { useFrontCamera = !useFrontCamera },
-                            modifier = Modifier.testTag("pose_switch_camera_button")
-                        ) {
-                            Icon(Icons.Default.Cameraswitch, contentDescription = "Switch camera")
+                    Column {
+                        Text(
+                            "AI Form Coach",
+                            style = MaterialTheme.typography.titleLarge.copy(fontFamily = ForgeDisplayFont),
+                            color = Color.White
+                        )
+                        Text(
+                            "On-device ML Kit skeleton & rep telemetry",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ForgePalette.CrimsonTextBright
+                        )
+                    }
+                }
+                if (activeTab == 0 && hasCameraPermission) {
+                    IconButton(
+                        onClick = { useFrontCamera = !useFrontCamera },
+                        modifier = Modifier.testTag("pose_switch_camera_button")
+                    ) {
+                        Icon(Icons.Default.Cameraswitch, contentDescription = "Switch camera", tint = Color.White)
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .clip(CircleShape)
+                    .background(ForgePalette.ObsidianSurface)
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                listOf("Live Camera Coach" to "pose_tab_camera", "Tempo Timer Tool" to "pose_tab_tempo").forEachIndexed { idx, (label, tag) ->
+                    val selected = activeTab == idx
+                    Surface(
+                        onClick = { activeTab = idx },
+                        shape = CircleShape,
+                        color = if (selected) ForgePalette.CrimsonPrimary else Color.Transparent,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(38.dp)
+                            .testTag(tag)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (selected) Color.White else cs.onSurfaceVariant,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                            )
                         }
                     }
                 }
-            )
-        }
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-        ) {
-            TabRow(selectedTabIndex = activeTab) {
-                Tab(
-                    selected = activeTab == 0,
-                    onClick = { activeTab = 0 },
-                    text = { Text("Live Camera Coach") },
-                    modifier = Modifier.testTag("pose_tab_camera")
-                )
-                Tab(
-                    selected = activeTab == 1,
-                    onClick = { activeTab = 1 },
-                    text = { Text("Tempo Timer Tool") },
-                    modifier = Modifier.testTag("pose_tab_tempo")
-                )
             }
 
             if (activeTab == 0) {
@@ -302,7 +348,7 @@ fun ForgeCameraPoseCoachScreen(
                                     val b = overlayPoints[endId]
                                     if (a != null && b != null && a.inFrameLikelihood >= 0.5f && b.inFrameLikelihood >= 0.5f) {
                                         drawLine(
-                                            color = Color(0xFF4ADE80),
+                                            color = Color(0xFF078348),
                                             start = mapPoint(a),
                                             end = mapPoint(b),
                                             strokeWidth = 6f,
@@ -313,7 +359,7 @@ fun ForgeCameraPoseCoachScreen(
                                 overlayPoints.values.forEach { pt ->
                                     if (pt.inFrameLikelihood >= 0.5f) {
                                         drawCircle(
-                                            color = Color(0xFFFACC15),
+                                            color = Color(0xFFCF3A32),
                                             radius = 9f,
                                             center = mapPoint(pt)
                                         )
@@ -350,25 +396,26 @@ fun ForgeCameraPoseCoachScreen(
                             // Rep counter badge
                             val totalDisplayedReps = (analysis?.validRepCount ?: 0) + manualFallbackReps
                             Surface(
-                                color = MaterialTheme.colorScheme.primary,
-                                shape = RoundedCornerShape(12.dp),
+                                color = ForgePalette.CrimsonPrimary,
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.dp, ForgePalette.CrimsonBorder),
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
                                     .padding(10.dp)
                             ) {
                                 Column(
-                                    Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
                                     Text(
                                         "$totalDisplayedReps",
-                                        color = MaterialTheme.colorScheme.onPrimary,
-                                        style = MaterialTheme.typography.titleLarge,
-                                        fontWeight = FontWeight.ExtraBold
+                                        color = Color.White,
+                                        style = MaterialTheme.typography.titleLarge.copy(fontFamily = ForgeNumericFont),
+                                        fontWeight = FontWeight.Bold
                                     )
                                     Text(
                                         "REPS",
-                                        color = MaterialTheme.colorScheme.onPrimary,
+                                        color = Color(0xFFFFD8D5),
                                         style = MaterialTheme.typography.labelSmall
                                     )
                                 }
@@ -650,8 +697,9 @@ private fun ForgeDeterministicTempoTool(
         )
         Card(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = ForgePalette.ObsidianSurface),
+            border = BorderStroke(1.dp, ForgePalette.CrimsonBorder.copy(alpha = 0.5f))
         ) {
             Column(
                 Modifier
@@ -660,20 +708,25 @@ private fun ForgeDeterministicTempoTool(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(phaseName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(phaseName, style = MaterialTheme.typography.titleMedium, color = ForgePalette.CrimsonTextBright, fontWeight = FontWeight.Bold)
                 Text(
                     "$repsCompleted reps",
-                    style = MaterialTheme.typography.displaySmall,
-                    fontWeight = FontWeight.ExtraBold
+                    style = MaterialTheme.typography.displaySmall.copy(fontFamily = ForgeNumericFont),
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold
                 )
-                Text("Elapsed: ${elapsedSec}s", style = MaterialTheme.typography.labelMedium)
+                Text("Elapsed: ${elapsedSec}s", style = MaterialTheme.typography.labelMedium.copy(fontFamily = ForgeNumericFont), color = Color(0xFFA0A0A8))
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Button(onClick = { running = !running }, modifier = Modifier.testTag("tempo_toggle_button")) {
+            Button(
+                onClick = { running = !running },
+                colors = ButtonDefaults.buttonColors(containerColor = ForgePalette.CrimsonPrimary, contentColor = Color.White),
+                modifier = Modifier.testTag("tempo_toggle_button")
+            ) {
                 Icon(if (running) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = null)
                 Spacer(Modifier.width(6.dp))
-                Text(if (running) "Pause" else "Start Cadence")
+                Text(if (running) "Pause" else "Start Cadence", fontWeight = FontWeight.Bold)
             }
             OutlinedButton(onClick = {
                 running = false
@@ -684,15 +737,14 @@ private fun ForgeDeterministicTempoTool(
             }
         }
         if (repsCompleted > 0) {
-            Button(
+            ForgeCrimsonCtaButton(
+                text = "Save Tempo Set ($repsCompleted reps)",
                 onClick = {
                     running = false
                     onSaveTempoSet(repsCompleted)
                 },
                 modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("Save Tempo Set ($repsCompleted reps)")
-            }
+            )
         }
     }
 }

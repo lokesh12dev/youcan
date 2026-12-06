@@ -143,6 +143,12 @@ class _ExercisesTabState extends State<ExercisesTab> {
                         label: Text('Target: $target'),
                         selected: selectedZone == target,
                         selectedColor: ForgeColors.lime,
+                        labelStyle: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          color: selectedZone == target
+                              ? ForgeColors.onAccent
+                              : ForgeColors.charcoal,
+                        ),
                         onSelected: (_) => setSheetState(() => selectedZone = target),
                       ),
                       ChoiceChip(
@@ -249,7 +255,7 @@ class _ExercisesTabState extends State<ExercisesTab> {
                     FilledButton.icon(
                       style: FilledButton.styleFrom(
                         backgroundColor: ForgeColors.lime,
-                        foregroundColor: ForgeColors.charcoal,
+                        foregroundColor: ForgeColors.onAccent,
                       ),
                       onPressed: () {
                         Navigator.of(context).push(
@@ -575,7 +581,7 @@ class _ExerciseDetailSheetState extends State<_ExerciseDetailSheet> {
           SizedBox(
             width: double.infinity,
             child: FilledButton.icon(
-              style: FilledButton.styleFrom(backgroundColor: ForgeColors.lime, foregroundColor: ForgeColors.charcoal),
+              style: FilledButton.styleFrom(backgroundColor: ForgeColors.lime, foregroundColor: ForgeColors.onAccent),
               onPressed: () {
                 Navigator.pop(context);
                 Navigator.of(context).push(MaterialPageRoute(

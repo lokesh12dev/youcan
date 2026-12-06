@@ -19,7 +19,7 @@ class OwnerStatusPill extends StatelessWidget {
     switch (tone) {
       case OwnerPillTone.live:
         bg = isDark ? ForgeColors.darkLimeSoft : ForgeColors.limeSoft;
-        fg = isDark ? ForgeColors.lime : ForgeColors.charcoal;
+        fg = isDark ? ForgeColors.crimsonGlow : ForgeColors.crimson;
         break;
       case OwnerPillTone.warning:
         bg = ForgeColors.warning.withValues(alpha: 0.14);

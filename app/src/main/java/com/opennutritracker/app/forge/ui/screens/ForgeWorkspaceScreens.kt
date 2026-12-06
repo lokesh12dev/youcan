@@ -32,14 +32,18 @@ import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.Business
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Done
+import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.FitnessCenter
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.PlayCircleOutline
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.TrendingUp
+import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.VideocamOff
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
@@ -49,16 +53,19 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -66,16 +73,27 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.opennutritracker.app.forge.model.ForgeWorkspaceMode
+import com.opennutritracker.app.forge.model.SpaceMessageItem
 import com.opennutritracker.app.forge.model.WorkoutStatus
 import com.opennutritracker.app.forge.model.WorkspaceAccessStatus
+import com.opennutritracker.app.forge.ui.components.ForgeAtmosphericBackdrop
+import com.opennutritracker.app.forge.ui.components.ForgeCrimsonCtaButton
+import com.opennutritracker.app.forge.ui.components.ForgeSemanticPill
+import com.opennutritracker.app.forge.ui.theme.ForgeDisplayFont
+import com.opennutritracker.app.forge.ui.theme.ForgeNumericFont
+import com.opennutritracker.app.forge.ui.theme.ForgePalette
 import com.opennutritracker.app.forge.ui.theme.LocalForgeColors
 import com.opennutritracker.app.forge.viewmodel.ForgeUiState
+import com.opennutritracker.app.forge.viewmodel.LoadState
+import org.json.JSONObject
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -87,6 +105,7 @@ fun ForgeWorkspacesTab(
     onSelectTrainerPeer: (String) -> Unit,
     onSendSpaceMessage: (String, String) -> Unit,
     onSendTypedSpaceMessage: (String, String, String) -> Unit = { peerId, body, _ -> onSendSpaceMessage(peerId, body) },
+    onSendRichSpaceMessage: (String, String, String, String?) -> Unit = { peerId, body, type, _ -> onSendTypedSpaceMessage(peerId, body, type) },
     onShareFoodSummary: (String, String) -> Unit = { _, _ -> },
     onUploadCoachingPhoto: (Uri, String) -> Unit = { _, _ -> },
     onAllocatePlan: (String, String, String) -> Unit = { _, _, _ -> },
@@ -100,137 +119,182 @@ fun ForgeWorkspacesTab(
     val cs = MaterialTheme.colorScheme
     val forge = LocalForgeColors.current
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(cs.background),
-        contentAlignment = Alignment.TopCenter
-    ) {
-        LazyColumn(
-            modifier = Modifier
-                .widthIn(max = 680.dp)
-                .fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+    ForgeAtmosphericBackdrop {
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.TopCenter
         ) {
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Workspaces & Access", style = MaterialTheme.typography.headlineMedium)
-                        Text(
-                            text = "Server-verified permissions · Account role: ${state.session?.role ?: "UNKNOWN"}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = cs.onSurfaceVariant
-                        )
-                    }
-                    IconButton(
-                        onClick = onRefresh,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("workspaces_refresh_button")
+            LazyColumn(
+                modifier = Modifier
+                    .widthIn(max = 680.dp)
+                    .fillMaxSize(),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = "Refresh server permissions")
-                    }
-                }
-            }
-
-            // Role workspace selector chips with live server verification indicators
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    ForgeWorkspaceMode.entries.forEach { mode ->
-                        val status = when (mode) {
-                            ForgeWorkspaceMode.CLIENT -> state.memberPortalStatus
-                            ForgeWorkspaceMode.TRAINER -> state.trainerWorkspaceStatus
-                            ForgeWorkspaceMode.OWNER -> state.ownerWorkspaceStatus
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "FORGE CONNECT · MULTI-ROLE PORTAL",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = forge.accentInk,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                "Inbox & Workspaces",
+                                style = MaterialTheme.typography.headlineMedium,
+                                fontFamily = ForgeDisplayFont,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Server-verified permissions · Account role: ${state.session?.role ?: "UNKNOWN"}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant
+                            )
                         }
-                        val verified = status is WorkspaceAccessStatus.Verified
-                        FilterChip(
-                            selected = state.selectedWorkspace == mode,
-                            onClick = { onSelectWorkspace(mode) },
-                            label = { Text(mode.label) },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = when {
-                                        verified -> Icons.Rounded.CheckCircle
-                                        mode == ForgeWorkspaceMode.CLIENT -> Icons.Rounded.Badge
-                                        mode == ForgeWorkspaceMode.TRAINER -> Icons.Rounded.Groups
-                                        else -> Icons.Rounded.Business
-                                    },
-                                    contentDescription = mode.label,
-                                    modifier = Modifier.size(16.dp),
-                                    tint = if (verified) forge.accentInk else cs.onSurfaceVariant
-                                )
-                            },
+                        IconButton(
+                            onClick = onRefresh,
                             modifier = Modifier
-                                .weight(1f)
-                                .testTag("workspace_tab_${mode.name.lowercase()}")
-                        )
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(ForgePalette.ObsidianElevated)
+                                .testTag("workspaces_refresh_button")
+                        ) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = "Refresh server permissions", tint = cs.onSurface)
+                        }
                     }
                 }
-            }
 
-            if (!state.workspaceActionMessage.isNullOrBlank()) {
+                // Signature Crimson Obsidian Role Mode Bar
                 item {
                     Surface(
-                        shape = MaterialTheme.shapes.medium,
-                        color = forge.limeSoft,
-                        border = BorderStroke(1.dp, forge.lime),
+                        shape = RoundedCornerShape(16.dp),
+                        color = ForgePalette.ObsidianElevated,
+                        border = BorderStroke(1.dp, forge.border),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(
-                            text = state.workspaceActionMessage,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = forge.accentInk,
-                            modifier = Modifier.padding(12.dp)
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            ForgeWorkspaceMode.entries.forEach { mode ->
+                                val status = when (mode) {
+                                    ForgeWorkspaceMode.CLIENT -> state.memberPortalStatus
+                                    ForgeWorkspaceMode.TRAINER -> state.trainerWorkspaceStatus
+                                    ForgeWorkspaceMode.OWNER -> state.ownerWorkspaceStatus
+                                }
+                                val verified = status is WorkspaceAccessStatus.Verified
+                                val selected = state.selectedWorkspace == mode
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (selected) forge.crimsonPrimary else Color.Transparent,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clickable { onSelectWorkspace(mode) }
+                                        .testTag("workspace_tab_${mode.name.lowercase()}")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = when {
+                                                verified -> Icons.Rounded.CheckCircle
+                                                mode == ForgeWorkspaceMode.CLIENT -> Icons.Rounded.Badge
+                                                mode == ForgeWorkspaceMode.TRAINER -> Icons.Rounded.Groups
+                                                else -> Icons.Rounded.Business
+                                            },
+                                            contentDescription = mode.label,
+                                            modifier = Modifier.size(15.dp),
+                                            tint = when {
+                                                selected -> Color.White
+                                                verified -> forge.emerald
+                                                else -> cs.onSurfaceVariant
+                                            }
+                                        )
+                                        Spacer(Modifier.width(5.dp))
+                                        Text(
+                                            text = mode.label,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (selected) Color.White else cs.onSurfaceVariant,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
-            }
 
-            when (state.selectedWorkspace) {
-                ForgeWorkspaceMode.CLIENT -> {
+                if (!state.workspaceActionMessage.isNullOrBlank()) {
                     item {
-                        ClientMemberPortalSection(
-                            state = state,
-                            onAcceptInvite = onAcceptMemberInvite,
-                            onRefresh = onRefresh
-                        )
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = forge.emeraldSoft,
+                            border = BorderStroke(1.dp, forge.emerald.copy(alpha = 0.55f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = state.workspaceActionMessage,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = forge.emerald,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(12.dp)
+                            )
+                        }
                     }
                 }
 
-                ForgeWorkspaceMode.TRAINER -> {
-                    item {
-                        TrainerWorkspaceSection(
-                            state = state,
-                            onSelectPeer = onSelectTrainerPeer,
-                            onSendTypedMessage = onSendTypedSpaceMessage,
-                            onShareFoodSummary = onShareFoodSummary,
-                            onUploadCoachingPhoto = onUploadCoachingPhoto,
-                            onAllocatePlan = onAllocatePlan,
-                            onCreateTrainerProgram = onCreateTrainerProgram,
-                            onAssignTrainerNutrition = onAssignTrainerNutrition,
-                            onDraftTrainerProgramAi = onDraftTrainerProgramAi,
-                            onUpdateTrainerAppointment = onUpdateTrainerAppointment,
-                            onRefresh = onRefresh
-                        )
+                when (state.selectedWorkspace) {
+                    ForgeWorkspaceMode.CLIENT -> {
+                        item {
+                            ClientMemberPortalSection(
+                                state = state,
+                                onSelectCoachPeer = onSelectTrainerPeer,
+                                onSendRichMessage = onSendRichSpaceMessage,
+                                onShareFoodSummary = onShareFoodSummary,
+                                onUploadCoachingPhoto = onUploadCoachingPhoto,
+                                onAcceptInvite = onAcceptMemberInvite,
+                                onRefresh = onRefresh
+                            )
+                        }
                     }
-                }
 
-                ForgeWorkspaceMode.OWNER -> {
-                    item {
-                        OwnerWorkspaceSection(
-                            state = state,
-                            onSelectScope = onSelectOwnerScope,
-                            onAskOwnerAssistant = onAskOwnerAssistant,
-                            onRefresh = onRefresh
-                        )
+                    ForgeWorkspaceMode.TRAINER -> {
+                        item {
+                            TrainerWorkspaceSection(
+                                state = state,
+                                onSelectPeer = onSelectTrainerPeer,
+                                onSendRichMessage = onSendRichSpaceMessage,
+                                onShareFoodSummary = onShareFoodSummary,
+                                onUploadCoachingPhoto = onUploadCoachingPhoto,
+                                onAllocatePlan = onAllocatePlan,
+                                onCreateTrainerProgram = onCreateTrainerProgram,
+                                onAssignTrainerNutrition = onAssignTrainerNutrition,
+                                onDraftTrainerProgramAi = onDraftTrainerProgramAi,
+                                onUpdateTrainerAppointment = onUpdateTrainerAppointment,
+                                onRefresh = onRefresh
+                            )
+                        }
+                    }
+
+                    ForgeWorkspaceMode.OWNER -> {
+                        item {
+                            OwnerWorkspaceSection(
+                                state = state,
+                                onSelectScope = onSelectOwnerScope,
+                                onAskOwnerAssistant = onAskOwnerAssistant,
+                                onRefresh = onRefresh
+                            )
+                        }
                     }
                 }
             }
@@ -247,8 +311,8 @@ private fun WorkspaceStatusBanner(
     val cs = MaterialTheme.colorScheme
     val forge = LocalForgeColors.current
     Card(
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = cs.surface),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = ForgePalette.ObsidianSurface),
         border = BorderStroke(1.dp, forge.border),
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -258,12 +322,12 @@ private fun WorkspaceStatusBanner(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 when (status) {
-                    WorkspaceAccessStatus.Loading -> CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                    WorkspaceAccessStatus.Loading -> CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp, color = forge.accentInk)
                     is WorkspaceAccessStatus.ServerDenied -> Icon(Icons.Rounded.Lock, contentDescription = "Access denied", tint = cs.error)
-                    is WorkspaceAccessStatus.Offline -> Icon(Icons.Rounded.WarningAmber, contentDescription = "Offline", tint = cs.onSurfaceVariant)
+                    is WorkspaceAccessStatus.Offline -> Icon(Icons.Rounded.WarningAmber, contentDescription = "Offline", tint = forge.amber)
                     else -> Icon(Icons.Rounded.Shield, contentDescription = "Status", tint = forge.accentInk)
                 }
-                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(title, style = MaterialTheme.typography.titleMedium, fontFamily = ForgeDisplayFont, fontWeight = FontWeight.Bold)
             }
             val msg = when (status) {
                 WorkspaceAccessStatus.Idle -> "Tap Verify to query server-enforced permissions."
@@ -276,11 +340,12 @@ private fun WorkspaceStatusBanner(
             if (status !is WorkspaceAccessStatus.Loading) {
                 OutlinedButton(
                     onClick = onRetry,
+                    border = BorderStroke(1.dp, forge.crimsonBorder.copy(alpha = 0.65f)),
                     modifier = Modifier.height(48.dp)
                 ) {
-                    Icon(Icons.Rounded.Refresh, contentDescription = "Retry verification")
+                    Icon(Icons.Rounded.Refresh, contentDescription = "Retry verification", tint = forge.accentInk)
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Verify with Server")
+                    Text("Verify with Server", color = cs.onSurface)
                 }
             }
         }
@@ -290,6 +355,10 @@ private fun WorkspaceStatusBanner(
 @Composable
 private fun ClientMemberPortalSection(
     state: ForgeUiState,
+    onSelectCoachPeer: (String) -> Unit,
+    onSendRichMessage: (String, String, String, String?) -> Unit,
+    onShareFoodSummary: (String, String) -> Unit,
+    onUploadCoachingPhoto: (Uri, String) -> Unit,
     onAcceptInvite: (String) -> Unit,
     onRefresh: () -> Unit
 ) {
@@ -299,7 +368,7 @@ private fun ClientMemberPortalSection(
 
     if (state.memberPortalStatus !is WorkspaceAccessStatus.Verified) {
         WorkspaceStatusBanner(
-            title = "Client Membership Portal",
+            title = "Client Membership Portal & Coach Inbox",
             status = state.memberPortalStatus,
             onRetry = onRefresh
         )
@@ -307,77 +376,206 @@ private fun ClientMemberPortalSection(
     }
 
     val overview = state.memberPortalOverview
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         // Digital Access Card
         val card = state.memberDigitalCard
         if (card != null) {
             Card(
-                shape = MaterialTheme.shapes.large,
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF161616)),
+                shape = RoundedCornerShape(22.dp),
+                border = BorderStroke(1.dp, forge.crimsonBorder.copy(alpha = 0.65f)),
+                colors = CardDefaults.cardColors(containerColor = ForgePalette.ObsidianSurface),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("member_digital_card")
             ) {
-                Column(
-                    modifier = Modifier.padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text(
-                                text = card.organizationName.uppercase(),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = forge.lime
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            Brush.linearGradient(
+                                listOf(ForgePalette.ObsidianElevated, ForgePalette.CrimsonDeep)
                             )
-                            Text(
-                                text = card.memberName,
-                                style = MaterialTheme.typography.titleLarge,
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold
+                        )
+                ) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column {
+                                Text(
+                                    text = card.organizationName.uppercase(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = forge.accentInk,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = card.memberName,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontFamily = ForgeDisplayFont,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.Rounded.QrCode2,
+                                contentDescription = "Member digital check-in code",
+                                tint = forge.accentInk,
+                                modifier = Modifier.size(38.dp)
                             )
                         }
-                        Icon(
-                            imageVector = Icons.Rounded.QrCode2,
-                            contentDescription = "Member digital check-in code",
-                            tint = forge.lime,
-                            modifier = Modifier.size(36.dp)
-                        )
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = Color(0xFF242620)
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp)) {
-                            Text(
-                                text = "SHORT CHECK-IN CODE",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color(0xFFA7B1A2)
-                            )
-                            Text(
-                                text = card.shortCode.ifBlank { card.customerCode },
-                                style = MaterialTheme.typography.headlineSmall,
-                                color = forge.lime,
-                                fontWeight = FontWeight.ExtraBold
-                            )
-                            Text(
-                                text = "Member ${card.customerCode}${card.homeBranchName?.let { " · $it" } ?: ""} · Valid until ${card.expiresAt.take(19)}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFFD7DDD3)
-                            )
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = Color(0x99141414),
+                            border = BorderStroke(1.dp, Color(0x33FFFFFF))
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = "SHORT CHECK-IN CODE",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = cs.onSurfaceVariant
+                                )
+                                Text(
+                                    text = card.shortCode.ifBlank { card.customerCode },
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    fontFamily = ForgeNumericFont,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                                Text(
+                                    text = "Member ${card.customerCode}${card.homeBranchName?.let { " · $it" } ?: ""} · Valid until ${card.expiresAt.take(19)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFFD7DDD3)
+                                )
+                            }
                         }
                     }
                 }
             }
         }
 
+        // FORGE Connect: Client's Assigned Coaches & Private Messaging Inbox
+        Card(
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = ForgePalette.ObsidianSurface),
+            border = BorderStroke(1.dp, forge.border),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("member_coaches_card")
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text(
+                            "FORGE CONNECT · MY COACHES",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = forge.accentInk,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            "Assigned Coaches (${state.memberCoaches.size})",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontFamily = ForgeDisplayFont,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    if (state.unreadSpaceMessagesCount > 0) {
+                        ForgeSemanticPill(
+                            text = "${state.unreadSpaceMessagesCount} unread",
+                            accentColor = forge.accentInk,
+                            containerColor = ForgePalette.CrimsonMutedSurface
+                        )
+                    }
+                }
+                if (state.memberCoaches.isEmpty()) {
+                    Text(
+                        text = "No coach messaging thread active yet. Assign a personal trainer at your gym desk or ensure Phase 2 Coaching Space is enabled on the backend.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant
+                    )
+                } else {
+                    state.memberCoaches.forEach { coach ->
+                        val selected = state.selectedSpacePeerId == coach.trainerId
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (selected) ForgePalette.CrimsonMutedSurface else ForgePalette.ObsidianElevated,
+                            border = BorderStroke(1.dp, if (selected) forge.crimsonBorder else forge.border),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onSelectCoachPeer(coach.trainerId) }
+                                .testTag("member_coach_row_${coach.trainerId}")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .clip(CircleShape)
+                                            .background(forge.crimsonPrimary),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = coach.trainerName.take(2).uppercase(),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = Color.White,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                    Column {
+                                        Text(coach.trainerName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                        Text(coach.gymName, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                                    }
+                                }
+                                ForgeSemanticPill(
+                                    text = if (selected) "OPEN THREAD" else "MESSAGE",
+                                    accentColor = if (selected) forge.emerald else forge.amber,
+                                    containerColor = if (selected) forge.emeraldSoft else forge.amberSoft
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        val activeCoach = state.memberCoaches.firstOrNull { it.trainerId == state.selectedSpacePeerId }
+            ?: state.memberCoaches.firstOrNull()
+        if (activeCoach != null) {
+            ForgeSpaceCoachingChatCard(
+                state = state,
+                peerId = activeCoach.trainerId,
+                peerName = activeCoach.trainerName,
+                peerSubtitle = "Certified Coach · ${activeCoach.gymName}",
+                onSendRichMessage = onSendRichMessage,
+                onShareFoodSummary = onShareFoodSummary,
+                onUploadCoachingPhoto = onUploadCoachingPhoto,
+                onRefreshMessages = { onSelectCoachPeer(activeCoach.trainerId) }
+            )
+        }
+
         // Active Memberships
         Card(
-            shape = MaterialTheme.shapes.large,
-            colors = CardDefaults.cardColors(containerColor = cs.surface),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = ForgePalette.ObsidianSurface),
             border = BorderStroke(1.dp, forge.border),
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -385,7 +583,7 @@ private fun ClientMemberPortalSection(
                 modifier = Modifier.padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("Active Gym Memberships", style = MaterialTheme.typography.titleMedium)
+                Text("Active Gym Memberships", style = MaterialTheme.typography.titleMedium, fontFamily = ForgeDisplayFont, fontWeight = FontWeight.Bold)
                 if (overview == null || !overview.linked || overview.activeMemberships.isEmpty()) {
                     Text(
                         text = "Your FORGE account is not linked to an active gym contract yet. Enter a gym-issued invitation token below to link your membership securely.",
@@ -395,8 +593,9 @@ private fun ClientMemberPortalSection(
                 } else {
                     overview.activeMemberships.forEach { m ->
                         Surface(
-                            shape = MaterialTheme.shapes.medium,
-                            color = forge.surfaceMuted,
+                            shape = RoundedCornerShape(14.dp),
+                            color = ForgePalette.ObsidianElevated,
+                            border = BorderStroke(1.dp, forge.border),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
@@ -408,7 +607,11 @@ private fun ClientMemberPortalSection(
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Text(m.planName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                    Text(m.status, style = MaterialTheme.typography.labelSmall, color = forge.accentInk)
+                                    ForgeSemanticPill(
+                                        text = m.status,
+                                        accentColor = forge.emerald,
+                                        containerColor = forge.emeraldSoft
+                                    )
                                 }
                                 Text(
                                     text = "${m.organizationName}${m.branchName?.let { " · $it" } ?: ""}",
@@ -417,7 +620,8 @@ private fun ClientMemberPortalSection(
                                 )
                                 Text(
                                     text = "${m.startDate} → ${m.endDate} · ${m.priceFormatted} (${m.paymentStatus})",
-                                    style = MaterialTheme.typography.bodySmall
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontFamily = ForgeNumericFont
                                 )
                             }
                         }
@@ -445,7 +649,7 @@ private fun ClientMemberPortalSection(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text("${inv.number} · ${inv.paymentStatus}", style = MaterialTheme.typography.bodySmall)
-                            Text(inv.grandTotalFormatted, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                            Text(inv.grandTotalFormatted, style = MaterialTheme.typography.bodySmall, fontFamily = ForgeNumericFont, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -454,8 +658,8 @@ private fun ClientMemberPortalSection(
 
         // Cryptographic Invite Token Redemption
         Card(
-            shape = MaterialTheme.shapes.large,
-            colors = CardDefaults.cardColors(containerColor = cs.surface),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = ForgePalette.ObsidianSurface),
             border = BorderStroke(1.dp, forge.border),
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -463,7 +667,7 @@ private fun ClientMemberPortalSection(
                 modifier = Modifier.padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("Link Gym Invitation", style = MaterialTheme.typography.titleMedium)
+                Text("Link Gym Invitation", style = MaterialTheme.typography.titleMedium, fontFamily = ForgeDisplayFont, fontWeight = FontWeight.Bold)
                 Text(
                     text = "FORGE never auto-links accounts by email or phone. Paste the invitation token issued by your gym desk.",
                     style = MaterialTheme.typography.bodySmall,
@@ -478,21 +682,493 @@ private fun ClientMemberPortalSection(
                         .fillMaxWidth()
                         .testTag("member_invite_token_input")
                 )
-                Button(
+                ForgeCrimsonCtaButton(
+                    text = "Accept & Link Membership",
+                    height = 48.dp,
                     onClick = {
                         onAcceptInvite(inviteToken)
                         inviteToken = ""
                     },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = forge.lime,
-                        contentColor = Color(0xFF161616)
-                    ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp)
                         .testTag("member_accept_invite_button")
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun ForgeSpaceCoachingChatCard(
+    state: ForgeUiState,
+    peerId: String,
+    peerName: String,
+    peerSubtitle: String,
+    onSendRichMessage: (String, String, String, String?) -> Unit,
+    onShareFoodSummary: (String, String) -> Unit,
+    onUploadCoachingPhoto: (Uri, String) -> Unit,
+    onRefreshMessages: () -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    val forge = LocalForgeColors.current
+    var draftMessage by remember { mutableStateOf("") }
+    var showFoodShareConsent by remember { mutableStateOf(false) }
+    var foodShareNote by remember { mutableStateOf("") }
+    var showExercisePicker by remember { mutableStateOf(false) }
+    var exerciseQuery by remember { mutableStateOf("") }
+
+    val photoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            onUploadCoachingPhoto(uri, peerId)
+        }
+    }
+
+    Card(
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = ForgePalette.ObsidianSurface),
+        border = BorderStroke(1.dp, forge.crimsonBorder.copy(alpha = 0.45f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("space_coaching_chat_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "Private Coaching Chat · $peerName",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontFamily = ForgeDisplayFont,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(peerSubtitle, style = MaterialTheme.typography.bodySmall, color = forge.amber)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ForgeSemanticPill(
+                        text = if (state.spaceSocketConnected) "LIVE SOCKET" else "SYNC READY",
+                        accentColor = if (state.spaceSocketConnected) forge.emerald else forge.amber,
+                        containerColor = if (state.spaceSocketConnected) forge.emeraldSoft else forge.amberSoft
+                    )
+                    IconButton(onClick = onRefreshMessages, modifier = Modifier.size(36.dp)) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = "Refresh thread", tint = cs.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+
+            Text(
+                text = "Strictly separated from gym business WhatsApp/Instagram channels and protected by Member Privacy Firewall.",
+                style = MaterialTheme.typography.labelSmall,
+                color = cs.onSurfaceVariant
+            )
+
+            // Interactive Fitness Share Chips
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                AssistChip(
+                    onClick = {
+                        val latest = state.workouts.firstOrNull { it.statusEnum == WorkoutStatus.COMPLETED }
+                        val summary = if (latest != null) {
+                            "Workout Summary (${latest.performedDate}): ${latest.title} · ${latest.exercises.size} exercises · ${latest.durationSec / 60} min · ${latest.caloriesBurned} kcal"
+                        } else {
+                            "Workout Check-In: Ready for next assigned training session."
+                        }
+                        val meta = latest?.let {
+                            JSONObject()
+                                .put("kind", "WORKOUT_CARD")
+                                .put("title", it.title)
+                                .put("exercisesCount", it.exercises.size)
+                                .put("calories", it.caloriesBurned)
+                                .toString()
+                        }
+                        onSendRichMessage(peerId, summary, "WORKOUT_CARD", meta)
+                    },
+                    label = { Text("Workout") },
+                    leadingIcon = { Icon(Icons.Rounded.FitnessCenter, contentDescription = null, modifier = Modifier.size(15.dp), tint = forge.accentInk) },
+                    modifier = Modifier.testTag("inbox_share_workout_chip")
+                )
+                AssistChip(
+                    onClick = { showExercisePicker = true },
+                    label = { Text("Exercise Demo") },
+                    leadingIcon = { Icon(Icons.Rounded.Videocam, contentDescription = null, modifier = Modifier.size(15.dp), tint = forge.accentInk) },
+                    modifier = Modifier.testTag("inbox_share_exercise_chip")
+                )
+                AssistChip(
+                    onClick = {
+                        val wt = state.nutriProfile?.weightKg
+                        val pr = state.personalRecords.firstOrNull()
+                        val completedCount = state.workouts.count { it.statusEnum == WorkoutStatus.COMPLETED }
+                        val msg = buildString {
+                            append("Progress Check-In: $completedCount logged workouts")
+                            if (wt != null) append(" · Current weight ${"%.1f".format(wt)} kg")
+                            if (pr != null) append(" · Top PR: ${pr.exerciseName} (${pr.bestWeightKg} kg × ${pr.bestReps})")
+                        }
+                        onSendRichMessage(peerId, msg, "CHECKIN", null)
+                    },
+                    label = { Text("Progress") },
+                    leadingIcon = { Icon(Icons.Rounded.TrendingUp, contentDescription = null, modifier = Modifier.size(15.dp), tint = forge.amber) },
+                    modifier = Modifier.testTag("inbox_share_progress_chip")
+                )
+                AssistChip(
+                    onClick = { showFoodShareConsent = true },
+                    label = { Text("Food Diary") },
+                    leadingIcon = { Icon(Icons.Rounded.Restaurant, contentDescription = null, modifier = Modifier.size(15.dp), tint = forge.emerald) },
+                    modifier = Modifier.testTag("inbox_share_food_chip")
+                )
+                AssistChip(
+                    onClick = {
+                        photoPicker.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
+                    label = { Text("Photo") },
+                    leadingIcon = { Icon(Icons.Rounded.AttachFile, contentDescription = null, modifier = Modifier.size(15.dp)) },
+                    modifier = Modifier.testTag("inbox_attach_photo_chip")
+                )
+            }
+
+            // Honest capability notice for Voice & Video Calling
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = ForgePalette.ObsidianElevated,
+                border = BorderStroke(1.dp, forge.border),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Accept & Link Membership", fontWeight = FontWeight.Bold)
+                    Icon(
+                        imageVector = Icons.Rounded.VideocamOff,
+                        contentDescription = "Calls unavailable",
+                        tint = cs.onSurfaceVariant,
+                        modifier = Modifier.size(17.dp)
+                    )
+                    Text(
+                        text = "Voice & Video Calls are currently unavailable pending dedicated RTC infrastructure. Share Workouts, Exercise Video Cards, Food Diary summaries, and Photos below.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = cs.onSurfaceVariant
+                    )
+                }
+            }
+
+            val failed = state.lastFailedSpaceMessage
+            if (failed != null && failed.first == peerId) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = cs.errorContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Last message failed to send.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onErrorContainer,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(
+                            onClick = { onSendRichMessage(failed.first, failed.second, failed.third, null) },
+                            modifier = Modifier.testTag("inbox_retry_send_button")
+                        ) {
+                            Text("Retry Send", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+
+            if (state.spaceMessages.isEmpty()) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = ForgePalette.ObsidianElevated,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "No messages with $peerName yet. Send a coaching note or tap a fitness card above to start.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant,
+                        modifier = Modifier.padding(14.dp)
+                    )
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    state.spaceMessages.takeLast(18).forEach { msg ->
+                        val mine = msg.senderId == state.session?.userId
+                        ForgeSpaceMessageBubble(
+                            msg = msg,
+                            mine = mine,
+                            peerName = peerName
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = draftMessage,
+                    onValueChange = { draftMessage = it },
+                    singleLine = true,
+                    label = { Text("Message $peerName") },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("space_chat_input")
+                )
+                val ready = draftMessage.isNotBlank()
+                IconButton(
+                    enabled = ready,
+                    onClick = {
+                        onSendRichMessage(peerId, draftMessage, "TEXT", null)
+                        draftMessage = ""
+                    },
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(if (ready) forge.crimsonPrimary else ForgePalette.ObsidianElevated)
+                        .testTag("space_chat_send_button")
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Rounded.Send,
+                        contentDescription = "Send coaching message",
+                        tint = if (ready) Color.White else cs.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+
+    if (showFoodShareConsent) {
+        val todayKcal = state.selectedDayIntakes.sumOf { it.totalKcal }.toInt()
+        val todayProtein = state.selectedDayIntakes.sumOf { it.totalProtein }.toInt()
+        AlertDialog(
+            onDismissRequest = { showFoodShareConsent = false },
+            title = { Text("Share Food Diary Summary?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "With your consent, FORGE will share a server-generated summary of your logged nutrition for ${state.selectedDate} (${state.selectedDayIntakes.size} entries · $todayKcal kcal · ${todayProtein}g protein) with $peerName. Your private notes remain hidden unless added below.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    OutlinedTextField(
+                        value = foodShareNote,
+                        onValueChange = { foodShareNote = it.take(280) },
+                        label = { Text("Optional note") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onShareFoodSummary(peerId, foodShareNote)
+                        foodShareNote = ""
+                        showFoodShareConsent = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = forge.crimsonPrimary, contentColor = Color.White),
+                    modifier = Modifier.testTag("confirm_share_food_summary_button")
+                ) {
+                    Text("Authorize & Share")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showFoodShareConsent = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    if (showExercisePicker) {
+        val catalog = (state.exercisesState as? LoadState.Success)?.data.orEmpty()
+        val filtered = remember(catalog, exerciseQuery) {
+            val q = exerciseQuery.trim()
+            catalog.filter { ex ->
+                q.isBlank() || ex.name.contains(q, ignoreCase = true) || ex.section.contains(q, ignoreCase = true)
+            }.take(24)
+        }
+        ModalBottomSheet(
+            onDismissRequest = { showExercisePicker = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = ForgePalette.ObsidianSurface,
+            contentColor = cs.onSurface
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("Share Exercise Video Card", style = MaterialTheme.typography.titleMedium, fontFamily = ForgeDisplayFont, fontWeight = FontWeight.Bold)
+                OutlinedTextField(
+                    value = exerciseQuery,
+                    onValueChange = { exerciseQuery = it },
+                    singleLine = true,
+                    label = { Text("Search FORGE Exercise Library") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                LazyColumn(
+                    modifier = Modifier.height(340.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(filtered, key = { it.id }) { ex ->
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = ForgePalette.ObsidianElevated,
+                            border = BorderStroke(1.dp, forge.border),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    val meta = JSONObject()
+                                        .put("kind", "EXERCISE_VIDEO")
+                                        .put("exerciseId", ex.id)
+                                        .put("title", ex.name)
+                                        .put("muscle", ex.muscleGroup.ifBlank { ex.section })
+                                        .put("hasVideo", ex.hasVerifiedVideo)
+                                        .toString()
+                                    val body = "Exercise Video Card: ${ex.name} (${ex.muscleGroup.ifBlank { ex.section }})${if (ex.hasVerifiedVideo) " · HD Demo Available" else ""}"
+                                    onSendRichMessage(peerId, body, "VIDEO_CARD", meta)
+                                    showExercisePicker = false
+                                }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(ex.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                    Text("${ex.section} · ${ex.muscleGroup}", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+                                }
+                                if (ex.hasVerifiedVideo) {
+                                    ForgeSemanticPill(
+                                        text = "HD DEMO",
+                                        accentColor = forge.accentInk,
+                                        containerColor = ForgePalette.CrimsonMutedSurface
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ForgeSpaceMessageBubble(
+    msg: SpaceMessageItem,
+    mine: Boolean,
+    peerName: String
+) {
+    val cs = MaterialTheme.colorScheme
+    val forge = LocalForgeColors.current
+    val metaTitle = remember(msg.metadataJson) {
+        runCatching {
+            msg.metadataJson?.takeIf { it.isNotBlank() }?.let { JSONObject(it).optString("title").takeIf(String::isNotBlank) }
+        }.getOrNull()
+    }
+    val bubbleBg = when (msg.type) {
+        "DIET_CARD" -> forge.emeraldSoft
+        "CHECKIN" -> forge.amberSoft
+        "WORKOUT_CARD", "VIDEO_CARD" -> ForgePalette.CrimsonMutedSurface
+        else -> if (mine) forge.crimsonDeep else ForgePalette.ObsidianElevated
+    }
+    val borderCol = when (msg.type) {
+        "DIET_CARD" -> forge.emerald.copy(alpha = 0.55f)
+        "CHECKIN" -> forge.amber.copy(alpha = 0.55f)
+        "WORKOUT_CARD", "VIDEO_CARD" -> forge.crimsonBorder.copy(alpha = 0.7f)
+        else -> if (mine) forge.crimsonBorder.copy(alpha = 0.6f) else forge.border
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start
+    ) {
+        Surface(
+            shape = RoundedCornerShape(
+                topStart = 16.dp,
+                topEnd = 16.dp,
+                bottomStart = if (mine) 16.dp else 4.dp,
+                bottomEnd = if (mine) 4.dp else 16.dp
+            ),
+            color = bubbleBg,
+            border = BorderStroke(1.dp, borderCol),
+            modifier = Modifier.fillMaxWidth(0.90f)
+        ) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        when (msg.type) {
+                            "WORKOUT_CARD" -> Icon(Icons.Rounded.FitnessCenter, contentDescription = null, tint = forge.accentInk, modifier = Modifier.size(14.dp))
+                            "VIDEO_CARD" -> Icon(Icons.Rounded.PlayCircleOutline, contentDescription = null, tint = forge.accentInk, modifier = Modifier.size(14.dp))
+                            "DIET_CARD" -> Icon(Icons.Rounded.Restaurant, contentDescription = null, tint = forge.emerald, modifier = Modifier.size(14.dp))
+                            "CHECKIN" -> Icon(Icons.Rounded.TrendingUp, contentDescription = null, tint = forge.amber, modifier = Modifier.size(14.dp))
+                        }
+                        Text(
+                            text = if (mine) "You · ${msg.type.replace('_', ' ')}" else "$peerName · ${msg.type.replace('_', ' ')}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = when (msg.type) {
+                                "DIET_CARD" -> forge.emerald
+                                "CHECKIN" -> forge.amber
+                                "WORKOUT_CARD", "VIDEO_CARD" -> forge.accentInk
+                                else -> if (mine) Color(0xFFFFD8D5) else cs.onSurfaceVariant
+                            }
+                        )
+                    }
+                    if (mine) {
+                        Icon(
+                            imageVector = if (msg.readAt != null) Icons.Rounded.DoneAll else Icons.Rounded.Done,
+                            contentDescription = if (msg.readAt != null) "Read" else "Sent",
+                            tint = if (msg.readAt != null) forge.emerald else Color(0xAAFFFFFF),
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                }
+                if (!metaTitle.isNullOrBlank()) {
+                    Text(
+                        text = metaTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontFamily = ForgeDisplayFont,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                }
+                Text(msg.body, style = MaterialTheme.typography.bodyMedium, color = Color.White)
+                val ts = msg.createdAt.take(16).replace('T', ' ')
+                if (ts.isNotBlank()) {
+                    Text(
+                        text = ts + if (mine && msg.readAt != null) " · Read" else "",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = cs.onSurfaceVariant
+                    )
                 }
             }
         }
@@ -504,7 +1180,7 @@ private fun ClientMemberPortalSection(
 private fun TrainerWorkspaceSection(
     state: ForgeUiState,
     onSelectPeer: (String) -> Unit,
-    onSendTypedMessage: (String, String, String) -> Unit,
+    onSendRichMessage: (String, String, String, String?) -> Unit,
     onShareFoodSummary: (String, String) -> Unit,
     onUploadCoachingPhoto: (Uri, String) -> Unit,
     onAllocatePlan: (String, String, String) -> Unit,
@@ -516,22 +1192,8 @@ private fun TrainerWorkspaceSection(
 ) {
     val cs = MaterialTheme.colorScheme
     val forge = LocalForgeColors.current
-    var draftMessage by remember { mutableStateOf("") }
     var assignPlanTitle by remember { mutableStateOf("") }
     var assignPlanNotes by remember { mutableStateOf("") }
-    var showFoodShareConsent by remember { mutableStateOf(false) }
-    var foodShareNote by remember { mutableStateOf("") }
-    var pendingPhotoPeerId by remember { mutableStateOf<String?>(null) }
-
-    val photoPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        val peerId = pendingPhotoPeerId
-        pendingPhotoPeerId = null
-        if (uri != null && peerId != null) {
-            onUploadCoachingPhoto(uri, peerId)
-        }
-    }
 
     if (state.trainerWorkspaceStatus !is WorkspaceAccessStatus.Verified) {
         WorkspaceStatusBanner(
@@ -549,363 +1211,149 @@ private fun TrainerWorkspaceSection(
         onDraftProgramWithAi = onDraftTrainerProgramAi,
         onUpdateAppointmentStatus = onUpdateTrainerAppointment
     ) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Card(
-            shape = MaterialTheme.shapes.large,
-            colors = CardDefaults.cardColors(containerColor = cs.surface),
-            border = BorderStroke(1.dp, forge.border),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        "Assigned Client Roster (${state.trainerRoster.size})",
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                    if (state.unreadSpaceMessagesCount > 0) {
-                        Surface(
-                            shape = CircleShape,
-                            color = forge.lime
-                        ) {
-                            Text(
-                                text = "${state.unreadSpaceMessagesCount} unread",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFF161616),
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                            )
-                        }
-                    }
-                }
-                Text(
-                    text = "Scoped strictly to clients assigned to you by server RBAC & Member Privacy Firewall.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = cs.onSurfaceVariant
-                )
-                if (state.trainerRoster.isEmpty()) {
-                    Text(
-                        text = "No clients currently assigned to your trainer profile.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = cs.onSurfaceVariant
-                    )
-                } else {
-                    state.trainerRoster.forEach { client ->
-                        val selected = state.selectedSpacePeerId == client.clientId
-                        Surface(
-                            shape = MaterialTheme.shapes.medium,
-                            color = if (selected) forge.limeSoft else forge.surfaceMuted,
-                            border = if (selected) BorderStroke(1.dp, forge.lime) else null,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onSelectPeer(client.clientId) }
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(12.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(client.clientName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                    Text(
-                                        text = "${client.gymName}${client.planName?.let { " · $it" } ?: ""}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = cs.onSurfaceVariant
-                                    )
-                                }
-                                Text(client.status, style = MaterialTheme.typography.labelSmall, color = forge.accentInk)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        val activePeer = state.trainerRoster.firstOrNull { it.clientId == state.selectedSpacePeerId }
-        if (activePeer != null) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Card(
-                shape = MaterialTheme.shapes.large,
-                colors = CardDefaults.cardColors(containerColor = cs.surface),
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = ForgePalette.ObsidianSurface),
                 border = BorderStroke(1.dp, forge.border),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("Private Client-Trainer Coaching Inbox · ${activePeer.clientName}", style = MaterialTheme.typography.titleMedium)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "Assigned Client Roster (${state.trainerRoster.size})",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontFamily = ForgeDisplayFont,
+                            fontWeight = FontWeight.Bold
+                        )
+                        if (state.unreadSpaceMessagesCount > 0) {
+                            ForgeSemanticPill(
+                                text = "${state.unreadSpaceMessagesCount} unread",
+                                accentColor = forge.accentInk,
+                                containerColor = ForgePalette.CrimsonMutedSurface
+                            )
+                        }
+                    }
                     Text(
-                        text = "Strictly separated from gym business WhatsApp/Instagram channels and enforced by Member Privacy Firewall.",
+                        text = "Scoped strictly to clients assigned to you by server RBAC & Member Privacy Firewall.",
                         style = MaterialTheme.typography.bodySmall,
                         color = cs.onSurfaceVariant
                     )
-
-                    // Quick coaching share actions (Workout Card, Progress Check-In, Food Diary with Consent, Photo Attachment)
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        AssistChip(
-                            onClick = {
-                                val latest = state.workouts.firstOrNull { it.statusEnum == WorkoutStatus.COMPLETED }
-                                val summary = if (latest != null) {
-                                    "Workout Summary (${latest.performedDate}): ${latest.title} · ${latest.exercises.size} exercises · ${latest.durationSec / 60} min · ${latest.caloriesBurned} kcal"
-                                } else {
-                                    "Workout Check-In: Ready for next assigned training session."
-                                }
-                                onSendTypedMessage(activePeer.clientId, summary, "WORKOUT_CARD")
-                            },
-                            label = { Text("Share Workout") },
-                            leadingIcon = {
-                                Icon(Icons.Rounded.FitnessCenter, contentDescription = null, modifier = Modifier.size(16.dp))
-                            },
-                            modifier = Modifier.testTag("inbox_share_workout_chip")
-                        )
-                        AssistChip(
-                            onClick = {
-                                val wt = state.nutriProfile?.weightKg
-                                val pr = state.personalRecords.firstOrNull()
-                                val completedCount = state.workouts.count { it.statusEnum == WorkoutStatus.COMPLETED }
-                                val msg = buildString {
-                                    append("Progress Check-In: $completedCount logged workouts")
-                                    if (wt != null) append(" · Current weight ${"%.1f".format(wt)} kg")
-                                    if (pr != null) append(" · Top PR: ${pr.exerciseName} (${pr.bestWeightKg} kg × ${pr.bestReps})")
-                                }
-                                onSendTypedMessage(activePeer.clientId, msg, "CHECKIN")
-                            },
-                            label = { Text("Share Progress") },
-                            leadingIcon = {
-                                Icon(Icons.Rounded.TrendingUp, contentDescription = null, modifier = Modifier.size(16.dp))
-                            },
-                            modifier = Modifier.testTag("inbox_share_progress_chip")
-                        )
-                        AssistChip(
-                            onClick = { showFoodShareConsent = true },
-                            label = { Text("Share Food Diary") },
-                            leadingIcon = {
-                                Icon(Icons.Rounded.Restaurant, contentDescription = null, modifier = Modifier.size(16.dp))
-                            },
-                            modifier = Modifier.testTag("inbox_share_food_chip")
-                        )
-                        AssistChip(
-                            onClick = {
-                                pendingPhotoPeerId = activePeer.clientId
-                                photoPicker.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                )
-                            },
-                            label = { Text("Attach Photo") },
-                            leadingIcon = {
-                                Icon(Icons.Rounded.AttachFile, contentDescription = null, modifier = Modifier.size(16.dp))
-                            },
-                            modifier = Modifier.testTag("inbox_attach_photo_chip")
-                        )
-                    }
-
-                    // Honest capability notice for Voice & Video Calling
-                    Surface(
-                        shape = MaterialTheme.shapes.medium,
-                        color = forge.surfaceMuted,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(10.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.VideocamOff,
-                                contentDescription = "Calls unavailable",
-                                tint = cs.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = "Voice & Video Calls are currently unavailable pending dedicated real-time RTC infrastructure. Use Private Coaching Chat, Workout Cards, and Photo Attachments.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = cs.onSurfaceVariant
-                            )
-                        }
-                    }
-
-                    val failed = state.lastFailedSpaceMessage
-                    if (failed != null && failed.first == activePeer.clientId) {
-                        Surface(
-                            shape = MaterialTheme.shapes.medium,
-                            color = cs.errorContainer,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "Last message failed to send.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = cs.onErrorContainer,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                TextButton(
-                                    onClick = { onSendTypedMessage(failed.first, failed.second, failed.third) },
-                                    modifier = Modifier.testTag("inbox_retry_send_button")
-                                ) {
-                                    Text("Retry Send", fontWeight = FontWeight.Bold)
-                                }
-                            }
-                        }
-                    }
-
-                    if (state.spaceMessages.isEmpty()) {
+                    if (state.trainerRoster.isEmpty()) {
                         Text(
-                            text = "No coaching messages yet. Send a check-in or cue below.",
-                            style = MaterialTheme.typography.bodySmall,
+                            text = "No clients currently assigned to your trainer profile.",
+                            style = MaterialTheme.typography.bodyMedium,
                             color = cs.onSurfaceVariant
                         )
                     } else {
-                        state.spaceMessages.takeLast(12).forEach { msg ->
-                            val mine = msg.senderId == state.session?.userId
+                        state.trainerRoster.forEach { client ->
+                            val selected = state.selectedSpacePeerId == client.clientId
                             Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = if (mine) forge.limeSoft else forge.surfaceMuted,
-                                modifier = Modifier.fillMaxWidth()
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (selected) ForgePalette.CrimsonMutedSurface else ForgePalette.ObsidianElevated,
+                                border = BorderStroke(1.dp, if (selected) forge.crimsonBorder else forge.border),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onSelectPeer(client.clientId) }
                             ) {
-                                Column(modifier = Modifier.padding(10.dp)) {
-                                    Text(
-                                        text = if (mine) "You · ${msg.type}" else "${activePeer.clientName} · ${msg.type}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = cs.onSurfaceVariant
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(client.clientName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                        Text(
+                                            text = "${client.gymName}${client.planName?.let { " · $it" } ?: ""}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = cs.onSurfaceVariant
+                                        )
+                                    }
+                                    ForgeSemanticPill(
+                                        text = client.status,
+                                        accentColor = forge.emerald,
+                                        containerColor = forge.emeraldSoft
                                     )
-                                    Text(msg.body, style = MaterialTheme.typography.bodyMedium)
                                 }
                             }
-                        }
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        OutlinedTextField(
-                            value = draftMessage,
-                            onValueChange = { draftMessage = it },
-                            singleLine = true,
-                            label = { Text("Message ${activePeer.clientName}") },
-                            modifier = Modifier.weight(1f)
-                        )
-                        IconButton(
-                            onClick = {
-                                if (draftMessage.isNotBlank()) {
-                                    onSendTypedMessage(activePeer.clientId, draftMessage, "TEXT")
-                                    draftMessage = ""
-                                }
-                            },
-                            modifier = Modifier.size(48.dp)
-                        ) {
-                            Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Send coaching message")
                         }
                     }
                 }
             }
 
-            if (showFoodShareConsent) {
-                val todayKcal = state.selectedDayIntakes.sumOf { it.totalKcal }.toInt()
-                val todayProtein = state.selectedDayIntakes.sumOf { it.totalProtein }.toInt()
-                AlertDialog(
-                    onDismissRequest = { showFoodShareConsent = false },
-                    title = { Text("Share Food Diary Summary?") },
-                    text = {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                text = "With your consent, FORGE will share a server-generated summary of your logged nutrition for ${state.selectedDate} (${state.selectedDayIntakes.size} entries · $todayKcal kcal · ${todayProtein}g protein) with ${activePeer.clientName}. Your private personal notes remain private unless added below.",
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                            OutlinedTextField(
-                                value = foodShareNote,
-                                onValueChange = { foodShareNote = it.take(280) },
-                                label = { Text("Optional note to coach") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                    },
-                    confirmButton = {
-                        Button(
-                            onClick = {
-                                onShareFoodSummary(activePeer.clientId, foodShareNote)
-                                foodShareNote = ""
-                                showFoodShareConsent = false
-                            },
-                            modifier = Modifier.testTag("confirm_share_food_summary_button")
-                        ) {
-                            Text("Authorize & Share")
-                        }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = { showFoodShareConsent = false }) {
-                            Text("Cancel")
-                        }
-                    }
+            val activePeer = state.trainerRoster.firstOrNull { it.clientId == state.selectedSpacePeerId }
+                ?: state.trainerRoster.firstOrNull()
+            if (activePeer != null) {
+                ForgeSpaceCoachingChatCard(
+                    state = state,
+                    peerId = activePeer.clientId,
+                    peerName = activePeer.clientName,
+                    peerSubtitle = "${activePeer.gymName}${activePeer.planName?.let { " · $it" } ?: ""}",
+                    onSendRichMessage = onSendRichMessage,
+                    onShareFoodSummary = onShareFoodSummary,
+                    onUploadCoachingPhoto = onUploadCoachingPhoto,
+                    onRefreshMessages = { onSelectPeer(activePeer.clientId) }
                 )
-            }
 
-            // Trainer Plan Allocation Card (POST /space/trainer/allocate)
-            Card(
-                shape = MaterialTheme.shapes.large,
-                colors = CardDefaults.cardColors(containerColor = cs.surface),
-                border = BorderStroke(1.dp, forge.border),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                // Trainer Quick Plan Card Allocation (POST /space/trainer/allocate)
+                Card(
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = ForgePalette.ObsidianSurface),
+                    border = BorderStroke(1.dp, forge.border),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Assign Workout Plan to ${activePeer.clientName}", style = MaterialTheme.typography.titleMedium)
-                    OutlinedTextField(
-                        value = assignPlanTitle,
-                        onValueChange = { assignPlanTitle = it },
-                        singleLine = true,
-                        label = { Text("Plan title (e.g. 4-Day Upper/Lower)") },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("trainer_plan_title_input")
-                    )
-                    OutlinedTextField(
-                        value = assignPlanNotes,
-                        onValueChange = { assignPlanNotes = it },
-                        label = { Text("Coaching notes & progression target") },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("trainer_plan_notes_input")
-                    )
-                    Button(
-                        onClick = {
-                            if (assignPlanTitle.isNotBlank()) {
-                                onAllocatePlan(activePeer.clientId, assignPlanTitle, assignPlanNotes)
-                                assignPlanTitle = ""
-                                assignPlanNotes = ""
-                            }
-                        },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = forge.lime,
-                            contentColor = Color(0xFF161616)
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("trainer_allocate_plan_button")
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Text("Assign Plan via Server", fontWeight = FontWeight.Bold)
+                        Text(
+                            "Send Quick Workout Card to ${activePeer.clientName}",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontFamily = ForgeDisplayFont,
+                            fontWeight = FontWeight.Bold
+                        )
+                        OutlinedTextField(
+                            value = assignPlanTitle,
+                            onValueChange = { assignPlanTitle = it },
+                            singleLine = true,
+                            label = { Text("Plan title (e.g. 4-Day Upper/Lower)") },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("trainer_plan_title_input")
+                        )
+                        OutlinedTextField(
+                            value = assignPlanNotes,
+                            onValueChange = { assignPlanNotes = it },
+                            label = { Text("Coaching notes & progression target") },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("trainer_plan_notes_input")
+                        )
+                        ForgeCrimsonCtaButton(
+                            text = "Assign Plan via Server",
+                            height = 48.dp,
+                            onClick = {
+                                if (assignPlanTitle.isNotBlank()) {
+                                    onAllocatePlan(activePeer.clientId, assignPlanTitle, assignPlanNotes)
+                                    assignPlanTitle = ""
+                                    assignPlanNotes = ""
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("trainer_allocate_plan_button")
+                        )
                     }
                 }
             }
         }
-    }
     }
 }
 
@@ -940,9 +1388,9 @@ private fun OwnerWorkspaceSection(
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (activeOrg != null) {
             Card(
-                shape = MaterialTheme.shapes.large,
-                colors = CardDefaults.cardColors(containerColor = cs.surface),
-                border = BorderStroke(1.dp, forge.border),
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = ForgePalette.ObsidianSurface),
+                border = BorderStroke(1.dp, forge.crimsonBorder.copy(alpha = 0.45f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -992,8 +1440,8 @@ private fun OwnerWorkspaceSection(
         if (overview != null) {
             // Live Foundation Metrics
             Card(
-                shape = MaterialTheme.shapes.large,
-                colors = CardDefaults.cardColors(containerColor = cs.surface),
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = ForgePalette.ObsidianSurface),
                 border = BorderStroke(1.dp, forge.border),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -1030,7 +1478,7 @@ private fun OwnerWorkspaceSection(
                             Spacer(modifier = Modifier.width(8.dp))
                             Surface(
                                 shape = CircleShape,
-                                color = if (slot.status == "LIVE") forge.limeSoft else forge.surfaceMuted
+                                color = if (slot.status == "LIVE") forge.emeraldSoft else ForgePalette.ObsidianElevated
                             ) {
                                 Text(
                                     text = if (slot.status == "LIVE" && slot.value != null) {
@@ -1039,7 +1487,8 @@ private fun OwnerWorkspaceSection(
                                         "Phase ${slot.scheduledPhase}"
                                     },
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = if (slot.status == "LIVE") forge.accentInk else cs.onSurfaceVariant,
+                                    fontFamily = ForgeNumericFont,
+                                    color = if (slot.status == "LIVE") forge.emerald else cs.onSurfaceVariant,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                 )
@@ -1051,8 +1500,8 @@ private fun OwnerWorkspaceSection(
 
             if (overview.todaysActions.isNotEmpty()) {
                 Card(
-                    shape = MaterialTheme.shapes.large,
-                    colors = CardDefaults.cardColors(containerColor = cs.surface),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = ForgePalette.ObsidianSurface),
                     border = BorderStroke(1.dp, forge.border),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -1060,11 +1509,12 @@ private fun OwnerWorkspaceSection(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text("Today's Priority Actions", style = MaterialTheme.typography.titleMedium)
+                        Text("Today's Priority Actions", style = MaterialTheme.typography.titleMedium, fontFamily = ForgeDisplayFont, fontWeight = FontWeight.Bold)
                         overview.todaysActions.forEach { act ->
                             Surface(
-                                shape = MaterialTheme.shapes.medium,
-                                color = if (act.severity == "ACTION") forge.limeSoft else forge.surfaceMuted,
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (act.severity == "ACTION") ForgePalette.CrimsonMutedSurface else ForgePalette.ObsidianElevated,
+                                border = BorderStroke(1.dp, if (act.severity == "ACTION") forge.crimsonBorder.copy(alpha = 0.5f) else forge.border),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(modifier = Modifier.padding(12.dp)) {
@@ -1080,8 +1530,8 @@ private fun OwnerWorkspaceSection(
 
         state.ownerInventorySnapshot?.let { inv ->
             Card(
-                    shape = MaterialTheme.shapes.large,
-                    colors = CardDefaults.cardColors(containerColor = cs.surface),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = ForgePalette.ObsidianSurface),
                     border = BorderStroke(1.dp, forge.border),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1123,7 +1573,7 @@ private fun OwnerWorkspaceSection(
 @Composable
 private fun OwnerStatPill(label: String, value: String) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
+        Text(value, style = MaterialTheme.typography.titleMedium, fontFamily = ForgeNumericFont, fontWeight = FontWeight.ExtraBold)
         Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

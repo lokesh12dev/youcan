@@ -1,4 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="16" fill="#D4F95A" />
-  <path d="M21 17h24v8H29v6h13v8H29v12h-8V17z" fill="#161616" />
+  <defs>
+    <linearGradient id="forgeCrimson" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#AD2720" />
+      <stop offset="55%" stop-color="#9C2019" />
+      <stop offset="100%" stop-color="#45120F" />
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="url(#forgeCrimson)" />
+  <path d="M21 17h24v8H29v6h13v8H29v12h-8V17z" fill="#FFFFFF" />
 </svg>

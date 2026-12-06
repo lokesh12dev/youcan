@@ -99,7 +99,7 @@ export function FinanceSubNav({
                   backgroundColor: active
                     ? 'var(--forge-lime)'
                     : 'var(--forge-surface)',
-                  color: active ? '#161616' : 'var(--forge-ink)',
+                  color: active ? 'var(--forge-on-accent)' : 'var(--forge-ink)',
                 }}
               >
                 {link.label}

@@ -36,6 +36,13 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.LocalDrink
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalContext
+import coil.ImageLoader
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import okhttp3.OkHttpClient
 import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.SelfImprovement
 import androidx.compose.material.icons.rounded.WaterDrop
@@ -81,9 +88,17 @@ import androidx.compose.ui.unit.sp
 import com.opennutritracker.app.domain.model.MealItem
 import com.opennutritracker.app.domain.model.MealType
 import com.opennutritracker.app.forge.data.ForgeMediaHelper
+import com.opennutritracker.app.forge.model.ForgeSmartExerciseMatcher
 import com.opennutritracker.app.forge.model.ForgeWorkoutAnalytics
+import com.opennutritracker.app.forge.model.ExerciseCatalogEntry
 import com.opennutritracker.app.forge.model.WorkoutCategory
+import com.opennutritracker.app.forge.model.WorkoutPlanRecord
 import com.opennutritracker.app.forge.model.WorkoutStatus
+import com.opennutritracker.app.forge.ui.components.ForgeAtmosphericBackdrop
+import com.opennutritracker.app.forge.ui.components.ForgeExerciseVideoPlayer
+import com.opennutritracker.app.forge.ui.theme.ForgeDisplayFont
+import com.opennutritracker.app.forge.ui.theme.ForgeNumericFont
+import com.opennutritracker.app.forge.ui.theme.ForgePalette
 import com.opennutritracker.app.forge.ui.theme.LocalForgeColors
 import com.opennutritracker.app.forge.viewmodel.ForgeUiState
 import com.opennutritracker.app.forge.viewmodel.LoadState
@@ -117,12 +132,18 @@ fun ForgeHomeScreen(
     onSearchRemoteFoods: (String) -> Unit,
     onLogMeal: (MealType, MealItem, Double) -> Unit,
     onQuickAddFood: (MealType, String, Double, Double, Double, Double) -> Unit,
-    onDeleteIntake: (String) -> Unit
+    onDeleteIntake: (String) -> Unit,
+    mediaOkHttpClient: OkHttpClient? = null
 ) {
     val forge = LocalForgeColors.current
     val cs = MaterialTheme.colorScheme
     var showLogWorkoutSheet by remember { mutableStateOf(false) }
     var showLogFoodSheet by remember { mutableStateOf(false) }
+    var showPreviewSheet by remember { mutableStateOf(false) }
+    var previewVideoExercise by remember { mutableStateOf<ExerciseCatalogEntry?>(null) }
+    val plannedWeekdays = remember(state.onboardingProfile.weekdays) {
+        state.onboardingProfile.weekdays.toSet()
+    }
 
     val selectedIso = state.selectedDate.toString()
     val selectedDayWorkouts = remember(state.workouts, selectedIso) {
@@ -149,13 +170,11 @@ fun ForgeHomeScreen(
     val weekNum = ForgeWorkoutAnalytics.isoWeekNumber(state.weekStart)
     val firstName = state.session?.name?.trim()?.split(" ")?.firstOrNull()?.ifBlank { "Athlete" } ?: "Athlete"
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(cs.background),
-        contentAlignment = Alignment.TopCenter
+    ForgeAtmosphericBackdrop(
+        modifier = Modifier.fillMaxSize()
     ) {
-        LazyColumn(
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            LazyColumn(
             modifier = Modifier
                 .widthIn(max = 640.dp)
                 .fillMaxSize(),
@@ -193,23 +212,28 @@ fun ForgeHomeScreen(
                         onClick = {
                             if (state.activeDraft != null) onResumeDraft() else showLogWorkoutSheet = true
                         },
-                        shape = RoundedCornerShape(14.dp),
+                        shape = CircleShape,
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = forge.lime,
-                            contentColor = Color(0xFF161616)
+                            containerColor = Color.Transparent,
+                            contentColor = Color.White
                         ),
                         modifier = Modifier
-                            .height(48.dp)
+                            .height(46.dp)
+                            .clip(CircleShape)
+                            .background(ForgePalette.CrimsonCtaBrush, CircleShape)
                             .testTag("home_log_workout_button")
                     ) {
                         Icon(
                             imageVector = if (state.activeDraft != null) Icons.Rounded.PlayArrow else Icons.Rounded.Add,
-                            contentDescription = "Log workout"
+                            contentDescription = "Log workout",
+                            tint = Color.White
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = if (state.activeDraft != null) "Resume" else "Log workout",
-                            fontWeight = FontWeight.ExtraBold
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
                         )
                     }
                 }
@@ -251,26 +275,34 @@ fun ForgeHomeScreen(
                 }
             }
 
-            // Member Home Workout Hero Card with recovered photography, PR pill & verified gym badge
+            // Member Home Workout Hero Card with crimson gradient scrim, preview sheet, & PR pill
             item {
                 val activePlan = state.plans.firstOrNull()
                 val topPr = state.personalRecords.firstOrNull()
                 val verifiedGym = state.memberPortalOverview?.activeMemberships?.firstOrNull()
+                val previewNames = remember(state.activeDraft, activePlan) {
+                    when {
+                        state.activeDraft != null -> state.activeDraft.exercises.map { it.exerciseName }
+                        activePlan != null -> activePlan.exercises.map { it.exerciseName }
+                        else -> listOf("Incline Dumbbell Press", "Barbell Row", "Lateral Raise")
+                    }
+                }
                 Card(
                     onClick = {
                         if (state.activeDraft != null) onResumeDraft()
                         else if (activePlan != null) onStartPlan(activePlan)
                         else showLogWorkoutSheet = true
                     },
-                    shape = RoundedCornerShape(20.dp),
+                    shape = RoundedCornerShape(22.dp),
+                    border = BorderStroke(1.dp, ForgePalette.CrimsonBorder.copy(alpha = 0.4f)),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(168.dp)
+                        .height(216.dp)
                         .testTag("home_hero_workout_card")
                 ) {
                     Box(modifier = Modifier.fillMaxSize()) {
                         Image(
-                            painter = painterResource(id = com.opennutritracker.app.R.drawable.forge_ath_home_card),
+                            painter = painterResource(id = com.opennutritracker.app.R.drawable.img_hero_strength_back_1796403223409),
                             contentDescription = "FORGE training hero photograph",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
@@ -278,7 +310,15 @@ fun ForgeHomeScreen(
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .background(Color(0x9A101412))
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(
+                                            Color(0x40141414),
+                                            Color(0x9945120F),
+                                            Color(0xEE141414)
+                                        )
+                                    )
+                                )
                         )
                         Column(
                             modifier = Modifier
@@ -293,20 +333,22 @@ fun ForgeHomeScreen(
                             ) {
                                 Surface(
                                     shape = CircleShape,
-                                    color = forge.lime
+                                    color = ForgePalette.CrimsonPrimary,
+                                    border = BorderStroke(1.dp, ForgePalette.CrimsonBorder)
                                 ) {
                                     Text(
-                                        text = if (state.activeDraft != null) "RESUME SESSION" else "TODAY'S FOCUS",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color(0xFF161616),
-                                        fontWeight = FontWeight.ExtraBold,
+                                        text = if (state.activeDraft != null) "RESUME SESSION" else "TODAY'S WORKOUT",
+                                        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.1.sp),
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold,
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                     )
                                 }
                                 if (verifiedGym != null) {
                                     Surface(
                                         shape = CircleShape,
-                                        color = Color(0xCC1B241E)
+                                        color = Color(0xCC141414),
+                                        border = BorderStroke(1.dp, ForgePalette.ObsidianBorder)
                                     ) {
                                         Text(
                                             text = "Member · ${verifiedGym.organizationName}",
@@ -319,26 +361,75 @@ fun ForgeHomeScreen(
                                     }
                                 }
                             }
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(
-                                    text = state.activeDraft?.title ?: activePlan?.name ?: "Build Your Strength Session",
-                                    style = MaterialTheme.typography.titleLarge,
-                                    color = Color.White,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = if (topPr != null) {
-                                        "Top PR: ${topPr.exerciseName} · e1RM ${ForgeWorkoutAnalytics.formatWeight(topPr.estimated1RmKg, state.weightUnit == "METRIC")}"
-                                    } else {
-                                        "${activePlan?.exercises?.size ?: 0} planned movements · Tap to launch live set & rest tracker"
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = Color(0xFFE2E8F0),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Text(
+                                        text = state.activeDraft?.title ?: activePlan?.name ?: "Build Your Strength Session",
+                                        style = MaterialTheme.typography.titleLarge.copy(fontFamily = ForgeDisplayFont),
+                                        color = Color.White,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = if (topPr != null) {
+                                            "Top PR: ${topPr.exerciseName} · e1RM ${ForgeWorkoutAnalytics.formatWeight(topPr.estimated1RmKg, state.weightUnit == "METRIC")}"
+                                        } else {
+                                            "${previewNames.size} movements ready · Guided demos & set timer"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color(0xFFDCDCE2),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Surface(
+                                        onClick = {
+                                            if (state.activeDraft != null) onResumeDraft()
+                                            else if (activePlan != null) onStartPlan(activePlan)
+                                            else showLogWorkoutSheet = true
+                                        },
+                                        shape = CircleShape,
+                                        color = Color.Transparent,
+                                        modifier = Modifier
+                                            .height(36.dp)
+                                            .clip(CircleShape)
+                                            .background(ForgePalette.CrimsonCtaBrush, CircleShape)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 14.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(
+                                                if (state.activeDraft != null) "Resume" else "Start",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = Color.White,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                    Surface(
+                                        onClick = { showPreviewSheet = true },
+                                        shape = CircleShape,
+                                        color = Color(0xD8222226),
+                                        border = BorderStroke(1.dp, Color(0xFF42424A)),
+                                        modifier = Modifier
+                                            .height(36.dp)
+                                            .testTag("home_preview_workout_button")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 14.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(Icons.Rounded.Visibility, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+                                            Spacer(Modifier.width(5.dp))
+                                            Text("Preview", style = MaterialTheme.typography.labelLarge, color = Color.White)
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -453,8 +544,9 @@ fun ForgeHomeScreen(
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
+                            val today = LocalDate.now()
                             weekDays.forEach { day ->
                                 val iso = day.toString()
                                 val selected = day == state.selectedDate
@@ -464,40 +556,50 @@ fun ForgeHomeScreen(
                                 val hasRest = !hasCompleted && state.workouts.any {
                                     it.performedDate == iso && it.statusEnum == WorkoutStatus.REST
                                 }
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                val isPlanned = !hasCompleted && !hasRest && !day.isBefore(today) && plannedWeekdays.contains(day.dayOfWeek.value)
+                                Surface(
+                                    onClick = { onSelectDate(day) },
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = if (selected) ForgePalette.CrimsonGlow.copy(alpha = 0.38f) else ForgePalette.ObsidianElevated,
+                                    border = BorderStroke(
+                                        width = if (selected) 1.5.dp else 1.dp,
+                                        color = if (selected) ForgePalette.CrimsonBorder else forge.border
+                                    ),
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(if (selected) forge.lime else Color.Transparent)
-                                        .clickable { onSelectDate(day) }
-                                        .padding(horizontal = 8.dp, vertical = 8.dp)
+                                        .weight(1f)
                                         .testTag("calendar_day_$iso")
                                 ) {
-                                    Text(
-                                        text = day.dayOfWeek.getDisplayName(TextStyle.NARROW, Locale.getDefault()),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (selected) Color(0xFF161616) else cs.onSurfaceVariant
-                                    )
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Text(
-                                        text = "${day.dayOfMonth}",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (selected) Color(0xFF161616) else cs.onSurface
-                                    )
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Box(
-                                        modifier = Modifier
-                                            .size(6.dp)
-                                            .clip(CircleShape)
-                                            .background(
-                                                when {
-                                                    hasCompleted -> forge.completedDot
-                                                    hasRest -> forge.restDot
-                                                    else -> Color.Transparent
-                                                }
-                                            )
-                                    )
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp)
+                                    ) {
+                                        Text(
+                                            text = day.dayOfWeek.getDisplayName(TextStyle.NARROW, Locale.getDefault()),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (selected) Color.White else cs.onSurfaceVariant
+                                        )
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Text(
+                                            text = "${day.dayOfMonth}",
+                                            style = MaterialTheme.typography.titleSmall.copy(fontFamily = ForgeNumericFont),
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (selected) Color.White else cs.onSurface
+                                        )
+                                        Spacer(modifier = Modifier.height(5.dp))
+                                        Box(
+                                            modifier = Modifier
+                                                .size(7.dp)
+                                                .clip(CircleShape)
+                                                .background(
+                                                    when {
+                                                        hasCompleted -> forge.emerald
+                                                        hasRest -> forge.restDot
+                                                        isPlanned -> ForgePalette.CrimsonTextBright
+                                                        else -> forge.border
+                                                    }
+                                                )
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -603,25 +705,35 @@ fun ForgeHomeScreen(
 
             // Nutrition & Macro Rings Card
             item {
+                val waterGoal = state.nutriConfig.waterGoalMl.coerceAtLeast(1)
+                val waterProgress = (state.selectedDayWaterMl.toFloat() / waterGoal.toFloat()).coerceIn(0f, 1f)
                 Card(
-                    shape = MaterialTheme.shapes.large,
-                    colors = CardDefaults.cardColors(containerColor = cs.surface),
+                    shape = RoundedCornerShape(22.dp),
+                    colors = CardDefaults.cardColors(containerColor = ForgePalette.ObsidianSurface),
                     border = BorderStroke(1.dp, forge.border),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "FORGE FUEL · NUTRITION",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = forge.accentInk,
+                                    fontWeight = FontWeight.Bold
+                                )
                                 Text(
                                     text = "Nutrition & Macros",
                                     style = MaterialTheme.typography.titleMedium,
+                                    fontFamily = ForgeDisplayFont,
+                                    fontWeight = FontWeight.Bold,
                                     color = cs.onSurface
                                 )
                                 Text(
@@ -630,34 +742,47 @@ fun ForgeHomeScreen(
                                     color = cs.onSurfaceVariant
                                 )
                             }
-                            Button(
-                                onClick = { showLogFoodSheet = true },
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = forge.limeSoft,
-                                    contentColor = forge.accentInk
-                                ),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Box(
                                 modifier = Modifier
-                                    .height(48.dp)
-                                    .testTag("home_log_food_button")
+                                    .height(44.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(ForgePalette.CrimsonCtaBrush)
+                                    .clickable { showLogFoodSheet = true }
+                                    .padding(horizontal = 14.dp)
+                                    .testTag("home_log_food_button"),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Icon(Icons.Rounded.Restaurant, contentDescription = "Log food", modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Log Food", fontWeight = FontWeight.Bold)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Restaurant,
+                                        contentDescription = "Log food",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        "Log Food",
+                                        color = Color.White,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
                             }
                         }
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(16.dp)
+                            horizontalArrangement = Arrangement.spacedBy(18.dp)
                         ) {
                             CalorieRingGauge(
                                 eaten = eatenKcal,
                                 goal = goalKcal,
-                                ringColor = forge.lime,
-                                trackColor = forge.surfaceMuted
+                                ringColor = forge.crimsonPrimary,
+                                trackColor = ForgePalette.ObsidianElevated
                             )
                             Column(
                                 modifier = Modifier.weight(1f),
@@ -667,75 +792,104 @@ fun ForgeHomeScreen(
                                     label = "Protein",
                                     grams = eatenProtein,
                                     goalG = proteinGoal,
-                                    color = forge.protein,
-                                    trackColor = forge.surfaceMuted
+                                    color = forge.emerald,
+                                    trackColor = ForgePalette.ObsidianElevated
                                 )
                                 MacroProgressBar(
                                     label = "Carbs",
                                     grams = eatenCarbs,
                                     goalG = carbsGoal,
-                                    color = forge.carbs,
-                                    trackColor = forge.surfaceMuted
+                                    color = forge.amber,
+                                    trackColor = ForgePalette.ObsidianElevated
                                 )
                                 MacroProgressBar(
                                     label = "Fat",
                                     grams = eatenFat,
                                     goalG = fatGoal,
-                                    color = forge.fat,
-                                    trackColor = forge.surfaceMuted
+                                    color = forge.lavender,
+                                    trackColor = ForgePalette.ObsidianElevated
                                 )
                             }
                         }
 
                         HorizontalDivider(color = forge.border)
 
-                        // Water row
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Rounded.WaterDrop,
-                                    contentDescription = "Water intake",
-                                    tint = forge.water
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Column {
-                                    Text(
-                                        text = "${state.selectedDayWaterMl} / ${state.nutriConfig.waterGoalMl} ml",
-                                        style = MaterialTheme.typography.titleSmall
-                                    )
-                                    Text(
-                                        text = "Daily hydration",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = cs.onSurfaceVariant
-                                    )
+                        // Hydration row with interactive progress bar
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(forge.water.copy(alpha = 0.16f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.WaterDrop,
+                                            contentDescription = "Water intake",
+                                            tint = forge.water,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column {
+                                        Text(
+                                            text = "${state.selectedDayWaterMl} / ${state.nutriConfig.waterGoalMl} ml",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontFamily = ForgeNumericFont,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            text = "${(waterProgress * 100f).roundToInt()}% Daily Hydration",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = cs.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    OutlinedButton(
+                                        onClick = { onAddWater(250) },
+                                        border = BorderStroke(1.dp, forge.water.copy(alpha = 0.5f)),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                        modifier = Modifier
+                                            .height(44.dp)
+                                            .testTag("water_add_250_button")
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.LocalDrink,
+                                            contentDescription = "Add 250ml water",
+                                            tint = forge.water,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("+250ml", color = cs.onSurface)
+                                    }
+                                    OutlinedButton(
+                                        onClick = { onAddWater(500) },
+                                        border = BorderStroke(1.dp, forge.water.copy(alpha = 0.5f)),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                        modifier = Modifier
+                                            .height(44.dp)
+                                            .testTag("water_add_500_button")
+                                    ) {
+                                        Text("+500ml", color = forge.water, fontWeight = FontWeight.Bold)
+                                    }
                                 }
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                OutlinedButton(
-                                    onClick = { onAddWater(250) },
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                    modifier = Modifier
-                                        .height(48.dp)
-                                        .testTag("water_add_250_button")
-                                ) {
-                                    Icon(Icons.Rounded.LocalDrink, contentDescription = "Add 250ml water", modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("+250ml")
-                                }
-                                OutlinedButton(
-                                    onClick = { onAddWater(500) },
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                    modifier = Modifier
-                                        .height(48.dp)
-                                        .testTag("water_add_500_button")
-                                ) {
-                                    Text("+500ml")
-                                }
-                            }
+                            LinearProgressIndicator(
+                                progress = { waterProgress },
+                                color = forge.water,
+                                trackColor = ForgePalette.ObsidianElevated,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(6.dp)
+                                    .clip(CircleShape)
+                            )
                         }
                     }
                 }
@@ -929,6 +1083,168 @@ fun ForgeHomeScreen(
             }
         }
     }
+    }
+
+    if (showPreviewSheet) {
+        val activePlan = state.plans.firstOrNull()
+        val movementNames = remember(state.activeDraft, activePlan) {
+            when {
+                state.activeDraft != null -> state.activeDraft.exercises.map { it.exerciseName }
+                activePlan != null -> activePlan.exercises.map { it.exerciseName }
+                else -> listOf("Incline Dumbbell Press", "Barbell Row", "Lateral Raise", "Goblet Squat")
+            }
+        }
+        val catalog = (state.exercisesState as? LoadState.Success)?.data.orEmpty()
+        val matched = remember(movementNames, catalog) {
+            movementNames.map { title ->
+                title to ForgeSmartExerciseMatcher.rankExercises(catalog = catalog, rawQuery = title).firstOrNull()?.entry
+            }
+        }
+        val context = LocalContext.current
+        val coilLoader = remember(mediaOkHttpClient, context) {
+            mediaOkHttpClient?.let { client ->
+                ImageLoader.Builder(context).okHttpClient(client).build()
+            }
+        }
+        ModalBottomSheet(
+            onDismissRequest = {
+                showPreviewSheet = false
+                previewVideoExercise = null
+            },
+            containerColor = ForgePalette.ObsidianSurface
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "WORKOUT PREVIEW",
+                            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.4.sp),
+                            color = ForgePalette.CrimsonTextBright
+                        )
+                        Text(
+                            text = state.activeDraft?.title ?: activePlan?.name ?: "Today's Strength Session",
+                            style = MaterialTheme.typography.titleLarge.copy(fontFamily = ForgeDisplayFont),
+                            color = Color.White
+                        )
+                    }
+                    Surface(
+                        onClick = {
+                            showPreviewSheet = false
+                            previewVideoExercise = null
+                            if (state.activeDraft != null) onResumeDraft()
+                            else if (activePlan != null) onStartPlan(activePlan)
+                            else showLogWorkoutSheet = true
+                        },
+                        shape = CircleShape,
+                        color = Color.Transparent,
+                        modifier = Modifier
+                            .height(38.dp)
+                            .clip(CircleShape)
+                            .background(ForgePalette.CrimsonCtaBrush, CircleShape)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                if (state.activeDraft != null) "Resume" else "Launch",
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
+                    }
+                }
+
+                if (previewVideoExercise != null && mediaOkHttpClient != null) {
+                    ForgeExerciseVideoPlayer(
+                        mediaAssets = previewVideoExercise!!.mediaAssets,
+                        okHttpClient = mediaOkHttpClient,
+                        exerciseTitle = previewVideoExercise!!.name,
+                        autoPlay = true,
+                        defaultMuted = true,
+                        compactMode = true
+                    )
+                }
+
+                LazyColumn(
+                    modifier = Modifier.height(280.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(count = matched.size) { index ->
+                        val (title, ex) = matched[index]
+                        val thumbUrl = ex?.primaryMedia?.thumbnailUrl
+                            ?: ex?.mediaAssets?.firstOrNull { !it.thumbnailUrl.isNullOrBlank() }?.thumbnailUrl
+                        Surface(
+                            onClick = { if (ex != null) previewVideoExercise = ex },
+                            shape = RoundedCornerShape(14.dp),
+                            color = ForgePalette.ObsidianElevated,
+                            border = BorderStroke(
+                                1.dp,
+                                if (previewVideoExercise?.id == ex?.id && ex != null) ForgePalette.CrimsonBorder else forge.border
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(56.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(ForgePalette.ObsidianSurface),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (!thumbUrl.isNullOrBlank() && coilLoader != null) {
+                                        AsyncImage(
+                                            model = ImageRequest.Builder(context).data(thumbUrl).crossfade(true).build(),
+                                            imageLoader = coilLoader,
+                                            contentDescription = title,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    } else {
+                                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = ForgePalette.CrimsonTextBright)
+                                    }
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(title, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(
+                                        text = ex?.let { "${it.primaryMuscles} · ${it.equipment ?: "Studio"}" } ?: "Form video matched on load",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = cs.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                if (ex != null && ex.mediaAssets.isNotEmpty()) {
+                                    Icon(
+                                        Icons.Rounded.PlayArrow,
+                                        contentDescription = "Preview video",
+                                        tint = ForgePalette.CrimsonTextBright
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+            }
+        }
+    }
 
     if (showLogWorkoutSheet) {
         ModalBottomSheet(onDismissRequest = { showLogWorkoutSheet = false }) {
@@ -1044,7 +1360,9 @@ private fun CalorieRingGauge(
             Text(
                 text = "$remaining",
                 style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.ExtraBold
+                fontFamily = ForgeNumericFont,
+                fontWeight = FontWeight.ExtraBold,
+                color = MaterialTheme.colorScheme.onSurface
             )
             Text(
                 text = "kcal left",
@@ -1128,7 +1446,7 @@ private fun LogWorkoutChooserSheet(
             onClick = { onStartFreestyle(title, category) },
             colors = ButtonDefaults.buttonColors(
                 containerColor = LocalForgeColors.current.lime,
-                contentColor = Color(0xFF161616)
+                contentColor = Color.White
             ),
             modifier = Modifier
                 .fillMaxWidth()

@@ -32,9 +32,9 @@ export function StatusBadge({
   label?: string;
 }) {
   const palette: Record<string, { bg: string; fg: string; border: string }> = {
-    ACTIVE: { bg: 'var(--forge-lime-soft)', fg: 'var(--forge-ink)', border: 'transparent' },
-    ALLOWED: { bg: 'var(--forge-lime-soft)', fg: 'var(--forge-ink)', border: 'transparent' },
-    MOCK_READY: { bg: 'var(--forge-lime-soft)', fg: 'var(--forge-ink)', border: 'transparent' },
+    ACTIVE: { bg: 'var(--forge-emerald-soft)', fg: 'var(--forge-emerald-ink)', border: 'rgba(7, 131, 72, 0.28)' },
+    ALLOWED: { bg: 'var(--forge-emerald-soft)', fg: 'var(--forge-emerald-ink)', border: 'rgba(7, 131, 72, 0.28)' },
+    MOCK_READY: { bg: 'var(--forge-emerald-soft)', fg: 'var(--forge-emerald-ink)', border: 'rgba(7, 131, 72, 0.28)' },
     SETUP: { bg: 'var(--forge-surface-muted)', fg: 'var(--forge-warning)', border: 'var(--forge-border)' },
     UNCONFIGURED: { bg: 'var(--forge-surface-muted)', fg: 'var(--forge-ink-muted)', border: 'var(--forge-border)' },
     PLANNED: { bg: 'var(--forge-surface-muted)', fg: 'var(--forge-ink-muted)', border: 'var(--forge-border)' },
@@ -492,7 +492,7 @@ export function ToastViewport({
         position: 'fixed',
         right: 20,
         bottom: 20,
-        zIndex: 100,
+        zIndex: 120,
         display: 'flex',
         flexDirection: 'column',
         gap: 8,

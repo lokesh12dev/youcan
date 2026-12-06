@@ -290,7 +290,7 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
                           key: const Key('workout-add-custom-exercise-btn'),
                           style: FilledButton.styleFrom(
                             backgroundColor: ForgeColors.lime,
-                            foregroundColor: ForgeColors.charcoal,
+                            foregroundColor: ForgeColors.onAccent,
                           ),
                           onPressed: () => Navigator.pop(ctx, (
                             name: customCtrl.text.trim(),
@@ -669,7 +669,7 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
                 key: const Key('workout-finish-btn'),
                 style: FilledButton.styleFrom(
                   backgroundColor: ForgeColors.lime,
-                  foregroundColor: ForgeColors.charcoal,
+                  foregroundColor: ForgeColors.onAccent,
                 ),
                 onPressed: _saving ? null : _finishWorkout,
                 child: _saving
@@ -711,7 +711,7 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         const Icon(Icons.timer_outlined,
-                            color: ForgeColors.lime, size: 20),
+                            color: ForgeColors.crimsonGlow, size: 20),
                         const SizedBox(width: 8),
                         Text(
                           'Rest: ${_formatDurationClock(_restRemainingSeconds)}',
@@ -734,7 +734,7 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
                         TextButton(
                           onPressed: () => _adjustRestTimer(15),
                           child: const Text('+15s',
-                              style: TextStyle(color: ForgeColors.lime)),
+                              style: TextStyle(color: ForgeColors.crimsonGlow)),
                         ),
                         TextButton(
                           onPressed: () => _adjustRestTimer(-9999),
@@ -781,10 +781,12 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
                             label: Text(cat.label),
                             selected: selected,
                             selectedColor: ForgeColors.lime,
-                            labelStyle: const TextStyle(
+                            labelStyle: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
-                              color: ForgeColors.charcoal,
+                              color: selected
+                                  ? ForgeColors.onAccent
+                                  : ForgeColors.charcoal,
                             ),
                             onSelected: (_) {
                               setState(() => _workout.category = cat);

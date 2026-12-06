@@ -112,7 +112,15 @@ class _WorkoutPlansScreenState extends State<WorkoutPlansScreen> {
                   children: ['PUSH', 'PULL', 'LEGS', 'FULL_BODY', 'CARDIO', 'CUSTOM']
                       .map(
                         (s) => ChoiceChip(
-                          label: Text(s.replaceAll('_', ' ')),
+                          label: Text(
+                            s.replaceAll('_', ' '),
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              color: split == s
+                                  ? ForgeColors.onAccent
+                                  : ForgeColors.charcoal,
+                            ),
+                          ),
                           selected: split == s,
                           selectedColor: ForgeColors.lime,
                           onSelected: (_) => setSheetState(() => split = s),
@@ -353,7 +361,7 @@ class _WorkoutPlansScreenState extends State<WorkoutPlansScreen> {
               key: const Key('plans-create-btn'),
               style: FilledButton.styleFrom(
                 backgroundColor: ForgeColors.lime,
-                foregroundColor: ForgeColors.charcoal,
+                foregroundColor: ForgeColors.onAccent,
               ),
               onPressed: () => _openPlanEditor(),
               icon: const Icon(Icons.add, size: 18),

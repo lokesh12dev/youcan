@@ -7,6 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -14,6 +15,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -36,6 +39,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.DeleteForever
@@ -44,11 +48,13 @@ import androidx.compose.material.icons.rounded.FitnessCenter
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.MailOutline
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -78,9 +84,33 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
+import coil.ImageLoader
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import okhttp3.OkHttpClient
+import com.opennutritracker.app.forge.ui.components.ForgeAtmosphericBackdrop
+import com.opennutritracker.app.forge.ui.components.ForgeCrimsonCtaButton
+import com.opennutritracker.app.forge.ui.components.ForgeExerciseVideoPlayer
+import com.opennutritracker.app.forge.ui.components.ForgeSemanticPill
+import com.opennutritracker.app.R
+import com.opennutritracker.app.forge.ui.theme.ForgeDisplayFont
+import com.opennutritracker.app.forge.ui.theme.ForgeNumericFont
+import com.opennutritracker.app.forge.ui.theme.ForgePalette
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -114,26 +144,35 @@ import com.opennutritracker.app.forge.viewmodel.LoadState
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ForgeExercisesTab(
     state: ForgeUiState,
     onLoadExercises: (String, String) -> Unit,
     onToggleFavorite: (String) -> Unit = {},
     onAddCustomExercise: (String, String, String, String) -> Unit = { _, _, _, _ -> },
+    onAddExerciseToWorkout: (ExerciseCatalogEntry) -> Unit = {},
+    mediaOkHttpClient: OkHttpClient? = null,
     onSubmitFeedback: suspend (String, String, Boolean) -> String
 ) {
     val cs = MaterialTheme.colorScheme
     val forge = LocalForgeColors.current
+    val context = LocalContext.current
+    val coilLoader = remember(mediaOkHttpClient, context) {
+        mediaOkHttpClient?.let { client -> ImageLoader.Builder(context).okHttpClient(client).build() }
+    }
     var query by remember(state.exerciseQuery) { mutableStateOf(state.exerciseQuery) }
     var equipmentFilter by remember { mutableStateOf("All") }
     var difficultyFilter by remember { mutableStateOf("All") }
     var locationFilter by remember { mutableStateOf("All") }
     var favoritesOnly by remember { mutableStateOf(false) }
+    var verifiedVideoOnly by remember { mutableStateOf(false) }
+    var showMuscleExplorer by remember { mutableStateOf(false) }
+    var muscleMapBackView by remember { mutableStateOf(false) }
     var selectedExercise by remember { mutableStateOf<ExerciseCatalogEntry?>(null) }
     var showCreateCustom by remember { mutableStateOf(false) }
 
-    val sections = listOf("All", "Chest", "Back", "Legs and Glutes", "Shoulders", "Arms", "Core", "Full Body and Functional")
+    val sections = listOf("All", "Chest", "Back", "Legs", "Shoulders", "Arms", "Core", "Conditioning", "Mobility", "Compound")
     val equipments = listOf("All", "Barbell", "Dumbbell", "Bodyweight", "Machine", "Cable", "Kettlebell")
     val difficulties = listOf("All", "Beginner", "Intermediate", "Advanced")
     val locations = listOf("All", "Home", "Gym")
@@ -141,43 +180,99 @@ fun ForgeExercisesTab(
     fun inferEquipment(ex: ExerciseCatalogEntry): String = ForgeSmartExerciseMatcher.inferEquipment(ex)
     fun isHomeFriendly(ex: ExerciseCatalogEntry): Boolean = ForgeSmartExerciseMatcher.isHomeFriendly(ex)
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(cs.background),
-        contentAlignment = Alignment.TopCenter
+    val loadedCatalog = (state.exercisesState as? LoadState.Success)?.data.orEmpty()
+    val combinedCatalog = remember(loadedCatalog, state.customExercises) {
+        state.customExercises + loadedCatalog
+    }
+    val ranked = remember(
+        combinedCatalog,
+        query,
+        equipmentFilter,
+        difficultyFilter,
+        locationFilter,
+        favoritesOnly,
+        verifiedVideoOnly,
+        state.favoriteExerciseIds
     ) {
-        Column(
-            modifier = Modifier
-                .widthIn(max = 640.dp)
-                .fillMaxSize()
-                .padding(horizontal = 16.dp, vertical = 12.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+        val base = ForgeSmartExerciseMatcher.rankExercises(
+            catalog = combinedCatalog,
+            rawQuery = query,
+            equipmentFilter = equipmentFilter,
+            difficultyFilter = difficultyFilter,
+            locationFilter = locationFilter,
+            favoriteIds = state.favoriteExerciseIds,
+            favoritesOnly = favoritesOnly
+        )
+        if (verifiedVideoOnly) base.filter { it.entry.hasVerifiedVideo } else base
+    }
+
+    ForgeAtmosphericBackdrop(modifier = Modifier.fillMaxSize()) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 640.dp)
+                    .fillMaxSize()
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Exercises", style = MaterialTheme.typography.headlineLarge)
-                    Text(
-                        text = "Smart biomechanical search, difficulty & custom movements",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = cs.onSurfaceVariant
-                    )
-                }
-                OutlinedButton(
-                    onClick = { showCreateCustom = true },
-                    modifier = Modifier
-                        .height(48.dp)
-                        .testTag("exercises_add_custom_button")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Rounded.Add, contentDescription = "Add custom exercise", modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Custom")
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "Exercise Library",
+                            style = MaterialTheme.typography.headlineLarge.copy(fontFamily = ForgeDisplayFont),
+                            color = Color.White
+                        )
+                        Text(
+                            text = "${combinedCatalog.size} visually curated movements · Media3 HD demos",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurfaceVariant
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedButton(
+                            onClick = { showMuscleExplorer = !showMuscleExplorer },
+                            contentPadding = PaddingValues(horizontal = 10.dp),
+                            border = BorderStroke(1.dp, if (showMuscleExplorer) ForgePalette.CrimsonBorder else forge.border),
+                            modifier = Modifier
+                                .height(44.dp)
+                                .testTag("exercises_muscle_map_button")
+                        ) {
+                            Icon(
+                                Icons.Rounded.AccessibilityNew,
+                                contentDescription = "Muscle explorer",
+                                tint = if (showMuscleExplorer) ForgePalette.CrimsonTextBright else Color.White,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text("Map", color = Color.White, fontSize = 12.sp)
+                        }
+                        OutlinedButton(
+                            onClick = { showCreateCustom = true },
+                            contentPadding = PaddingValues(horizontal = 10.dp),
+                            modifier = Modifier
+                                .height(44.dp)
+                                .testTag("exercises_add_custom_button")
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = "Add custom exercise", modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Custom", fontSize = 12.sp)
+                        }
+                    }
                 }
-            }
-            Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(10.dp))
+
+                if (showMuscleExplorer) {
+                    MuscleExplorerPanel(
+                        selectedSection = state.exerciseSectionFilter,
+                        isBackView = muscleMapBackView,
+                        onToggleView = { muscleMapBackView = !muscleMapBackView },
+                        onSelectSection = { sec -> onLoadExercises(sec, "") }
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                }
 
             OutlinedTextField(
                 value = query,
@@ -218,6 +313,19 @@ fun ForgeExercisesTab(
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                FilterChip(
+                    selected = verifiedVideoOnly,
+                    onClick = { verifiedVideoOnly = !verifiedVideoOnly },
+                    leadingIcon = {
+                        Icon(
+                            Icons.Rounded.Videocam,
+                            contentDescription = "Verified video demos",
+                            modifier = Modifier.size(16.dp)
+                        )
+                    },
+                    label = { Text("HD Video") },
+                    modifier = Modifier.testTag("exercises_video_only_chip")
+                )
                 FilterChip(
                     selected = favoritesOnly,
                     onClick = { favoritesOnly = !favoritesOnly },
@@ -266,28 +374,6 @@ fun ForgeExercisesTab(
                     Text(load.message, color = cs.error)
                 }
                 is LoadState.Success -> {
-                    val combinedCatalog = remember(load.data, state.customExercises) {
-                        state.customExercises + load.data
-                    }
-                    val ranked = remember(
-                        combinedCatalog,
-                        query,
-                        equipmentFilter,
-                        difficultyFilter,
-                        locationFilter,
-                        favoritesOnly,
-                        state.favoriteExerciseIds
-                    ) {
-                        ForgeSmartExerciseMatcher.rankExercises(
-                            catalog = combinedCatalog,
-                            rawQuery = query,
-                            equipmentFilter = equipmentFilter,
-                            difficultyFilter = difficultyFilter,
-                            locationFilter = locationFilter,
-                            favoriteIds = state.favoriteExerciseIds,
-                            favoritesOnly = favoritesOnly
-                        )
-                    }
                     Text(
                         text = "${ranked.size} movements shown${if (query.isNotBlank()) " · Smart-ranked" else ""}",
                         style = MaterialTheme.typography.labelSmall,
@@ -301,54 +387,120 @@ fun ForgeExercisesTab(
                         items(ranked, key = { "${it.entry.id}_${it.entry.name}" }) { match ->
                             val ex = match.entry
                             val isFav = state.favoriteExerciseIds.contains(ex.id)
+                            val thumbUrl = ex.primaryMedia?.thumbnailUrl
+                                ?: ex.mediaAssets.firstOrNull { !it.thumbnailUrl.isNullOrBlank() }?.thumbnailUrl
                             Card(
                                 onClick = { selectedExercise = ex },
-                                shape = MaterialTheme.shapes.medium,
+                                shape = RoundedCornerShape(16.dp),
                                 colors = CardDefaults.cardColors(containerColor = cs.surface),
-                                border = BorderStroke(1.dp, forge.border),
+                                border = BorderStroke(1.dp, if (ex.hasVerifiedVideo) ForgePalette.CrimsonBorder.copy(alpha = 0.35f) else forge.border),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(12.dp),
+                                    modifier = Modifier.padding(10.dp),
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Image(
-                                        painter = painterResource(
-                                            id = ForgeMediaHelper.anatomyDrawableForSection("${ex.section} ${ex.muscleGroup}")
-                                        ),
-                                        contentDescription = "Target muscle anatomy for ${ex.name}",
-                                        contentScale = ContentScale.Fit,
+                                    Box(
                                         modifier = Modifier
-                                            .size(44.dp)
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(forge.surfaceMuted)
-                                            .padding(4.dp)
-                                    )
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(ex.name, style = MaterialTheme.typography.titleSmall)
+                                            .size(width = 72.dp, height = 56.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(ForgePalette.ObsidianElevated),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (!thumbUrl.isNullOrBlank() && coilLoader != null) {
+                                            AsyncImage(
+                                                model = ImageRequest.Builder(context).data(thumbUrl).crossfade(true).build(),
+                                                imageLoader = coilLoader,
+                                                contentDescription = "${ex.name} demo thumbnail",
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .background(Color(0x38141414))
+                                            )
+                                        } else {
+                                            Image(
+                                                painter = painterResource(
+                                                    id = ForgeMediaHelper.anatomyDrawableForSection("${ex.section} ${ex.muscleGroup}")
+                                                ),
+                                                contentDescription = "Target muscle anatomy for ${ex.name}",
+                                                contentScale = ContentScale.Fit,
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .padding(6.dp)
+                                            )
+                                        }
+                                        if (ex.hasVerifiedVideo) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.BottomEnd)
+                                                    .padding(4.dp)
+                                                    .size(20.dp)
+                                                    .clip(CircleShape)
+                                                    .background(ForgePalette.CrimsonPrimary.copy(alpha = 0.92f)),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.PlayArrow,
+                                                    contentDescription = "Video available",
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(13.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         Text(
-                                            text = "${ex.section} · ${match.equipment} · ${match.difficulty}",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = cs.onSurfaceVariant
+                                            ex.name,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
+                                        Text(
+                                            text = "${ex.section} · ${ex.primaryMuscles.ifBlank { ex.muscleGroup }}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = cs.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = "${match.equipment} · ${match.difficulty}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = forge.accentInk
+                                            )
+                                            if (ex.mediaAssets.size > 1) {
+                                                Text(
+                                                    text = "· ${ex.mediaAssets.size} angles",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = Color(0xFF078348)
+                                                )
+                                            }
+                                        }
                                         if (!match.matchedReason.isNullOrBlank()) {
                                             Text(
                                                 text = match.matchedReason,
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = forge.accentInk,
+                                                color = ForgePalette.CrimsonTextBright,
                                                 fontWeight = FontWeight.SemiBold
                                             )
                                         }
                                     }
                                     IconButton(
                                         onClick = { onToggleFavorite(ex.id) },
-                                        modifier = Modifier.size(48.dp)
+                                        modifier = Modifier.size(44.dp)
                                     ) {
                                         Icon(
                                             imageVector = if (isFav) Icons.Rounded.Star else Icons.Rounded.StarOutline,
                                             contentDescription = if (isFav) "Remove favorite" else "Favorite exercise",
-                                            tint = if (isFav) forge.accentInk else cs.onSurfaceVariant
+                                            tint = if (isFav) ForgePalette.Amber else cs.onSurfaceVariant
                                         )
                                     }
                                 }
@@ -358,6 +510,7 @@ fun ForgeExercisesTab(
                 }
             }
         }
+    }
     }
 
     if (showCreateCustom) {
@@ -424,9 +577,10 @@ fun ForgeExercisesTab(
     if (selectedExercise != null) {
         val ex = selectedExercise!!
         val scope = rememberCoroutineScope()
-        val allCatalog = (state.exercisesState as? LoadState.Success)?.data.orEmpty()
-        val alternatives = remember(ex.id, allCatalog) {
-            allCatalog.filter { it.id != ex.id && it.section.equals(ex.section, ignoreCase = true) }.take(3)
+        val playlistEntries = remember(ranked) { ranked.map { it.entry } }
+        val currentIdx = playlistEntries.indexOfFirst { it.id == ex.id }
+        val alternatives = remember(ex.id, combinedCatalog) {
+            combinedCatalog.filter { it.id != ex.id && it.section.equals(ex.section, ignoreCase = true) }.take(3)
         }
         val isFav = state.favoriteExerciseIds.contains(ex.id)
         val eqTag = inferEquipment(ex)
@@ -434,24 +588,61 @@ fun ForgeExercisesTab(
         var isPain by remember(ex.id) { mutableStateOf(false) }
         var feedbackCue by remember(ex.id) { mutableStateOf<String?>(null) }
 
-        ModalBottomSheet(onDismissRequest = { selectedExercise = null }) {
+        ModalBottomSheet(
+            onDismissRequest = { selectedExercise = null },
+            containerColor = ForgePalette.ObsidianSurface
+        ) {
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp),
                 contentPadding = PaddingValues(vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 item {
-                    Image(
-                        painter = painterResource(id = ForgeMediaHelper.exerciseHeroForSection("${ex.section} ${ex.name}")),
-                        contentDescription = "${ex.name} reference banner",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(140.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                    )
+                    if (ex.mediaAssets.isNotEmpty() && mediaOkHttpClient != null) {
+                        ForgeExerciseVideoPlayer(
+                            mediaAssets = ex.mediaAssets,
+                            okHttpClient = mediaOkHttpClient,
+                            exerciseTitle = ex.name,
+                            autoPlay = true,
+                            defaultMuted = true,
+                            onPreviousInPlaylist = if (currentIdx > 0) {
+                                { selectedExercise = playlistEntries[currentIdx - 1] }
+                            } else null,
+                            onNextInPlaylist = if (currentIdx >= 0 && currentIdx < playlistEntries.lastIndex) {
+                                { selectedExercise = playlistEntries[currentIdx + 1] }
+                            } else null
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(160.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(ForgePalette.ObsidianElevated)
+                        ) {
+                            Image(
+                                painter = painterResource(id = ForgeMediaHelper.exerciseHeroForSection("${ex.section} ${ex.name}")),
+                                contentDescription = "${ex.name} anatomical banner",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(Color(0x88141414))
+                            )
+                            Text(
+                                text = "Online server stream unavailable — showing reference guide",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color.White,
+                                modifier = Modifier
+                                    .align(Alignment.BottomStart)
+                                    .padding(12.dp)
+                            )
+                        }
+                    }
                 }
                 item {
                     Row(
@@ -466,48 +657,119 @@ fun ForgeExercisesTab(
                             contentDescription = "Muscle targeting illustration",
                             contentScale = ContentScale.Fit,
                             modifier = Modifier
-                                .size(58.dp)
+                                .size(54.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(forge.surfaceMuted)
+                                .background(ForgePalette.ObsidianElevated)
                                 .padding(6.dp)
                         )
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(ex.name, style = MaterialTheme.typography.headlineSmall)
                             Text(
-                                "${ex.section} · $eqTag · ${if (isHomeFriendly(ex)) "Home & Gym" else "Gym Equipment"}",
+                                ex.name,
+                                style = MaterialTheme.typography.headlineSmall.copy(fontFamily = ForgeDisplayFont),
+                                color = Color.White
+                            )
+                            Text(
+                                "${ex.section} · $eqTag · ${ex.difficulty} · ${if (isHomeFriendly(ex)) "Home & Gym" else "Gym Equipment"}",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = forge.accentInk
+                                color = ForgePalette.CrimsonTextBright
                             )
                         }
                         IconButton(onClick = { onToggleFavorite(ex.id) }, modifier = Modifier.size(48.dp)) {
                             Icon(
                                 imageVector = if (isFav) Icons.Rounded.Star else Icons.Rounded.StarOutline,
                                 contentDescription = "Toggle favorite",
-                                tint = if (isFav) forge.accentInk else cs.onSurfaceVariant
+                                tint = if (isFav) ForgePalette.Amber else cs.onSurfaceVariant
                             )
                         }
                     }
                 }
                 item {
-                    if (ex.primaryMuscles.isNotBlank()) {
-                        Text("Primary muscles: ${ex.primaryMuscles}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                    }
-                    if (ex.analysis.isNotBlank()) {
-                        Spacer(Modifier.height(4.dp))
-                        Text(ex.analysis, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+                    ForgeCrimsonCtaButton(
+                        text = "Add to Active Workout",
+                        onClick = {
+                            onAddExerciseToWorkout(ex)
+                            selectedExercise = null
+                        },
+                        leadingIcon = { Icon(Icons.Rounded.Add, contentDescription = null, tint = Color.White) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("exercise_lab_add_to_workout")
+                    )
+                }
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = ForgePalette.ObsidianElevated,
+                        border = BorderStroke(1.dp, forge.border),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Biomechanical Muscle Map", style = MaterialTheme.typography.titleSmall, color = Color.White)
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                if (ex.primaryMuscles.isNotBlank()) {
+                                    ForgeSemanticPill(
+                                        text = "Primary: ${ex.primaryMuscles}",
+                                        accentColor = Color.White,
+                                        containerColor = ForgePalette.CrimsonGlow.copy(alpha = 0.6f)
+                                    )
+                                }
+                                ex.secondaryMuscles.forEach { sec ->
+                                    ForgeSemanticPill(
+                                        text = "Secondary: $sec",
+                                        accentColor = ForgePalette.Amber,
+                                        containerColor = ForgePalette.Amber.copy(alpha = 0.16f)
+                                    )
+                                }
+                                ex.stabilizingMuscles.forEach { stab ->
+                                    ForgeSemanticPill(
+                                        text = "Stabilizer: $stab",
+                                        accentColor = ForgePalette.Lavender,
+                                        containerColor = ForgePalette.Lavender.copy(alpha = 0.16f)
+                                    )
+                                }
+                            }
+                            if (ex.analysis.isNotBlank()) {
+                                Text(ex.analysis, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                            }
+                        }
                     }
                 }
                 item {
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = forge.surfaceMuted,
+                        shape = RoundedCornerShape(16.dp),
+                        color = ForgePalette.ObsidianElevated,
+                        border = BorderStroke(1.dp, forge.border),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("Execution Checklist", style = MaterialTheme.typography.titleSmall)
-                            Text("1. Set stable stance/grip and brace core before initiating movement.", style = MaterialTheme.typography.bodySmall)
-                            Text("2. Lower with a controlled 2–3s eccentric phase through comfortable ROM.", style = MaterialTheme.typography.bodySmall)
-                            Text("3. Common mistakes: rushing reps, swinging momentum, or locking joints abruptly.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Form Execution Steps", style = MaterialTheme.typography.titleSmall, color = Color.White)
+                            val steps = ex.instructions.ifEmpty {
+                                listOf(
+                                    "Establish stable stance/grip and brace core before initiating movement.",
+                                    "Control a 2–3s eccentric lowering phase through full joint-safe range of motion.",
+                                    "Drive smoothly through the primary concentric line without momentum swing."
+                                )
+                            }
+                            steps.forEachIndexed { idx, line ->
+                                Text("${idx + 1}. $line", style = MaterialTheme.typography.bodySmall, color = Color(0xFFDCDCE2))
+                            }
+                            if (ex.commonMistakes.isNotEmpty()) {
+                                Spacer(Modifier.height(4.dp))
+                                Text("Avoid Common Mistakes", style = MaterialTheme.typography.labelLarge, color = ForgePalette.Amber)
+                                ex.commonMistakes.forEach { mistake ->
+                                    Text("• $mistake", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                                }
+                            }
+                            if (ex.correctiveCues.isNotEmpty()) {
+                                Spacer(Modifier.height(4.dp))
+                                Text("Corrective Cues", style = MaterialTheme.typography.labelLarge, color = Color(0xFF078348))
+                                ex.correctiveCues.forEach { cue ->
+                                    Text("✓ $cue", style = MaterialTheme.typography.bodySmall, color = Color(0xFFDCDCE2))
+                                }
+                            }
                         }
                     }
                 }
@@ -579,93 +841,123 @@ fun ForgeExercisesTab(
 }
 
 @Composable
-fun ForgeLearnTab(
-    state: ForgeUiState,
-    onLoadLearnSection: (String) -> Unit
+private fun MuscleExplorerPanel(
+    selectedSection: String,
+    isBackView: Boolean,
+    onToggleView: () -> Unit,
+    onSelectSection: (String) -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
     val forge = LocalForgeColors.current
-    val tabs = listOf("Workouts" to "workouts", "Articles" to "articles", "Diets" to "diets", "Recipes" to "recipes", "Tools" to "tools")
-    var selectedTab by remember { mutableStateOf("Tools") }
-
-    val endpoint = tabs.firstOrNull { it.first == selectedTab }?.second ?: "tools"
-    LaunchedEffect(selectedTab, state.session?.userId) {
-        if (endpoint != "tools" && state.learnStates[endpoint] == null) {
-            onLoadLearnSection(endpoint)
-        }
+    val zones = if (!isBackView) {
+        listOf(
+            "Chest" to "Pectoralis",
+            "Shoulders" to "Front/Lat Delts",
+            "Arms" to "Biceps & Forearms",
+            "Core" to "Abs & Obliques",
+            "Legs" to "Quads & Hip Flexors",
+            "Compound" to "Full Body"
+        )
+    } else {
+        listOf(
+            "Back" to "Lats & Mid Back",
+            "Shoulders" to "Rear Delts & Traps",
+            "Arms" to "Triceps",
+            "Core" to "Lower Back / Erectors",
+            "Legs" to "Glutes, Hams & Calves",
+            "Mobility" to "Spine & Joint Flow"
+        )
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(cs.background),
-        contentAlignment = Alignment.TopCenter
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = ForgePalette.ObsidianSurface,
+        border = BorderStroke(1.dp, ForgePalette.CrimsonBorder.copy(alpha = 0.4f)),
+        modifier = Modifier.fillMaxWidth()
     ) {
-        Column(
-            modifier = Modifier
-                .widthIn(max = 640.dp)
-                .fillMaxSize()
-                .padding(horizontal = 16.dp, vertical = 12.dp)
-        ) {
-            Text("Learn", style = MaterialTheme.typography.headlineLarge)
-            Text(
-                text = "Published FORGE guides, nutrition plans & validated calculators",
-                style = MaterialTheme.typography.bodyMedium,
-                color = cs.onSurfaceVariant
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                tabs.forEach { (label, _) ->
-                    FilterChip(
-                        selected = selectedTab == label,
-                        onClick = { selectedTab = label },
-                        label = { Text(label) }
+                Column {
+                    Text(
+                        text = if (isBackView) "POSTERIOR ANATOMY MAP" else "ANTERIOR ANATOMY MAP",
+                        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.2.sp),
+                        color = ForgePalette.CrimsonTextBright
                     )
+                    Text("Tap a target zone to filter exercises", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    FilterChip(selected = !isBackView, onClick = { if (isBackView) onToggleView() }, label = { Text("Front", fontSize = 11.sp) })
+                    FilterChip(selected = isBackView, onClick = { if (!isBackView) onToggleView() }, label = { Text("Back", fontSize = 11.sp) })
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Canvas(
+                    modifier = Modifier
+                        .size(width = 76.dp, height = 132.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(ForgePalette.ObsidianElevated)
+                ) {
+                    val activeColor = Color(0xFFCF3A32)
+                    val mutedColor = Color(0xFF3E3E46)
+                    val cx = size.width / 2f
+                    drawCircle(color = mutedColor, radius = 9.dp.toPx(), center = Offset(cx, 16.dp.toPx()))
+                    drawRoundRect(
+                        color = if (selectedSection.equals("Shoulders", true)) activeColor else mutedColor,
+                        topLeft = Offset(cx - 24.dp.toPx(), 28.dp.toPx()),
+                        size = Size(48.dp.toPx(), 12.dp.toPx()),
+                        cornerRadius = CornerRadius(6.dp.toPx())
+                    )
+                    drawRoundRect(
+                        color = if ((!isBackView && selectedSection.equals("Chest", true)) || (isBackView && selectedSection.equals("Back", true))) activeColor else mutedColor,
+                        topLeft = Offset(cx - 16.dp.toPx(), 42.dp.toPx()),
+                        size = Size(32.dp.toPx(), 18.dp.toPx()),
+                        cornerRadius = CornerRadius(6.dp.toPx())
+                    )
+                    val armsColor = if (selectedSection.equals("Arms", true)) activeColor else mutedColor
+                    drawRoundRect(color = armsColor, topLeft = Offset(cx - 27.dp.toPx(), 42.dp.toPx()), size = Size(8.dp.toPx(), 34.dp.toPx()), cornerRadius = CornerRadius(4.dp.toPx()))
+                    drawRoundRect(color = armsColor, topLeft = Offset(cx + 19.dp.toPx(), 42.dp.toPx()), size = Size(8.dp.toPx(), 34.dp.toPx()), cornerRadius = CornerRadius(4.dp.toPx()))
+                    drawRoundRect(
+                        color = if (selectedSection.equals("Core", true)) activeColor else mutedColor,
+                        topLeft = Offset(cx - 14.dp.toPx(), 62.dp.toPx()),
+                        size = Size(28.dp.toPx(), 20.dp.toPx()),
+                        cornerRadius = CornerRadius(5.dp.toPx())
+                    )
+                    val legsColor = if (selectedSection.equals("Legs", true)) activeColor else mutedColor
+                    drawRoundRect(color = legsColor, topLeft = Offset(cx - 15.dp.toPx(), 84.dp.toPx()), size = Size(13.dp.toPx(), 40.dp.toPx()), cornerRadius = CornerRadius(5.dp.toPx()))
+                    drawRoundRect(color = legsColor, topLeft = Offset(cx + 2.dp.toPx(), 84.dp.toPx()), size = Size(13.dp.toPx(), 40.dp.toPx()), cornerRadius = CornerRadius(5.dp.toPx()))
+                }
 
-            if (selectedTab == "Tools") {
-                ForgeCalculatorsList(profile = state.nutriProfile, isMetric = state.weightUnit == "METRIC")
-            } else {
-                when (val load = state.learnStates[endpoint] ?: LoadState.Idle) {
-                    is LoadState.Loading, LoadState.Idle -> {
-                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator()
-                        }
-                    }
-                    is LoadState.Error -> {
-                        Card(
-                            shape = MaterialTheme.shapes.large,
-                            colors = CardDefaults.cardColors(containerColor = cs.surface),
-                            border = BorderStroke(1.dp, forge.border),
-                            modifier = Modifier.fillMaxWidth()
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    zones.chunked(2).forEach { pair ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Column(
-                                modifier = Modifier.padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Text(load.message, style = MaterialTheme.typography.bodyMedium)
-                                OutlinedButton(onClick = { onLoadLearnSection(endpoint) }) {
-                                    Text("Retry")
-                                }
-                            }
-                        }
-                    }
-                    is LoadState.Success -> {
-                        if (load.data.isEmpty()) {
-                            Text("No published $selectedTab items yet.", color = cs.onSurfaceVariant)
-                        } else {
-                            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                items(load.data, key = { it.id }) { item ->
-                                    LearnArticleCard(item)
+                            pair.forEach { (sectionKey, label) ->
+                                val active = selectedSection.equals(sectionKey, ignoreCase = true)
+                                Surface(
+                                    onClick = { onSelectSection(if (active) "All" else sectionKey) },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (active) ForgePalette.CrimsonGlow.copy(alpha = 0.55f) else ForgePalette.ObsidianElevated,
+                                    border = BorderStroke(1.dp, if (active) ForgePalette.CrimsonBorder else forge.border),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+                                        Text(sectionKey, style = MaterialTheme.typography.labelMedium, color = Color.White, fontWeight = FontWeight.Bold)
+                                        Text(label, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
                                 }
                             }
                         }
@@ -676,36 +968,367 @@ fun ForgeLearnTab(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun LearnArticleCard(item: LearnContentItem) {
+fun ForgeLearnTab(
+    state: ForgeUiState,
+    onLoadLearnSection: (String) -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    val forge = LocalForgeColors.current
+    val tabs = listOf("Workouts" to "workouts", "Articles" to "articles", "Diets" to "diets", "Recipes" to "recipes", "Tools" to "tools")
+    var selectedTab by remember { mutableStateOf("Tools") }
+    var openedItem by remember { mutableStateOf<LearnContentItem?>(null) }
+    var bookmarkedIds by remember { mutableStateOf(setOf<String>()) }
+
+    val endpoint = tabs.firstOrNull { it.first == selectedTab }?.second ?: "tools"
+    LaunchedEffect(selectedTab, state.session?.userId) {
+        if (endpoint != "tools" && state.learnStates[endpoint] == null) {
+            onLoadLearnSection(endpoint)
+        }
+    }
+
+    ForgeAtmosphericBackdrop {
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 640.dp)
+                    .fillMaxSize()
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+            ) {
+                Text(
+                    text = "FORGE ACADEMY · GUIDES & CALCULATORS",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = forge.accentInk,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    "Learn",
+                    style = MaterialTheme.typography.headlineLarge,
+                    fontFamily = ForgeDisplayFont,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "Editorial training guides, Indian nutrition protocols & precision tools",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = cs.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = ForgePalette.ObsidianElevated,
+                    border = BorderStroke(1.dp, forge.border),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        tabs.forEach { (label, _) ->
+                            val selected = selectedTab == label
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (selected) forge.crimsonPrimary else Color.Transparent,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable { selectedTab = label }
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 9.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (selected) Color.White else cs.onSurfaceVariant,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                if (selectedTab == "Tools") {
+                    ForgeCalculatorsList(profile = state.nutriProfile, isMetric = state.weightUnit == "METRIC")
+                } else {
+                    when (val load = state.learnStates[endpoint] ?: LoadState.Idle) {
+                        is LoadState.Loading, LoadState.Idle -> {
+                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(color = forge.accentInk)
+                            }
+                        }
+                        is LoadState.Error -> {
+                            Card(
+                                shape = RoundedCornerShape(20.dp),
+                                colors = CardDefaults.cardColors(containerColor = ForgePalette.ObsidianSurface),
+                                border = BorderStroke(1.dp, forge.border),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Text(load.message, style = MaterialTheme.typography.bodyMedium)
+                                    ForgeCrimsonCtaButton(
+                                        text = "Retry Loading",
+                                        height = 44.dp,
+                                        onClick = { onLoadLearnSection(endpoint) }
+                                    )
+                                }
+                            }
+                        }
+                        is LoadState.Success -> {
+                            if (load.data.isEmpty()) {
+                                Text("No published $selectedTab items yet.", color = cs.onSurfaceVariant)
+                            } else {
+                                LazyColumn(
+                                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                                    contentPadding = PaddingValues(bottom = 16.dp)
+                                ) {
+                                    // Editorial Feature Banner
+                                    item {
+                                        val isNutrition = selectedTab == "Diets" || selectedTab == "Recipes"
+                                        Card(
+                                            shape = RoundedCornerShape(22.dp),
+                                            border = BorderStroke(1.dp, forge.crimsonBorder.copy(alpha = 0.55f)),
+                                            colors = CardDefaults.cardColors(containerColor = ForgePalette.ObsidianSurface),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(136.dp)
+                                        ) {
+                                            Box(modifier = Modifier.fillMaxSize()) {
+                                                Image(
+                                                    painter = painterResource(
+                                                        id = if (isNutrition) R.drawable.img_hero_indian_meal_1796403221404 else R.drawable.img_hero_strength_back_1796403223409
+                                                    ),
+                                                    contentDescription = "FORGE Editorial Featured Story",
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier.fillMaxSize()
+                                                )
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxSize()
+                                                        .background(
+                                                            Brush.verticalGradient(
+                                                                listOf(Color(0x33141414), Color(0xEC141414))
+                                                            )
+                                                        )
+                                                )
+                                                Column(
+                                                    modifier = Modifier
+                                                        .align(Alignment.BottomStart)
+                                                        .padding(14.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                                ) {
+                                                    ForgeSemanticPill(
+                                                        text = "EDITORIAL SERIES · ${load.data.size} GUIDES",
+                                                        accentColor = forge.accentInk,
+                                                        containerColor = forge.crimsonDeep.copy(alpha = 0.72f)
+                                                    )
+                                                    Text(
+                                                        text = if (isNutrition) "Evidence-Based Indian Nutrition & Recovery" else "Biomechanics, Splits & Progressive Overload",
+                                                        style = MaterialTheme.typography.titleMedium,
+                                                        fontFamily = ForgeDisplayFont,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = Color.White
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    items(load.data, key = { it.id }) { item ->
+                                        val isSaved = bookmarkedIds.contains(item.id)
+                                        LearnArticleCard(
+                                            item = item,
+                                            isBookmarked = isSaved,
+                                            onToggleBookmark = {
+                                                bookmarkedIds = if (isSaved) bookmarkedIds - item.id else bookmarkedIds + item.id
+                                            },
+                                            onOpenReader = { openedItem = item }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    val currentItem = openedItem
+    if (currentItem != null) {
+        ModalBottomSheet(
+            onDismissRequest = { openedItem = null },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = ForgePalette.ObsidianSurface,
+            contentColor = cs.onSurface
+        ) {
+            val words = currentItem.body.trim().split(Regex("\\s+")).size
+            val readMins = ((words / 180.0).roundToInt()).coerceAtLeast(1)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    ForgeSemanticPill(
+                        text = "${currentItem.location.uppercase()} · ${readMins}M READ",
+                        accentColor = forge.amber,
+                        containerColor = forge.amberSoft
+                    )
+                    IconButton(
+                        onClick = {
+                            val isSaved = bookmarkedIds.contains(currentItem.id)
+                            bookmarkedIds = if (isSaved) bookmarkedIds - currentItem.id else bookmarkedIds + currentItem.id
+                        }
+                    ) {
+                        Icon(
+                            if (bookmarkedIds.contains(currentItem.id)) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                            contentDescription = "Save article",
+                            tint = forge.accentInk
+                        )
+                    }
+                }
+                Text(
+                    currentItem.title,
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontFamily = ForgeDisplayFont,
+                    fontWeight = FontWeight.Bold
+                )
+                if (currentItem.subtitle.isNotBlank()) {
+                    Text(currentItem.subtitle, style = MaterialTheme.typography.titleSmall, color = forge.accentInk)
+                }
+                if (currentItem.calories != null || currentItem.proteinG != null) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = forge.emeraldSoft,
+                        border = BorderStroke(1.dp, forge.emerald.copy(alpha = 0.4f))
+                    ) {
+                        Text(
+                            text = listOfNotNull(
+                                currentItem.calories?.let { "$it kcal" },
+                                currentItem.proteinG?.let { "${it}g protein" }
+                            ).joinToString(" · "),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontFamily = ForgeNumericFont,
+                            color = forge.emerald,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
+                    }
+                }
+                HorizontalDivider(color = forge.border)
+                Text(
+                    text = currentItem.body.ifBlank { "Published FORGE reference guide." },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = cs.onSurface
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                ForgeCrimsonCtaButton(
+                    text = "Done Reading",
+                    height = 48.dp,
+                    onClick = { openedItem = null },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun LearnArticleCard(
+    item: LearnContentItem,
+    isBookmarked: Boolean = false,
+    onToggleBookmark: () -> Unit = {},
+    onOpenReader: () -> Unit = {}
+) {
     val cs = MaterialTheme.colorScheme
     val forge = LocalForgeColors.current
     Card(
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = cs.surface),
+        onClick = onOpenReader,
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = ForgePalette.ObsidianSurface),
         border = BorderStroke(1.dp, forge.border),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(item.title, style = MaterialTheme.typography.titleMedium)
-            if (item.subtitle.isNotBlank()) {
-                Text(
-                    text = "${item.subtitle} · ${item.location}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = forge.accentInk
-                )
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        item.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontFamily = ForgeDisplayFont,
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (item.subtitle.isNotBlank()) {
+                        Text(
+                            text = "${item.subtitle} · ${item.location}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = forge.amber
+                        )
+                    }
+                }
+                IconButton(onClick = onToggleBookmark, modifier = Modifier.size(38.dp)) {
+                    Icon(
+                        if (isBookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                        contentDescription = "Bookmark guide",
+                        tint = if (isBookmarked) forge.accentInk else cs.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
             }
             if (item.body.isNotBlank()) {
-                Text(item.body, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
-            }
-            if (item.calories != null || item.proteinG != null) {
                 Text(
-                    text = listOfNotNull(
-                        item.calories?.let { "$it kcal" },
-                        item.proteinG?.let { "${it}g protein" }
-                    ).joinToString(" · "),
-                    style = MaterialTheme.typography.labelMedium
+                    item.body,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = cs.onSurfaceVariant,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis
                 )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (item.calories != null || item.proteinG != null) {
+                    ForgeSemanticPill(
+                        text = listOfNotNull(
+                            item.calories?.let { "$it kcal" },
+                            item.proteinG?.let { "${it}g protein" }
+                        ).joinToString(" · "),
+                        accentColor = forge.emerald,
+                        containerColor = forge.emeraldSoft
+                    )
+                } else {
+                    Spacer(Modifier.width(1.dp))
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Icon(Icons.AutoMirrored.Rounded.MenuBook, contentDescription = null, tint = forge.accentInk, modifier = Modifier.size(14.dp))
+                    Text("Read Guide", style = MaterialTheme.typography.labelSmall, color = forge.accentInk, fontWeight = FontWeight.Bold)
+                }
             }
         }
     }
@@ -963,9 +1586,70 @@ private fun ForgeCalculatorsList(profile: UserProfileEntity?, isMetric: Boolean)
                         } else {
                             "Load ${achievable} kg: ${perSide.joinToString(" + ") { "${it}kg" }} per side"
                         },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = cs.onSurfaceVariant
+                        style = MaterialTheme.typography.labelLarge,
+                        fontFamily = ForgeNumericFont,
+                        color = forge.amber
                     )
+                    // Interactive Visual Olympic Barbell Sleeve & Bumper Plate Stack
+                    Canvas(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(64.dp)
+                    ) {
+                        val cy = size.height / 2f
+                        // Center bar shaft
+                        drawLine(
+                            color = Color(0xFF70757D),
+                            start = Offset(12.dp.toPx(), cy),
+                            end = Offset(size.width - 12.dp.toPx(), cy),
+                            strokeWidth = 6.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
+                        val shaftSpan = size.width * 0.34f
+                        val leftInner = (size.width - shaftSpan) / 2f
+                        val rightInner = leftInner + shaftSpan
+                        // Inside collars
+                        drawRoundRect(
+                            color = Color(0xFF9EA5AF),
+                            topLeft = Offset(leftInner - 6.dp.toPx(), cy - 11.dp.toPx()),
+                            size = Size(6.dp.toPx(), 22.dp.toPx()),
+                            cornerRadius = CornerRadius(2.dp.toPx())
+                        )
+                        drawRoundRect(
+                            color = Color(0xFF9EA5AF),
+                            topLeft = Offset(rightInner, cy - 11.dp.toPx()),
+                            size = Size(6.dp.toPx(), 22.dp.toPx()),
+                            cornerRadius = CornerRadius(2.dp.toPx())
+                        )
+                        var lx = leftInner - 9.dp.toPx()
+                        var rx = rightInner + 9.dp.toPx()
+                        perSide.take(8).forEach { plateKg ->
+                            val (plateColor, plateH, plateW) = when {
+                                plateKg >= 25.0 -> Triple(forge.crimsonPrimary, 52.dp.toPx(), 10.dp.toPx())
+                                plateKg >= 20.0 -> Triple(forge.lavender, 48.dp.toPx(), 9.dp.toPx())
+                                plateKg >= 15.0 -> Triple(forge.amber, 44.dp.toPx(), 8.dp.toPx())
+                                plateKg >= 10.0 -> Triple(forge.emerald, 38.dp.toPx(), 7.dp.toPx())
+                                plateKg >= 5.0 -> Triple(Color(0xFFD5D9E0), 30.dp.toPx(), 6.dp.toPx())
+                                else -> Triple(Color(0xFF8C919B), 24.dp.toPx(), 5.dp.toPx())
+                            }
+                            if (lx - plateW >= 8.dp.toPx()) {
+                                drawRoundRect(
+                                    color = plateColor,
+                                    topLeft = Offset(lx - plateW, cy - plateH / 2f),
+                                    size = Size(plateW, plateH),
+                                    cornerRadius = CornerRadius(2.5.dp.toPx())
+                                )
+                                drawRoundRect(
+                                    color = plateColor,
+                                    topLeft = Offset(rx, cy - plateH / 2f),
+                                    size = Size(plateW, plateH),
+                                    cornerRadius = CornerRadius(2.5.dp.toPx())
+                                )
+                            }
+                            lx -= (plateW + 2.5.dp.toPx())
+                            rx += (plateW + 2.5.dp.toPx())
+                        }
+                    }
                 }
             }
         }
@@ -1060,7 +1744,7 @@ fun ForgeInboxTab(onOpenFindGym: () -> Unit) {
                         onClick = onOpenFindGym,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = forge.lime,
-                            contentColor = Color(0xFF161616)
+                            contentColor = Color.White
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1095,13 +1779,12 @@ fun FindGymOverlay(
     var favoritesOnly by remember { mutableStateOf(false) }
     var areaSummaryMode by remember { mutableStateOf(false) }
 
-    Surface(
-        color = cs.background,
-        modifier = Modifier
-            .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.safeDrawing)
-    ) {
-        Column(modifier = Modifier.fillMaxSize()) {
+    ForgeAtmosphericBackdrop {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+        ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1111,9 +1794,22 @@ fun FindGymOverlay(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = cs.onSurface)
                     }
-                    Text("Find a Gym", style = MaterialTheme.typography.titleLarge)
+                    Column {
+                        Text(
+                            text = "CHENNAI DIRECTORY · VERIFIED LISTINGS",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = forge.accentInk,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            "Find a Gym",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontFamily = ForgeDisplayFont,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
                 FilterChip(
                     selected = areaSummaryMode,
@@ -1142,20 +1838,119 @@ fun FindGymOverlay(
             when (gymsState) {
                 is LoadState.Loading, LoadState.Idle -> {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator()
+                        CircularProgressIndicator(color = forge.accentInk)
                     }
                 }
                 is LoadState.Error -> {
                     Text(gymsState.message, color = cs.error, modifier = Modifier.padding(16.dp))
                 }
                 is LoadState.Success -> {
+                    val zoneCounts = remember(gymsState.data) {
+                        gymsState.data
+                            .groupingBy {
+                                val z = it.zone.trim()
+                                val loc = it.locality.trim()
+                                when {
+                                    z.isNotBlank() && !z.equals("null", ignoreCase = true) -> z
+                                    loc.isNotBlank() && !loc.equals("null", ignoreCase = true) -> loc
+                                    else -> "Chennai Metro"
+                                }
+                            }
+                            .eachCount()
+                            .entries
+                            .sortedByDescending { it.value }
+                    }
                     val zones = remember(gymsState.data) {
                         listOf("All") + gymsState.data
-                            .mapNotNull { it.zone.trim().takeIf(String::isNotBlank) }
+                            .mapNotNull {
+                                val z = it.zone.trim()
+                                z.takeIf { s -> s.isNotBlank() && !s.equals("null", ignoreCase = true) && !s.equals("undefined", ignoreCase = true) }
+                            }
                             .distinct()
                             .sorted()
                             .take(10)
                     }
+
+                    // Interactive Chennai Zone Density Radar Preview Card (strictly derived from real DB counts)
+                    if (zoneCounts.isNotEmpty()) {
+                        Card(
+                            shape = RoundedCornerShape(20.dp),
+                            colors = CardDefaults.cardColors(containerColor = ForgePalette.ObsidianSurface),
+                            border = BorderStroke(1.dp, forge.crimsonBorder.copy(alpha = 0.45f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Canvas(modifier = Modifier.size(72.dp)) {
+                                    val center = Offset(size.width / 2f, size.height / 2f)
+                                    val maxR = size.minDimension / 2f
+                                    listOf(0.95f, 0.65f, 0.35f).forEach { factor ->
+                                        drawCircle(
+                                            color = forge.crimsonBorder.copy(alpha = 0.35f),
+                                            radius = maxR * factor,
+                                            center = center,
+                                            style = Stroke(width = 1.dp.toPx())
+                                        )
+                                    }
+                                    drawLine(
+                                        color = forge.crimsonBorder.copy(alpha = 0.25f),
+                                        start = Offset(0f, center.y),
+                                        end = Offset(size.width, center.y),
+                                        strokeWidth = 1.dp.toPx()
+                                    )
+                                    drawLine(
+                                        color = forge.crimsonBorder.copy(alpha = 0.25f),
+                                        start = Offset(center.x, 0f),
+                                        end = Offset(center.x, size.height),
+                                        strokeWidth = 1.dp.toPx()
+                                    )
+                                    val topClusters = zoneCounts.take(6)
+                                    val maxCount = (topClusters.maxOfOrNull { it.value } ?: 1).coerceAtLeast(1)
+                                    topClusters.forEachIndexed { idx, entry ->
+                                        val angle = (idx * 60.0) * Math.PI / 180.0
+                                        val dist = maxR * (0.38f + 0.42f * ((idx % 2) * 0.5f + 0.25f))
+                                        val px = center.x + (Math.cos(angle) * dist).toFloat()
+                                        val py = center.y + (Math.sin(angle) * dist).toFloat()
+                                        val pinR = 3.5.dp.toPx() + (entry.value.toFloat() / maxCount.toFloat()) * 4.dp.toPx()
+                                        val activePin = selectedZone.equals(entry.key, ignoreCase = true)
+                                        drawCircle(
+                                            color = if (activePin) forge.emerald else forge.crimsonPrimary,
+                                            radius = pinR,
+                                            center = Offset(px, py)
+                                        )
+                                    }
+                                }
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        "Chennai Geo-Cluster Radar",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontFamily = ForgeDisplayFont,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    val topSummary = zoneCounts.take(3).joinToString(" · ") { "${it.key}: ${it.value}" }
+                                    Text(
+                                        text = topSummary,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontFamily = ForgeNumericFont,
+                                        color = forge.amber
+                                    )
+                                    Text(
+                                        text = "Tap a zone pill below to focus verified local listings.",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = cs.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1204,7 +1999,15 @@ fun FindGymOverlay(
                     if (areaSummaryMode) {
                         val areaCounts = remember(filteredGyms) {
                             filteredGyms
-                                .groupingBy { it.locality.ifBlank { it.zone.ifBlank { "Chennai" } } }
+                                .groupingBy {
+                                    val loc = it.locality.trim()
+                                    val z = it.zone.trim()
+                                    when {
+                                        loc.isNotBlank() && !loc.equals("null", ignoreCase = true) -> loc
+                                        z.isNotBlank() && !z.equals("null", ignoreCase = true) -> z
+                                        else -> "Chennai Metro"
+                                    }
+                                }
                                 .eachCount()
                                 .entries
                                 .sortedByDescending { it.value }
@@ -1216,22 +2019,29 @@ fun FindGymOverlay(
                             items(areaCounts, key = { it.key }) { (area, count) ->
                                 Card(
                                     onClick = {
-                                        q = area
-                                        onSearchGyms(area)
+                                        q = if (area == "Chennai Metro") "" else area
+                                        onSearchGyms(q)
                                         areaSummaryMode = false
                                     },
-                                    shape = MaterialTheme.shapes.medium,
-                                    colors = CardDefaults.cardColors(containerColor = cs.surface),
+                                    shape = RoundedCornerShape(16.dp),
+                                    colors = CardDefaults.cardColors(containerColor = ForgePalette.ObsidianSurface),
                                     border = BorderStroke(1.dp, forge.border),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(14.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(14.dp),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text(area, style = MaterialTheme.typography.titleSmall)
-                                        Text("$count verified gyms", style = MaterialTheme.typography.labelMedium, color = forge.accentInk)
+                                        Text(area, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                                        Text(
+                                            "$count verified gyms",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontFamily = ForgeNumericFont,
+                                            color = forge.accentInk
+                                        )
                                     }
                                 }
                             }
@@ -1244,9 +2054,9 @@ fun FindGymOverlay(
                             items(filteredGyms, key = { "${it.id}_${it.name}" }) { gym ->
                                 val isFav = favoriteGymIds.contains(gym.id)
                                 Card(
-                                    shape = MaterialTheme.shapes.medium,
-                                    colors = CardDefaults.cardColors(containerColor = cs.surface),
-                                    border = BorderStroke(1.dp, forge.border),
+                                    shape = RoundedCornerShape(18.dp),
+                                    colors = CardDefaults.cardColors(containerColor = ForgePalette.ObsidianSurface),
+                                    border = BorderStroke(1.dp, if (isFav) forge.crimsonBorder else forge.border),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1255,7 +2065,13 @@ fun FindGymOverlay(
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Text(gym.name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                                            Text(
+                                                gym.name,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontFamily = ForgeDisplayFont,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.weight(1f)
+                                            )
                                             IconButton(
                                                 onClick = { onToggleFavoriteGym(gym.id) },
                                                 modifier = Modifier.size(48.dp)
@@ -1263,12 +2079,15 @@ fun FindGymOverlay(
                                                 Icon(
                                                     imageVector = if (isFav) Icons.Rounded.Star else Icons.Rounded.StarOutline,
                                                     contentDescription = if (isFav) "Remove saved gym" else "Save gym",
-                                                    tint = if (isFav) forge.accentInk else cs.onSurfaceVariant
+                                                    tint = if (isFav) forge.amber else cs.onSurfaceVariant
                                                 )
                                             }
                                         }
                                         Text(
-                                            text = listOf(gym.locality, gym.zone, gym.pinCode).filter { it.isNotBlank() }.joinToString(" · "),
+                                            text = listOf(gym.locality, gym.zone, gym.pinCode)
+                                                .map { it.trim() }
+                                                .filter { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
+                                                .joinToString(" · "),
                                             style = MaterialTheme.typography.labelMedium,
                                             color = forge.accentInk
                                         )
@@ -1295,11 +2114,12 @@ fun FindGymOverlay(
                                                     )
                                                     runCatching { context.startActivity(intent) }
                                                 },
+                                                border = BorderStroke(1.dp, forge.crimsonBorder.copy(alpha = 0.65f)),
                                                 modifier = Modifier.height(40.dp)
                                             ) {
-                                                Icon(Icons.Rounded.Directions, contentDescription = "Directions", modifier = Modifier.size(16.dp))
+                                                Icon(Icons.Rounded.Directions, contentDescription = "Directions", tint = forge.accentInk, modifier = Modifier.size(16.dp))
                                                 Spacer(Modifier.width(4.dp))
-                                                Text("Directions")
+                                                Text("Directions", color = cs.onSurface)
                                             }
                                         }
                                     }
@@ -1503,7 +2323,7 @@ fun ForgeSettingsTab(
                             },
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = forge.lime,
-                                contentColor = Color(0xFF161616)
+                                contentColor = Color.White
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()

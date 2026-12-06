@@ -423,7 +423,7 @@ class _MemberPortalScreenState extends State<MemberPortalScreen> {
                                 child: FilledButton(
                                   style: FilledButton.styleFrom(
                                     backgroundColor: ForgeColors.lime,
-                                    foregroundColor: ForgeColors.charcoal,
+                                    foregroundColor: ForgeColors.onAccent,
                                   ),
                                   onPressed: _busy ? null : _acceptInvite,
                                   child: Text(

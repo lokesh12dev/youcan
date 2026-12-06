@@ -2,7 +2,9 @@ package com.opennutritracker.app.forge.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,6 +36,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -46,6 +49,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -60,19 +64,32 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.opennutritracker.app.R
+import okhttp3.OkHttpClient
 import com.opennutritracker.app.forge.model.ExerciseCatalogEntry
+import com.opennutritracker.app.forge.model.ForgeSmartExerciseMatcher
 import com.opennutritracker.app.forge.model.ForgeWorkoutAnalytics
 import com.opennutritracker.app.forge.model.PersonalRecordSummary
 import com.opennutritracker.app.forge.model.WorkoutCategory
 import com.opennutritracker.app.forge.model.WorkoutPlanExercise
 import com.opennutritracker.app.forge.model.WorkoutPlanRecord
 import com.opennutritracker.app.forge.model.WorkoutSessionRecord
+import com.opennutritracker.app.forge.ui.components.ForgeAtmosphericBackdrop
+import com.opennutritracker.app.forge.ui.components.ForgeExerciseVideoPlayer
+import com.opennutritracker.app.forge.ui.theme.ForgeDisplayFont
+import com.opennutritracker.app.forge.ui.theme.ForgeNumericFont
+import com.opennutritracker.app.forge.ui.theme.ForgePalette
 import com.opennutritracker.app.forge.ui.theme.LocalForgeColors
 import com.opennutritracker.app.forge.viewmodel.LoadState
 
@@ -95,7 +112,8 @@ fun ForgeLiveWorkoutOverlay(
     onAdjustRestTimer: (Int) -> Unit,
     onSkipRestTimer: () -> Unit,
     onFinishWorkout: () -> Unit,
-    onDiscardDraft: () -> Unit
+    onDiscardDraft: () -> Unit,
+    mediaOkHttpClient: OkHttpClient? = null
 ) {
     BackHandler(onBack = onCloseOverlay)
 
@@ -103,9 +121,21 @@ fun ForgeLiveWorkoutOverlay(
     val forge = LocalForgeColors.current
     var showAddExerciseSheet by remember { mutableStateOf(false) }
     var showDiscardConfirm by remember { mutableStateOf(false) }
+    val catalog = (exercisesState as? LoadState.Success)?.data.orEmpty()
+    var focusedExerciseIndex by remember(draft.exercises.size) { mutableStateOf(0) }
+    var showVideoCoach by remember { mutableStateOf(false) }
 
-    Surface(
-        color = cs.background,
+    val totalSetsCount = draft.exercises.sumOf { it.sets.size }.coerceAtLeast(1)
+    val completedSetsCount = draft.exercises.sumOf { ex -> ex.sets.count { it.completed } }
+    val safeFocusIdx = focusedExerciseIndex.coerceIn(0, (draft.exercises.size - 1).coerceAtLeast(0))
+    val focusedWorkoutEx = draft.exercises.getOrNull(safeFocusIdx)
+    val matchedCoachExercise = remember(focusedWorkoutEx?.exerciseName, catalog) {
+        focusedWorkoutEx?.let { wex ->
+            ForgeSmartExerciseMatcher.rankExercises(catalog = catalog, rawQuery = wex.exerciseName).firstOrNull()?.entry
+        }
+    }
+
+    ForgeAtmosphericBackdrop(
         modifier = Modifier
             .fillMaxSize()
             .windowInsetsPadding(WindowInsets.safeDrawing)
@@ -128,22 +158,28 @@ fun ForgeLiveWorkoutOverlay(
                         IconButton(
                             onClick = onCloseOverlay,
                             modifier = Modifier
-                                .size(48.dp)
+                                .size(44.dp)
                                 .testTag("runner_back_button")
                         ) {
-                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Minimize workout")
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Minimize workout", tint = Color.White)
                         }
                         Column {
-                            Text(draft.title, style = MaterialTheme.typography.titleMedium, maxLines = 1)
                             Text(
-                                text = "${draft.categoryEnum.label} · ${ForgeWorkoutAnalytics.formatDuration(elapsedSec)}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = forge.accentInk
+                                draft.title,
+                                style = MaterialTheme.typography.titleMedium.copy(fontFamily = ForgeDisplayFont),
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${draft.categoryEnum.label} · ${ForgeWorkoutAnalytics.formatDuration(elapsedSec)} · $completedSetsCount/$totalSetsCount sets",
+                                style = MaterialTheme.typography.labelMedium.copy(fontFamily = ForgeNumericFont),
+                                color = ForgePalette.CrimsonTextBright
                             )
                         }
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         TextButton(
                             onClick = { showDiscardConfirm = true },
                             modifier = Modifier.testTag("runner_discard_button")
@@ -152,28 +188,63 @@ fun ForgeLiveWorkoutOverlay(
                         }
                         Button(
                             onClick = onFinishWorkout,
+                            shape = CircleShape,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = forge.lime,
-                                contentColor = Color(0xFF161616)
+                                containerColor = Color.Transparent,
+                                contentColor = Color.White
                             ),
                             modifier = Modifier
-                                .height(48.dp)
+                                .height(42.dp)
+                                .clip(CircleShape)
+                                .background(ForgePalette.CrimsonCtaBrush, CircleShape)
                                 .testTag("runner_finish_button")
                         ) {
-                            Icon(Icons.Rounded.Check, contentDescription = "Finish workout")
+                            Icon(Icons.Rounded.Check, contentDescription = "Finish workout", tint = Color.White, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Finish", fontWeight = FontWeight.ExtraBold)
+                            Text("Finish", fontWeight = FontWeight.Bold, color = Color.White)
                         }
+                    }
+                }
+
+                LinearProgressIndicator(
+                    progress = { completedSetsCount / totalSetsCount.toFloat() },
+                    color = Color(0xFF078348),
+                    trackColor = ForgePalette.ObsidianElevated,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+
+                if (showVideoCoach && matchedCoachExercise != null && matchedCoachExercise.mediaAssets.isNotEmpty() && mediaOkHttpClient != null) {
+                    Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                        ForgeExerciseVideoPlayer(
+                            mediaAssets = matchedCoachExercise.mediaAssets,
+                            okHttpClient = mediaOkHttpClient,
+                            exerciseTitle = matchedCoachExercise.name,
+                            autoPlay = true,
+                            defaultMuted = true,
+                            compactMode = true,
+                            onPreviousInPlaylist = if (safeFocusIdx > 0) {
+                                { focusedExerciseIndex = safeFocusIdx - 1 }
+                            } else null,
+                            onNextInPlaylist = if (safeFocusIdx < draft.exercises.lastIndex) {
+                                { focusedExerciseIndex = safeFocusIdx + 1 }
+                            } else null
+                        )
                     }
                 }
 
                 // Interactive Rest Timer Card
                 Card(
-                    shape = MaterialTheme.shapes.medium,
+                    shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(
-                        containerColor = if (restRemainingSec > 0) forge.limeSoft else cs.surface
+                        containerColor = if (restRemainingSec > 0) ForgePalette.CrimsonGlow.copy(alpha = 0.28f) else cs.surface
                     ),
-                    border = BorderStroke(1.dp, if (restRemainingSec > 0) forge.lime else forge.border),
+                    border = BorderStroke(1.dp, if (restRemainingSec > 0) ForgePalette.CrimsonBorder else forge.border),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp)
@@ -238,27 +309,79 @@ fun ForgeLiveWorkoutOverlay(
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    items(draft.exercises, key = { it.id }) { ex ->
+                    items(draft.exercises.size, key = { idx -> draft.exercises[idx].id }) { exIdx ->
+                        val ex = draft.exercises[exIdx]
                         val overloadHint = remember(ex.exerciseName, history) {
                             ForgeWorkoutAnalytics.progressiveOverloadHint(ex.exerciseName, history)
                         }
+                        val hasCatalogVideo = remember(ex.exerciseName, catalog) {
+                            ForgeSmartExerciseMatcher.rankExercises(catalog = catalog, rawQuery = ex.exerciseName)
+                                .firstOrNull()?.entry?.hasVerifiedVideo == true
+                        }
+                        val isVideoFocused = showVideoCoach && safeFocusIdx == exIdx
                         Card(
-                            shape = MaterialTheme.shapes.large,
+                            shape = RoundedCornerShape(18.dp),
                             colors = CardDefaults.cardColors(containerColor = cs.surface),
-                            border = BorderStroke(1.dp, forge.border),
+                            border = BorderStroke(1.dp, if (isVideoFocused) ForgePalette.CrimsonBorder else forge.border),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
                                 modifier = Modifier.padding(14.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text(ex.exerciseName, style = MaterialTheme.typography.titleMedium)
-                                if (ex.muscleGroup.isNotBlank()) {
-                                    Text(
-                                        text = ex.muscleGroup,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = cs.onSurfaceVariant
-                                    )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            ex.exerciseName,
+                                            style = MaterialTheme.typography.titleMedium.copy(fontFamily = ForgeDisplayFont),
+                                            color = Color.White
+                                        )
+                                        if (ex.muscleGroup.isNotBlank()) {
+                                            Text(
+                                                text = ex.muscleGroup,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = cs.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                    if (hasCatalogVideo && mediaOkHttpClient != null) {
+                                        Surface(
+                                            onClick = {
+                                                if (isVideoFocused) {
+                                                    showVideoCoach = false
+                                                } else {
+                                                    focusedExerciseIndex = exIdx
+                                                    showVideoCoach = true
+                                                }
+                                            },
+                                            shape = CircleShape,
+                                            color = if (isVideoFocused) ForgePalette.CrimsonPrimary else ForgePalette.ObsidianElevated,
+                                            border = BorderStroke(1.dp, ForgePalette.CrimsonBorder.copy(alpha = 0.6f))
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Icon(
+                                                    Icons.Rounded.Videocam,
+                                                    contentDescription = "Toggle exercise video",
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                                Text(
+                                                    if (isVideoFocused) "Hide" else "Demo",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = Color.White,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                                 if (overloadHint != null) {
                                     Surface(
@@ -296,7 +419,11 @@ fun ForgeLiveWorkoutOverlay(
                                     var repsText by remember(set.id, set.reps) { mutableStateOf(set.reps.toString()) }
 
                                     Row(
-                                        modifier = Modifier.fillMaxWidth(),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(if (set.completed) Color(0x22078348) else ForgePalette.ObsidianElevated.copy(alpha = 0.55f))
+                                            .padding(horizontal = 6.dp, vertical = 4.dp),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
@@ -388,8 +515,8 @@ fun ForgeLiveWorkoutOverlay(
                                                 onUpdateSet(ex.id, set.id, null, null, null, checked, null)
                                             },
                                             colors = CheckboxDefaults.colors(
-                                                checkedColor = forge.lime,
-                                                checkmarkColor = Color(0xFF161616)
+                                                checkedColor = Color(0xFF078348),
+                                                checkmarkColor = Color.White
                                             ),
                                             modifier = Modifier.size(44.dp)
                                         )
@@ -564,7 +691,7 @@ fun WorkoutCompletionSummaryDialog(
                 onClick = onDismiss,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = forge.lime,
-                    contentColor = Color(0xFF161616)
+                    contentColor = Color.White
                 )
             ) { Text("Done", fontWeight = FontWeight.Bold) }
         }
@@ -591,8 +718,7 @@ fun WorkoutPlansOverlay(
     val forge = LocalForgeColors.current
     var showCreateDialog by remember { mutableStateOf(false) }
 
-    Surface(
-        color = cs.background,
+    ForgeAtmosphericBackdrop(
         modifier = Modifier
             .fillMaxSize()
             .windowInsetsPadding(WindowInsets.safeDrawing)
@@ -607,12 +733,38 @@ fun WorkoutPlansOverlay(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = Color.White)
                     }
-                    Text("Workout Plans & Splits", style = MaterialTheme.typography.titleLarge)
+                    Column {
+                        Text(
+                            "Training Programs",
+                            style = MaterialTheme.typography.titleLarge.copy(fontFamily = ForgeDisplayFont),
+                            color = Color.White
+                        )
+                        Text(
+                            "${plans.size} active splits ready",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ForgePalette.CrimsonTextBright
+                        )
+                    }
                 }
-                TextButton(onClick = { showCreateDialog = true }) {
-                    Text("+ New Split")
+                Surface(
+                    onClick = { showCreateDialog = true },
+                    shape = CircleShape,
+                    color = Color.Transparent,
+                    modifier = Modifier
+                        .height(38.dp)
+                        .clip(CircleShape)
+                        .background(ForgePalette.CrimsonCtaBrush, CircleShape)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("New Split", color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                    }
                 }
             }
 
@@ -620,16 +772,73 @@ fun WorkoutPlansOverlay(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                item {
+                    Card(
+                        shape = RoundedCornerShape(20.dp),
+                        border = BorderStroke(1.dp, ForgePalette.CrimsonBorder.copy(alpha = 0.4f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(144.dp)
+                    ) {
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            Image(
+                                painter = painterResource(id = R.drawable.img_hero_legs_power_1796403217734),
+                                contentDescription = "Training programs hero banner",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(
+                                        Brush.verticalGradient(
+                                            listOf(Color(0x40141414), Color(0xCC45120F), Color(0xF0141414))
+                                        )
+                                    )
+                            )
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(16.dp),
+                                verticalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = ForgePalette.CrimsonPrimary
+                                ) {
+                                    Text(
+                                        "STRUCTURED SPLITS",
+                                        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.1.sp),
+                                        color = Color.White,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    )
+                                }
+                                Column {
+                                    Text(
+                                        "Hypertrophy & Strength Programs",
+                                        style = MaterialTheme.typography.titleMedium.copy(fontFamily = ForgeDisplayFont),
+                                        color = Color.White
+                                    )
+                                    Text(
+                                        "Tap Start on any split to launch your live set tracker & video coach",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color(0xFFDCDCE2)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
                 items(plans, key = { it.clientId }) { plan ->
                     Card(
-                        shape = MaterialTheme.shapes.large,
+                        shape = RoundedCornerShape(18.dp),
                         colors = CardDefaults.cardColors(containerColor = cs.surface),
                         border = BorderStroke(1.dp, forge.border),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
                             modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -637,32 +846,56 @@ fun WorkoutPlansOverlay(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(plan.name, style = MaterialTheme.typography.titleMedium)
                                     Text(
-                                        "${plan.scheduledDaysCsv} · ${plan.exercises.size} exercises",
+                                        plan.name,
+                                        style = MaterialTheme.typography.titleMedium.copy(fontFamily = ForgeDisplayFont),
+                                        color = Color.White
+                                    )
+                                    Text(
+                                        "${plan.scheduledDaysCsv.ifBlank { "Flexible Schedule" }} · ${plan.exercises.size} movements",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = cs.onSurfaceVariant
+                                        color = ForgePalette.CrimsonTextBright
                                     )
                                 }
                                 Button(
                                     onClick = { onStartPlan(plan) },
+                                    shape = CircleShape,
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = forge.lime,
-                                        contentColor = Color(0xFF161616)
+                                        containerColor = Color.Transparent,
+                                        contentColor = Color.White
                                     ),
-                                    modifier = Modifier.height(48.dp)
+                                    modifier = Modifier
+                                        .height(40.dp)
+                                        .clip(CircleShape)
+                                        .background(ForgePalette.CrimsonCtaBrush, CircleShape)
                                 ) {
-                                    Icon(Icons.Rounded.PlayArrow, contentDescription = "Start ${plan.name}")
+                                    Icon(Icons.Rounded.PlayArrow, contentDescription = "Start ${plan.name}", tint = Color.White, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Start", fontWeight = FontWeight.Bold)
+                                    Text("Start", fontWeight = FontWeight.Bold, color = Color.White)
                                 }
                             }
-                            plan.exercises.forEach { ex ->
-                                Text(
-                                    text = "• ${ex.exerciseName} (${ex.targetSets} x ${ex.targetReps})",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = cs.onSurfaceVariant
-                                )
+                            HorizontalDivider(color = forge.border)
+                            plan.exercises.forEachIndexed { idx, ex ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "${idx + 1}. ${ex.exerciseName}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color.White,
+                                        modifier = Modifier.weight(1f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${ex.targetSets} × ${ex.targetReps}",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = ForgeNumericFont),
+                                        color = cs.onSurfaceVariant
+                                    )
+                                }
                             }
                         }
                     }
@@ -725,8 +958,7 @@ fun WorkoutHistoryOverlay(
     val cs = MaterialTheme.colorScheme
     val forge = LocalForgeColors.current
 
-    Surface(
-        color = cs.background,
+    ForgeAtmosphericBackdrop(
         modifier = Modifier
             .fillMaxSize()
             .windowInsetsPadding(WindowInsets.safeDrawing)
@@ -739,9 +971,20 @@ fun WorkoutHistoryOverlay(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = Color.White)
                 }
-                Text("History & Personal Records", style = MaterialTheme.typography.titleLarge)
+                Column {
+                    Text(
+                        "History & Personal Records",
+                        style = MaterialTheme.typography.titleLarge.copy(fontFamily = ForgeDisplayFont),
+                        color = Color.White
+                    )
+                    Text(
+                        "Epley estimated 1RM & completed sessions",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ForgePalette.CrimsonTextBright
+                    )
+                }
             }
 
             LazyColumn(

@@ -1,7 +1,10 @@
 package com.opennutritracker.app.forge.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -43,12 +46,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.opennutritracker.app.forge.ui.components.ForgeCrimsonCtaButton
+import com.opennutritracker.app.forge.ui.components.ForgeSemanticPill
+import com.opennutritracker.app.forge.ui.theme.ForgeDisplayFont
+import com.opennutritracker.app.forge.ui.theme.ForgeNumericFont
+import com.opennutritracker.app.forge.ui.theme.ForgePalette
 import com.opennutritracker.app.forge.ui.theme.LocalForgeColors
 import com.opennutritracker.app.forge.viewmodel.ForgeUiState
 
@@ -115,8 +124,8 @@ fun TrainerPortalM5HeaderAndPanels(
         when (activeSubTab) {
             TrainerPortalSubTab.DASHBOARD -> {
                 Card(
-                    shape = MaterialTheme.shapes.large,
-                    colors = CardDefaults.cardColors(containerColor = cs.surface),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = ForgePalette.ObsidianSurface),
                     border = BorderStroke(1.dp, forge.border),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -124,7 +133,7 @@ fun TrainerPortalM5HeaderAndPanels(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Text("Trainer Command Center (M5)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text("Trainer Command Center", style = MaterialTheme.typography.titleMedium, fontFamily = ForgeDisplayFont, fontWeight = FontWeight.Bold)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
@@ -140,7 +149,8 @@ fun TrainerPortalM5HeaderAndPanels(
                             dash?.clientsNeedingAttention?.take(4)?.forEach { note ->
                                 Surface(
                                     shape = RoundedCornerShape(10.dp),
-                                    color = forge.surfaceMuted,
+                                    color = ForgePalette.ObsidianElevated,
+                                    border = BorderStroke(1.dp, forge.border),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Text(
@@ -190,9 +200,9 @@ fun TrainerPortalM5HeaderAndPanels(
 
                     // AI Co-Pilot Draft Card (Always editable draft, trainer confirmation required)
                     Card(
-                        shape = MaterialTheme.shapes.large,
-                        colors = CardDefaults.cardColors(containerColor = cs.surface),
-                        border = BorderStroke(1.dp, forge.lime),
+                        shape = RoundedCornerShape(20.dp),
+                        colors = CardDefaults.cardColors(containerColor = ForgePalette.ObsidianSurface),
+                        border = BorderStroke(1.dp, forge.crimsonBorder.copy(alpha = 0.65f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -201,7 +211,7 @@ fun TrainerPortalM5HeaderAndPanels(
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = forge.accentInk)
-                                Text("Trainer AI Program Co-Pilot", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text("Trainer AI Program Co-Pilot", style = MaterialTheme.typography.titleMedium, fontFamily = ForgeDisplayFont, fontWeight = FontWeight.Bold)
                             }
                             Text(
                                 text = "Generates an editable workout draft for ${activePeer.clientName}. Trainer review and explicit approval are required before assigning.",
@@ -217,21 +227,22 @@ fun TrainerPortalM5HeaderAndPanels(
                             )
                             OutlinedButton(
                                 onClick = { onDraftProgramWithAi(activePeer.clientId, aiGoal, 4, "Standard gym") },
+                                border = BorderStroke(1.dp, forge.crimsonBorder.copy(alpha = 0.65f)),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(48.dp)
                                     .testTag("trainer_ai_draft_button")
                             ) {
-                                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = forge.accentInk, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("Generate Editable Draft")
+                                Text("Generate Editable Draft", color = cs.onSurface)
                             }
                             state.trainerAiDraft?.let { draft ->
-                                Surface(shape = RoundedCornerShape(10.dp), color = forge.limeSoft) {
+                                Surface(shape = RoundedCornerShape(12.dp), color = forge.emeraldSoft) {
                                     Text(
                                         text = "${draft.provider}: ${draft.disclaimer}",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = forge.accentInk,
+                                        color = forge.emerald,
                                         modifier = Modifier.padding(10.dp)
                                     )
                                 }
@@ -241,8 +252,8 @@ fun TrainerPortalM5HeaderAndPanels(
 
                     // Structured Versioned Program Builder
                     Card(
-                        shape = MaterialTheme.shapes.large,
-                        colors = CardDefaults.cardColors(containerColor = cs.surface),
+                        shape = RoundedCornerShape(20.dp),
+                        colors = CardDefaults.cardColors(containerColor = ForgePalette.ObsidianSurface),
                         border = BorderStroke(1.dp, forge.border),
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -250,7 +261,7 @@ fun TrainerPortalM5HeaderAndPanels(
                             modifier = Modifier.padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Text("Structured Workout Program · ${activePeer.clientName}", style = MaterialTheme.typography.titleMedium)
+                            Text("Structured Workout Program · ${activePeer.clientName}", style = MaterialTheme.typography.titleMedium, fontFamily = ForgeDisplayFont, fontWeight = FontWeight.Bold)
                             OutlinedTextField(
                                 value = progTitle,
                                 onValueChange = { progTitle = it },
@@ -264,27 +275,25 @@ fun TrainerPortalM5HeaderAndPanels(
                                 label = { Text("Progression & coaching notes") },
                                 modifier = Modifier.fillMaxWidth()
                             )
-                            Button(
+                            ForgeCrimsonCtaButton(
+                                text = "Approve & Assign Structured Program",
+                                height = 48.dp,
                                 onClick = {
                                     if (progTitle.isNotBlank()) {
                                         onCreateStructuredProgram(activePeer.clientId, progTitle, progCategory, progNotes)
                                     }
                                 },
-                                colors = ButtonDefaults.buttonColors(containerColor = forge.lime, contentColor = Color(0xFF161616)),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(48.dp)
                                     .testTag("trainer_assign_structured_program_button")
-                            ) {
-                                Text("Approve & Assign Structured Program", fontWeight = FontWeight.Bold)
-                            }
+                            )
                         }
                     }
 
                     // Nutrition Targets Assignment
                     Card(
-                        shape = MaterialTheme.shapes.large,
-                        colors = CardDefaults.cardColors(containerColor = cs.surface),
+                        shape = RoundedCornerShape(20.dp),
+                        colors = CardDefaults.cardColors(containerColor = ForgePalette.ObsidianSurface),
                         border = BorderStroke(1.dp, forge.border),
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -292,7 +301,7 @@ fun TrainerPortalM5HeaderAndPanels(
                             modifier = Modifier.padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Text("Assign Nutrition Targets · ${activePeer.clientName}", style = MaterialTheme.typography.titleMedium)
+                            Text("Assign Nutrition Targets · ${activePeer.clientName}", style = MaterialTheme.typography.titleMedium, fontFamily = ForgeDisplayFont, fontWeight = FontWeight.Bold)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedTextField(
                                     value = kcalInput,
@@ -332,7 +341,9 @@ fun TrainerPortalM5HeaderAndPanels(
                                 label = { Text("Coaching guidance note") },
                                 modifier = Modifier.fillMaxWidth()
                             )
-                            Button(
+                            ForgeCrimsonCtaButton(
+                                text = "Save Client Nutrition Targets",
+                                height = 48.dp,
                                 onClick = {
                                     onAssignNutritionTargets(
                                         activePeer.clientId,
@@ -344,14 +355,10 @@ fun TrainerPortalM5HeaderAndPanels(
                                         nutriNote
                                     )
                                 },
-                                colors = ButtonDefaults.buttonColors(containerColor = forge.lime, contentColor = Color(0xFF161616)),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(48.dp)
                                     .testTag("trainer_assign_nutrition_button")
-                            ) {
-                                Text("Save Client Nutrition Targets", fontWeight = FontWeight.Bold)
-                            }
+                            )
                         }
                     }
                 }
@@ -359,8 +366,8 @@ fun TrainerPortalM5HeaderAndPanels(
 
             TrainerPortalSubTab.SCHEDULE -> {
                 Card(
-                    shape = MaterialTheme.shapes.large,
-                    colors = CardDefaults.cardColors(containerColor = cs.surface),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = ForgePalette.ObsidianSurface),
                     border = BorderStroke(1.dp, forge.border),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -368,7 +375,7 @@ fun TrainerPortalM5HeaderAndPanels(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Text("PT Schedule & Authoritative Session Ledger", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text("PT Schedule & Authoritative Session Ledger", style = MaterialTheme.typography.titleMedium, fontFamily = ForgeDisplayFont, fontWeight = FontWeight.Bold)
                         Text(
                             text = "Completing a PT session writes a single idempotent SESSION_COMPLETED entry to the gym's PT Package Ledger.",
                             style = MaterialTheme.typography.bodySmall,
@@ -384,8 +391,9 @@ fun TrainerPortalM5HeaderAndPanels(
                         } else {
                             appts.forEach { appt ->
                                 Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = forge.surfaceMuted,
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = ForgePalette.ObsidianElevated,
+                                    border = BorderStroke(1.dp, forge.border),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Column(
@@ -397,7 +405,11 @@ fun TrainerPortalM5HeaderAndPanels(
                                             horizontalArrangement = Arrangement.SpaceBetween
                                         ) {
                                             Text(appt.clientName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                            Text(appt.status, style = MaterialTheme.typography.labelSmall, color = forge.accentInk)
+                                            ForgeSemanticPill(
+                                                text = appt.status,
+                                                accentColor = if (appt.status == "COMPLETED") forge.emerald else forge.amber,
+                                                containerColor = if (appt.status == "COMPLETED") forge.emeraldSoft else forge.amberSoft
+                                            )
                                         }
                                         Text(
                                             text = "${appt.scheduledStartAt.take(16).replace('T', ' ')} · ${appt.durationMinutes} min",
@@ -408,7 +420,7 @@ fun TrainerPortalM5HeaderAndPanels(
                                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                                 Button(
                                                     onClick = { onUpdateAppointmentStatus(appt.id, "COMPLETED") },
-                                                    colors = ButtonDefaults.buttonColors(containerColor = forge.lime, contentColor = Color(0xFF161616)),
+                                                    colors = ButtonDefaults.buttonColors(containerColor = forge.emerald, contentColor = Color.White),
                                                     modifier = Modifier.weight(1f)
                                                 ) {
                                                     Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -475,9 +487,9 @@ fun PocketOwnerFiveSectionEnhancement(
                 overviewCoreContent()
                 if (activeOrg != null) {
                     Card(
-                        shape = MaterialTheme.shapes.large,
-                        colors = CardDefaults.cardColors(containerColor = cs.surface),
-                        border = BorderStroke(1.dp, forge.lime),
+                        shape = RoundedCornerShape(20.dp),
+                        colors = CardDefaults.cardColors(containerColor = ForgePalette.ObsidianSurface),
+                        border = BorderStroke(1.dp, forge.crimsonBorder.copy(alpha = 0.65f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -486,18 +498,21 @@ fun PocketOwnerFiveSectionEnhancement(
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("Executive AI Copilot (Read-Only)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                Surface(shape = CircleShape, color = forge.limeSoft) {
-                                    Text(
-                                        "NO AUTO-POSTING",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = forge.accentInk,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                    )
-                                }
+                                Text(
+                                    "Executive AI Copilot",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontFamily = ForgeDisplayFont,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                ForgeSemanticPill(
+                                    text = "READ-ONLY · NO AUTO-POST",
+                                    accentColor = forge.amber,
+                                    containerColor = forge.amberSoft
+                                )
                             }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -519,15 +534,17 @@ fun PocketOwnerFiveSectionEnhancement(
                                     },
                                     modifier = Modifier
                                         .size(48.dp)
+                                        .clip(CircleShape)
+                                        .background(forge.crimsonPrimary)
                                         .testTag("pocket_owner_ai_send")
                                 ) {
-                                    Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Ask Owner AI")
+                                    Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Ask Owner AI", tint = Color.White)
                                 }
                             }
                             state.ownerAiReply?.let { rep ->
-                                Surface(shape = RoundedCornerShape(12.dp), color = forge.surfaceMuted) {
+                                Surface(shape = RoundedCornerShape(12.dp), color = ForgePalette.ObsidianElevated, border = BorderStroke(1.dp, forge.border)) {
                                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Text("${rep.provenance} · ${rep.provider}", style = MaterialTheme.typography.labelSmall, color = forge.accentInk)
+                                        Text("${rep.provenance} · ${rep.provider}", style = MaterialTheme.typography.labelSmall, color = forge.emerald)
                                         Text(rep.answer, style = MaterialTheme.typography.bodySmall)
                                         Text(rep.disclaimer, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
                                     }
@@ -540,13 +557,13 @@ fun PocketOwnerFiveSectionEnhancement(
 
             PocketOwnerSectionTab.FINANCE -> {
                 Card(
-                    shape = MaterialTheme.shapes.large,
-                    colors = CardDefaults.cardColors(containerColor = cs.surface),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = ForgePalette.ObsidianSurface),
                     border = BorderStroke(1.dp, forge.border),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Finance & Cash Flow (Phase 10 BI · ${bi?.windowDays ?: 30}d)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text("Finance & Cash Flow (Phase 10 BI · ${bi?.windowDays ?: 30}d)", style = MaterialTheme.typography.titleMedium, fontFamily = ForgeDisplayFont, fontWeight = FontWeight.Bold)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             CompactMetricCol("Collected", bi?.cashCollectedFormatted ?: "—")
                             CompactMetricCol("Expenses", bi?.postedExpensesFormatted ?: "—")
@@ -564,13 +581,13 @@ fun PocketOwnerFiveSectionEnhancement(
 
             PocketOwnerSectionTab.CRM -> {
                 Card(
-                    shape = MaterialTheme.shapes.large,
-                    colors = CardDefaults.cardColors(containerColor = cs.surface),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = ForgePalette.ObsidianSurface),
                     border = BorderStroke(1.dp, forge.border),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("CRM & Member Retention", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text("CRM & Member Retention", style = MaterialTheme.typography.titleMedium, fontFamily = ForgeDisplayFont, fontWeight = FontWeight.Bold)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             CompactMetricCol("Active", "${bi?.activeMemberships ?: 0}")
                             CompactMetricCol("Retention", bi?.let { "${it.retentionRatePct}%" } ?: "—")
@@ -588,13 +605,13 @@ fun PocketOwnerFiveSectionEnhancement(
 
             PocketOwnerSectionTab.OPERATIONS -> {
                 Card(
-                    shape = MaterialTheme.shapes.large,
-                    colors = CardDefaults.cardColors(containerColor = cs.surface),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = ForgePalette.ObsidianSurface),
                     border = BorderStroke(1.dp, forge.border),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Operations, Inventory & Equipment", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text("Operations, Inventory & Equipment", style = MaterialTheme.typography.titleMedium, fontFamily = ForgeDisplayFont, fontWeight = FontWeight.Bold)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             CompactMetricCol("Check-Ins", "${bi?.memberCheckinsInWindow ?: 0}")
                             CompactMetricCol("SKUs", "${state.ownerInventorySnapshot?.skuCount ?: 0}")
@@ -604,6 +621,7 @@ fun PocketOwnerFiveSectionEnhancement(
                         Text(
                             text = "Inventory Valuation: ${state.ownerInventorySnapshot?.totalValuationFormatted ?: bi?.inventoryValuationFormatted ?: "—"}",
                             style = MaterialTheme.typography.bodySmall,
+                            fontFamily = ForgeNumericFont,
                             color = forge.accentInk,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -613,8 +631,8 @@ fun PocketOwnerFiveSectionEnhancement(
 
             PocketOwnerSectionTab.MORE -> {
                 Card(
-                    shape = MaterialTheme.shapes.large,
-                    colors = CardDefaults.cardColors(containerColor = cs.surface),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = ForgePalette.ObsidianSurface),
                     border = BorderStroke(1.dp, forge.border),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -659,7 +677,7 @@ fun PocketOwnerFiveSectionEnhancement(
 @Composable
 private fun CompactMetricCol(label: String, value: String) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.ExtraBold)
+        Text(value, style = MaterialTheme.typography.titleSmall, fontFamily = ForgeNumericFont, fontWeight = FontWeight.ExtraBold)
         Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

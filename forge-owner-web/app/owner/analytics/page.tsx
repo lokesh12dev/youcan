@@ -23,6 +23,7 @@ export default function ExecutiveAnalyticsPage() {
   const [question, setQuestion] = useState('Summarize branch cash flow, receivables risk, and renewal priorities.');
   const [aiLoading, setAiLoading] = useState(false);
   const [aiResponse, setAiResponse] = useState<OwnerAssistantEnvelope | null>(null);
+  const [aiError, setAiError] = useState<string | null>(null);
 
   const loadBi = useCallback(async () => {
     if (!authenticated || !activeOrgId || !hasPermission('REPORTS_READ')) return;
@@ -46,6 +47,7 @@ export default function ExecutiveAnalyticsPage() {
     e.preventDefault();
     if (!activeOrgId || !question.trim()) return;
     setAiLoading(true);
+    setAiError(null);
     try {
       const res = await hrmsBiApi.askOwnerAssistant(activeOrgId, {
         question: question.trim(),
@@ -53,7 +55,9 @@ export default function ExecutiveAnalyticsPage() {
       });
       setAiResponse(res);
     } catch (err) {
-      pushToast(err instanceof Error ? err.message : 'Executive AI Assistant unavailable.', 'error');
+      const msg = err instanceof Error ? err.message : 'Executive AI Assistant unavailable.';
+      setAiError(msg);
+      pushToast(msg, 'error');
     } finally {
       setAiLoading(false);
     }
@@ -164,6 +168,11 @@ export default function ExecutiveAnalyticsPage() {
                   <Send size={14} /> {aiLoading ? '...' : 'Ask'}
                 </button>
               </form>
+              {aiError ? (
+                <div style={{ padding: 10, marginBottom: 10, borderRadius: 10, border: '1px solid var(--forge-danger)', backgroundColor: 'rgba(198, 40, 40, 0.14)', color: 'var(--forge-danger)', fontSize: 12, fontWeight: 600 }}>
+                  {aiError}
+                </div>
+              ) : null}
               {aiResponse ? (
                 <div style={{ padding: 12, borderRadius: 10, backgroundColor: 'var(--forge-surface-muted)', fontSize: 13 }}>
                   <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 6 }}>

@@ -184,6 +184,21 @@ data class WorkoutPlanRecord(
     val synced: Boolean = false
 )
 
+@Serializable
+data class ExerciseMediaAssetItem(
+    val mediaId: String,
+    val mediaType: String = "VIDEO",
+    val variation: String? = null,
+    val cameraAngle: String? = null,
+    val durationSeconds: Double? = null,
+    val width: Int? = null,
+    val height: Int? = null,
+    val thumbnailUrl: String? = null,
+    val streamUrl: String? = null,
+    val playbackKey: String = "",
+    val isPrimary: Boolean = false
+)
+
 data class ExerciseCatalogEntry(
     val id: String,
     val name: String,
@@ -192,8 +207,29 @@ data class ExerciseCatalogEntry(
     val primaryMuscles: String,
     val analysis: String,
     val mediaType: String,
-    val source: String
-)
+    val source: String,
+    val assetId: String = id,
+    val equipment: String = "",
+    val difficulty: String = "Intermediate",
+    val category: String = "Strength",
+    val durationSeconds: Double? = null,
+    val secondaryMuscles: List<String> = emptyList(),
+    val stabilizingMuscles: List<String> = emptyList(),
+    val instructions: List<String> = emptyList(),
+    val commonMistakes: List<String> = emptyList(),
+    val correctiveCues: List<String> = emptyList(),
+    val isWarmup: Boolean = false,
+    val isCooldown: Boolean = false,
+    val mediaAssets: List<ExerciseMediaAssetItem> = emptyList()
+) {
+    val primaryMedia: ExerciseMediaAssetItem?
+        get() = mediaAssets.firstOrNull { it.isPrimary && !it.streamUrl.isNullOrBlank() }
+            ?: mediaAssets.firstOrNull { !it.streamUrl.isNullOrBlank() }
+            ?: mediaAssets.firstOrNull()
+
+    val hasVerifiedVideo: Boolean
+        get() = mediaAssets.any { it.mediaType.equals("VIDEO", ignoreCase = true) && !it.streamUrl.isNullOrBlank() }
+}
 
 data class GymDirectoryEntry(
     val id: String,

@@ -54,7 +54,9 @@ import com.opennutritracker.app.forge.model.CloudinaryBackendStatus
 import com.opennutritracker.app.forge.model.CustomFoodItem
 import com.opennutritracker.app.forge.model.ForgeNutritionHubCatalog
 import com.opennutritracker.app.forge.model.ForgeWorkspaceMode
+import com.opennutritracker.app.forge.model.MemberCoachItem
 import com.opennutritracker.app.forge.model.MemberDigitalCard
+import okhttp3.WebSocket
 import com.opennutritracker.app.forge.model.MemberPortalOverview
 import com.opennutritracker.app.forge.model.OwnerOverviewSummary
 import com.opennutritracker.app.forge.model.OwnerWorkspaceContextItem
@@ -130,9 +132,11 @@ data class ForgeUiState(
     val memberPortalOverview: MemberPortalOverview? = null,
     val memberDigitalCard: MemberDigitalCard? = null,
     val trainerWorkspaceStatus: WorkspaceAccessStatus = WorkspaceAccessStatus.Idle,
+    val memberCoaches: List<MemberCoachItem> = emptyList(),
     val trainerRoster: List<TrainerRosterClient> = emptyList(),
     val selectedSpacePeerId: String? = null,
     val spaceMessages: List<SpaceMessageItem> = emptyList(),
+    val spaceSocketConnected: Boolean = false,
     val ownerWorkspaceStatus: WorkspaceAccessStatus = WorkspaceAccessStatus.Idle,
     val ownerContexts: List<OwnerWorkspaceContextItem> = emptyList(),
     val selectedOwnerOrgId: String? = null,
@@ -178,12 +182,17 @@ class ForgeViewModel(application: Application) : AndroidViewModel(application) {
     )
     private val workspaceApi = ForgeWorkspaceApi(api)
 
+    fun mediaHttpClient() = api.authenticatedMediaClient
+    fun resolveApiMediaUrl(pathOrUrl: String?): String? = api.resolveApiRelativeUrl(pathOrUrl)
+
     private val _state = MutableStateFlow(ForgeUiState())
     val state: StateFlow<ForgeUiState> = _state.asStateFlow()
 
     private val _selectedDate = MutableStateFlow(LocalDate.now())
     private var stopwatchJob: Job? = null
     private var restTimerJob: Job? = null
+    private var spaceWebSocket: WebSocket? = null
+    private var spaceWebSocketToken: String? = null
     private var bundledExercisesCache: List<ExerciseCatalogEntry> = emptyList()
     private var bundledGymsCache: List<GymDirectoryEntry> = emptyList()
 
@@ -451,9 +460,11 @@ class ForgeViewModel(application: Application) : AndroidViewModel(application) {
                     memberPortalOverview = null,
                     memberDigitalCard = null,
                     trainerWorkspaceStatus = WorkspaceAccessStatus.Idle,
+                    memberCoaches = emptyList(),
                     trainerRoster = emptyList(),
                     selectedSpacePeerId = null,
                     spaceMessages = emptyList(),
+                    spaceSocketConnected = false,
                     ownerWorkspaceStatus = WorkspaceAccessStatus.Idle,
                     ownerContexts = emptyList(),
                     selectedOwnerOrgId = null,
@@ -511,9 +522,11 @@ class ForgeViewModel(application: Application) : AndroidViewModel(application) {
                         memberPortalOverview = null,
                         memberDigitalCard = null,
                         trainerWorkspaceStatus = WorkspaceAccessStatus.Idle,
+                        memberCoaches = emptyList(),
                         trainerRoster = emptyList(),
                         selectedSpacePeerId = null,
                         spaceMessages = emptyList(),
+                        spaceSocketConnected = false,
                         ownerWorkspaceStatus = WorkspaceAccessStatus.Idle,
                         ownerContexts = emptyList(),
                         selectedOwnerOrgId = null,
@@ -669,6 +682,43 @@ class ForgeViewModel(application: Application) : AndroidViewModel(application) {
                     id = UUID.randomUUID().toString(),
                     exerciseName = "Dumbbell Goblet Squat",
                     muscleGroup = "Legs and Glutes",
+                    orderIndex = 0,
+                    sets = listOf(
+                        WorkoutSetLog(UUID.randomUUID().toString(), 1, 10, 20.0, completed = false),
+                        WorkoutSetLog(UUID.randomUUID().toString(), 2, 10, 20.0, completed = false),
+                        WorkoutSetLog(UUID.randomUUID().toString(), 3, 10, 20.0, completed = false)
+                    )
+                )
+            )
+        )
+        setDraft(session.userId, draft)
+    }
+
+    fun startOrAppendExerciseWorkout(
+        exerciseName: String,
+        muscleGroup: String,
+        category: WorkoutCategory = WorkoutCategory.FULL_BODY
+    ) {
+        val session = _state.value.session ?: return
+        val existingDraft = _state.value.activeDraft
+        if (existingDraft != null) {
+            addExerciseToDraft(exerciseName, muscleGroup)
+            return
+        }
+        val cid = "wk_${UUID.randomUUID()}"
+        val draft = WorkoutSessionRecord(
+            id = cid,
+            clientId = cid,
+            title = exerciseName.trim().ifBlank { "Strength Session" },
+            category = category.name,
+            status = WorkoutStatus.IN_PROGRESS.name,
+            performedDate = _state.value.selectedDate.toString(),
+            startedAtMs = System.currentTimeMillis(),
+            exercises = listOf(
+                WorkoutExerciseLog(
+                    id = UUID.randomUUID().toString(),
+                    exerciseName = exerciseName.trim().ifBlank { "Exercise" },
+                    muscleGroup = muscleGroup,
                     orderIndex = 0,
                     sets = listOf(
                         WorkoutSetLog(UUID.randomUUID().toString(), 1, 10, 20.0, completed = false),
@@ -1462,17 +1512,19 @@ class ForgeViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
 
-            // 1. Client Membership Portal (self-scoped JWT)
+            // 1. Client Membership Portal (self-scoped JWT) + Assigned Coaches (Phase 2)
             try {
                 val overview = workspaceApi.fetchMemberPortalOverview()
                 val card = if (overview.linked) {
                     runCatching { workspaceApi.fetchMemberDigitalCard() }.getOrNull()
                 } else null
+                val coaches = runCatching { workspaceApi.fetchMemberCoaches() }.getOrNull().orEmpty()
                 _state.update {
                     it.copy(
                         memberPortalStatus = WorkspaceAccessStatus.Verified,
                         memberPortalOverview = overview,
-                        memberDigitalCard = card
+                        memberDigitalCard = card,
+                        memberCoaches = coaches
                     )
                 }
             } catch (_: ForgeUnauthorizedException) {
@@ -1483,7 +1535,14 @@ class ForgeViewModel(application: Application) : AndroidViewModel(application) {
                 } else {
                     WorkspaceAccessStatus.ServerDenied(e.statusCode, e.message)
                 }
-                _state.update { it.copy(memberPortalStatus = status, memberPortalOverview = null, memberDigitalCard = null) }
+                _state.update {
+                    it.copy(
+                        memberPortalStatus = status,
+                        memberPortalOverview = null,
+                        memberDigitalCard = null,
+                        memberCoaches = emptyList()
+                    )
+                }
             }
 
             // 2. Trainer Space (server-verified role + Phase 2 guard)
@@ -1574,6 +1633,14 @@ class ForgeViewModel(application: Application) : AndroidViewModel(application) {
             runCatching { workspaceApi.fetchSpaceUnreadCount() }.onSuccess { unread ->
                 _state.update { it.copy(unreadSpaceMessagesCount = unread) }
             }
+
+            val autoPeer = _state.value.selectedSpacePeerId
+                ?: _state.value.memberCoaches.firstOrNull()?.trainerId
+                ?: _state.value.trainerRoster.firstOrNull()?.clientId
+            if (!autoPeer.isNullOrBlank()) {
+                selectTrainerPeer(autoPeer)
+            }
+            ensureSpaceRealtime()
         }
     }
 
@@ -1705,15 +1772,55 @@ class ForgeViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun ensureSpaceRealtime() {
+        val session = _state.value.session
+        val token = accessToken?.trim()
+        if (session == null || session.isOfflineLocal || token.isNullOrBlank()) {
+            spaceWebSocket?.close(1000, "No active session")
+            spaceWebSocket = null
+            spaceWebSocketToken = null
+            _state.update { it.copy(spaceSocketConnected = false) }
+            return
+        }
+        if (spaceWebSocket != null && spaceWebSocketToken == token) return
+        spaceWebSocket?.close(1000, "Reconnect")
+        spaceWebSocketToken = token
+        spaceWebSocket = workspaceApi.openSpaceWebSocket(
+            onConnectedChange = { connected ->
+                _state.update { it.copy(spaceSocketConnected = connected) }
+            },
+            onSpaceEvent = {
+                val peer = _state.value.selectedSpacePeerId
+                if (!peer.isNullOrBlank()) {
+                    selectTrainerPeer(peer)
+                }
+            }
+        )
+    }
+
     fun selectTrainerPeer(peerId: String) {
-        _state.update { it.copy(selectedSpacePeerId = peerId, spaceMessages = emptyList()) }
+        val peerChanged = _state.value.selectedSpacePeerId != peerId
+        _state.update {
+            it.copy(
+                selectedSpacePeerId = peerId,
+                spaceMessages = if (peerChanged) emptyList() else it.spaceMessages
+            )
+        }
         viewModelScope.launch {
             try {
                 val msgs = workspaceApi.fetchSpaceMessages(peerId)
+                val myUserId = _state.value.session?.userId
+                val updatedMsgs = if (myUserId != null) {
+                    msgs.map { msg ->
+                        if (msg.receiverId == myUserId && msg.readAt == null) {
+                            runCatching { workspaceApi.markSpaceMessageRead(msg.id) }.getOrElse { msg }
+                        } else msg
+                    }
+                } else msgs
                 val unread = runCatching { workspaceApi.fetchSpaceUnreadCount() }.getOrNull()
                 _state.update {
                     it.copy(
-                        spaceMessages = msgs,
+                        spaceMessages = updatedMsgs,
                         unreadSpaceMessagesCount = unread ?: it.unreadSpaceMessagesCount
                     )
                 }
@@ -1724,14 +1831,18 @@ class ForgeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun sendSpaceMessage(peerId: String, body: String, type: String = "TEXT") {
+        sendRichSpaceMessage(peerId, body, type, null)
+    }
+
+    fun sendRichSpaceMessage(peerId: String, body: String, type: String = "TEXT", metadataJson: String? = null) {
         if (body.isBlank()) return
         val cleaned = body.trim()
         viewModelScope.launch {
             try {
-                val sent = workspaceApi.sendSpaceMessage(peerId, cleaned, type)
+                val sent = workspaceApi.sendSpaceMessage(peerId, cleaned, type, metadataJson)
                 _state.update {
                     it.copy(
-                        spaceMessages = it.spaceMessages + sent,
+                        spaceMessages = (it.spaceMessages + sent).distinctBy { m -> m.id },
                         workspaceActionMessage = null,
                         lastFailedSpaceMessage = null
                     )
@@ -1758,7 +1869,7 @@ class ForgeViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 _state.update {
                     it.copy(
-                        spaceMessages = it.spaceMessages + sent,
+                        spaceMessages = (it.spaceMessages + sent).distinctBy { m -> m.id },
                         workspaceActionMessage = "Authorized food diary summary shared for $dateIso."
                     )
                 }
@@ -2100,5 +2211,11 @@ class ForgeViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
+    }
+
+    override fun onCleared() {
+        spaceWebSocket?.close(1000, "ViewModel cleared")
+        spaceWebSocket = null
+        super.onCleared()
     }
 }

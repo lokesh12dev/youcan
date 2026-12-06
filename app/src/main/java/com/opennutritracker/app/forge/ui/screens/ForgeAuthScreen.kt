@@ -3,6 +3,7 @@ package com.opennutritracker.app.forge.ui.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -64,6 +65,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -85,6 +87,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.opennutritracker.app.R
 import com.opennutritracker.app.forge.data.ForgeClerkBridge
+import com.opennutritracker.app.forge.ui.components.ForgeAtmosphericBackdrop
 import com.opennutritracker.app.forge.ui.theme.ForgeDisplayFont
 import com.opennutritracker.app.forge.ui.theme.ForgePalette
 import kotlinx.coroutines.launch
@@ -127,9 +130,8 @@ fun ForgeAuthScreen(
     var showClerkDevDialog by remember { mutableStateOf(false) }
     var showServerDialog by remember { mutableStateOf(false) }
 
-    Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = ForgePalette.AuthCanvas
+    ForgeAtmosphericBackdrop(
+        modifier = Modifier.fillMaxSize()
     ) {
         Box(
             modifier = Modifier
@@ -143,7 +145,7 @@ fun ForgeAuthScreen(
                     .widthIn(max = 480.dp)
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
                 horizontalAlignment = Alignment.Start
             ) {
                 AuthHeroHeader(signUp = signUp)
@@ -152,7 +154,8 @@ fun ForgeAuthScreen(
                 // Login / Sign Up Pill Selector
                 Surface(
                     shape = RoundedCornerShape(32.dp),
-                    color = ForgePalette.AuthSegmentBg
+                    color = ForgePalette.ObsidianSurface,
+                    border = BorderStroke(1.dp, ForgePalette.ObsidianBorder)
                 ) {
                     Row(
                         modifier = Modifier
@@ -330,29 +333,42 @@ fun ForgeAuthScreen(
                 Button(
                     onClick = { onSubmit(signUp, name, identifier, password, inviteCode, keepSignedIn) },
                     enabled = !submitting,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = CircleShape,
+                    contentPadding = PaddingValues(0.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = ForgePalette.AuthLime,
-                        contentColor = ForgePalette.AuthInk,
-                        disabledContainerColor = ForgePalette.AuthLime.copy(alpha = 0.55f),
-                        disabledContentColor = ForgePalette.AuthInk
+                        containerColor = Color.Transparent,
+                        contentColor = Color.White,
+                        disabledContainerColor = Color.Transparent,
+                        disabledContentColor = ForgePalette.AuthMuted
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp)
+                        .clip(CircleShape)
+                        .background(
+                            brush = if (!submitting) ForgePalette.CrimsonCtaBrush
+                            else Brush.horizontalGradient(listOf(ForgePalette.ObsidianElevated, ForgePalette.ObsidianElevated)),
+                            shape = CircleShape
+                        )
+                        .border(
+                            width = 1.dp,
+                            color = if (!submitting) ForgePalette.CrimsonBorder.copy(alpha = 0.7f) else ForgePalette.ObsidianBorder,
+                            shape = CircleShape
+                        )
                         .testTag("auth_submit_button")
                 ) {
                     if (submitting) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(22.dp),
                             strokeWidth = 2.dp,
-                            color = ForgePalette.AuthInk
+                            color = Color.White
                         )
                     } else {
                         Text(
-                            text = if (signUp) "Create account" else "Log In",
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.ExtraBold
+                            text = if (signUp) "Create Account" else "Sign In to FORGE",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
                         )
                     }
                 }
@@ -631,22 +647,21 @@ private fun AuthHeroHeader(signUp: Boolean) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 8.dp, bottom = 10.dp)
+            .padding(top = 6.dp, bottom = 6.dp)
     ) {
-        // Soft right-side lime highlight + original athlete portrait
+        // Cinematic obsidian-crimson athlete portrait blend on right
         Box(
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .size(width = 188.dp, height = 210.dp)
+                .size(width = 186.dp, height = 200.dp)
+                .clip(RoundedCornerShape(topStart = 96.dp, bottomStart = 76.dp, topEnd = 28.dp, bottomEnd = 24.dp))
         ) {
             Box(
                 modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .size(width = 158.dp, height = 178.dp)
-                    .clip(RoundedCornerShape(topStart = 96.dp, bottomStart = 72.dp, topEnd = 48.dp))
+                    .matchParentSize()
                     .background(
-                        Brush.linearGradient(
-                            colors = listOf(Color(0xFFE1F58A), ForgePalette.AuthCanvas)
+                        Brush.radialGradient(
+                            colors = listOf(ForgePalette.CrimsonGlow.copy(alpha = 0.65f), ForgePalette.ObsidianBg)
                         )
                     )
             )
@@ -656,14 +671,28 @@ private fun AuthHeroHeader(signUp: Boolean) {
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .size(width = 175.dp, height = 196.dp)
+                    .size(width = 182.dp, height = 198.dp)
             )
             Box(
                 modifier = Modifier
                     .matchParentSize()
                     .background(
                         Brush.verticalGradient(
-                            colors = listOf(Color.Transparent, Color.Transparent, ForgePalette.AuthCanvas)
+                            colors = listOf(Color(0x18141414), Color(0x55141414), ForgePalette.ObsidianBg)
+                        )
+                    )
+            )
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                ForgePalette.ObsidianBg,
+                                Color(0xCC141414),
+                                Color(0x33141414),
+                                Color.Transparent
+                            )
                         )
                     )
             )
@@ -672,53 +701,95 @@ private fun AuthHeroHeader(signUp: Boolean) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 12.dp, bottom = 8.dp),
+                .padding(top = 8.dp, bottom = 4.dp),
             horizontalAlignment = Alignment.Start
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Image(
-                    painter = painterResource(id = R.drawable.auth_forge_mark),
-                    contentDescription = "FORGE emblem",
-                    modifier = Modifier.size(width = 33.dp, height = 27.dp)
-                )
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = ForgePalette.CrimsonPrimary,
+                    border = BorderStroke(1.dp, ForgePalette.CrimsonBorder.copy(alpha = 0.7f))
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.auth_forge_mark),
+                        contentDescription = "FORGE emblem",
+                        colorFilter = ColorFilter.tint(Color.White),
+                        modifier = Modifier
+                            .padding(horizontal = 8.dp, vertical = 5.dp)
+                            .size(width = 24.dp, height = 20.dp)
+                    )
+                }
                 Spacer(modifier = Modifier.width(10.dp))
-                VerticalDivider(
-                    color = Color(0xFFA49A91),
-                    modifier = Modifier.height(20.dp)
-                )
-                Spacer(modifier = Modifier.width(12.dp))
-                Text(
-                    text = "FORGE FITNESS",
-                    fontSize = 13.sp,
-                    letterSpacing = 2.1.sp,
-                    fontWeight = FontWeight.Black,
-                    color = ForgePalette.AuthInk
-                )
+                Column {
+                    Text(
+                        text = "FORGE FITNESS",
+                        fontSize = 13.sp,
+                        letterSpacing = 2.2.sp,
+                        fontWeight = FontWeight.Black,
+                        color = Color.White
+                    )
+                    Text(
+                        text = "CLIENT · TRAINER · OWNER",
+                        fontSize = 9.sp,
+                        letterSpacing = 1.4.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = ForgePalette.CrimsonTextBright
+                    )
+                }
             }
 
-            Spacer(modifier = Modifier.height(44.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
             Column(modifier = Modifier.widthIn(max = 224.dp)) {
                 Text(
                     text = if (signUp) "Create account" else "Welcome back",
                     fontFamily = ForgeDisplayFont,
-                    fontSize = 34.sp,
-                    lineHeight = 36.sp,
-                    fontWeight = FontWeight.Black,
-                    color = ForgePalette.AuthInk,
+                    fontSize = 29.sp,
+                    lineHeight = 33.sp,
+                    maxLines = 1,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Color.White,
                     modifier = Modifier.semantics { heading() }
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
                     text = if (signUp) {
-                        "Start training and track your progress with Forge."
+                        "Join your performance lab, guided video workouts, and nutrition coach."
                     } else {
-                        "Log in to continue your training, track progress, and stay consistent."
+                        "Continue your training split, nutrition tracking, and coaching inbox."
                     },
-                    color = Color(0xFF514946),
-                    fontSize = 14.sp,
-                    lineHeight = 19.sp
+                    color = Color(0xFFB4B4BC),
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp
                 )
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy((-6).dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    listOf(
+                        R.drawable.img_portal_client_1796549625290 to "Client Portal",
+                        R.drawable.img_portal_trainer_1796549626631 to "Trainer Studio",
+                        R.drawable.img_portal_owner_1796549626316 to "Owner Console"
+                    ).forEach { (resId, desc) ->
+                        Image(
+                            painter = painterResource(id = resId),
+                            contentDescription = desc,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(26.dp)
+                                .clip(CircleShape)
+                                .border(1.5.dp, ForgePalette.CrimsonBorder, CircleShape)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Text(
+                        text = "Unified Portal Access",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = ForgePalette.AuthMuted
+                    )
+                }
             }
         }
     }
@@ -736,15 +807,16 @@ private fun AuthModeTab(
         onClick = onClick,
         enabled = enabled,
         shape = CircleShape,
-        color = if (selected) Color(0xFFFFFDFC) else Color.Transparent,
+        color = if (selected) ForgePalette.CrimsonPrimary else Color.Transparent,
+        border = if (selected) BorderStroke(1.dp, ForgePalette.CrimsonBorder) else null,
         modifier = modifier.height(44.dp)
     ) {
         Box(contentAlignment = Alignment.Center) {
             Text(
                 text = label,
-                color = if (selected) ForgePalette.AuthInk else ForgePalette.AuthMuted,
+                color = if (selected) Color.White else ForgePalette.AuthMuted,
                 fontSize = 15.sp,
-                fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold
             )
         }
     }
@@ -856,6 +928,7 @@ private fun SocialProviderButton(
             Image(
                 painter = painterResource(id = drawableRes),
                 contentDescription = label,
+                colorFilter = if (label.contains("Apple", ignoreCase = true)) ColorFilter.tint(Color.White) else null,
                 modifier = Modifier.size(22.dp)
             )
             Spacer(modifier = Modifier.width(14.dp))

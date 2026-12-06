@@ -1,6 +1,6 @@
 package com.opennutritracker.app.forge.ui.theme
 
-import androidx.compose.foundation.isSystemInDarkTheme
+import android.app.Activity
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
@@ -10,48 +10,97 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.ExperimentalTextApi
+import androidx.core.view.WindowCompat
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.opennutritracker.app.R
 import com.opennutritracker.app.domain.model.AppThemeMode
 
+/**
+ * FORGE FITNESS — Canonical Signature Crimson Design System
+ * Engineered from deep obsidian charcoal surfaces (#141414 -> #1C1C1C -> #262626 -> #333333),
+ * signature atmospheric crimson gradients (#9C2019 -> #45120F, #801B16, #AD2720),
+ * emerald performance completions (#078348), amber intermediate cues (#C99B43),
+ * and cool lavender stretch/recovery accents (#7561C8).
+ */
 object ForgePalette {
-    val CanvasLight = Color(0xFFF7F7F5)
-    val AuthCanvas = Color(0xFFFBF6F1)
-    val AuthInputFill = Color(0xFFFCF8F4)
-    val AuthSegmentBg = Color(0xFFEDE5DC)
+    // Signature Crimson Obsidian Surfaces (Primary Dark Mode)
+    val ObsidianBg = Color(0xFF141414)
+    val ObsidianSurface = Color(0xFF1C1C1C)
+    val ObsidianElevated = Color(0xFF262626)
+    val ObsidianPill = Color(0xFF333333)
+    val ObsidianBorder = Color(0xFF2E2E32)
+
+    // Crimson Accents & Atmospheric Glows
+    val CrimsonPrimary = Color(0xFF9C2019)
+    val CrimsonDeep = Color(0xFF45120F)
+    val CrimsonGlow = Color(0xFF801B16)
+    val CrimsonBorder = Color(0xFFAD2720)
+    val CrimsonMutedSurface = Color(0xFF291110)
+    val CrimsonTextBright = Color(0xFFFF6D64)
+
+    // Semantic Performance & Workout Discipline Tokens
+    val Emerald = Color(0xFF078348)
+    val EmeraldSoft = Color(0xFF0C2A1C)
+    val Amber = Color(0xFFC99B43)
+    val AmberSoft = Color(0xFF2B2210)
+    val Lavender = Color(0xFF7561C8)
+    val LavenderSoft = Color(0xFF1F1A33)
+    val CoolSky = Color(0xFF48A5EC)
+
+    // High-Contrast Crisp Ink & Legacy Compatible Aliases
+    val TextPrimaryObsidian = Color(0xFFF6F6F8)
+    val TextSecondaryObsidian = Color(0xFFA0A0A8)
+    val Charcoal = Color(0xFF141414)
+    val AuthCanvas = Color(0xFF141414)
+    val AuthInputFill = Color(0xFF1C1C1C)
+    val AuthSegmentBg = Color(0xFF262626)
+    val AuthBorder = Color(0xFF333333)
+    val AuthInk = Color(0xFFF6F6F8)
+    val AuthMuted = Color(0xFFA0A0A8)
+
+    val CanvasLight = Color(0xFFF6F4F3)
     val SurfaceLight = Color(0xFFFFFFFF)
-    val SurfaceMutedLight = Color(0xFFEEEEEC)
-    val BorderLight = Color(0xFFE6E6E2)
-    val AuthBorder = Color(0xFFCFC6BE)
-    val Charcoal = Color(0xFF161616)
-    val AuthInk = Color(0xFF24201F)
-    val AuthMuted = Color(0xFF605956)
-    val SecondaryInkLight = Color(0xFF6E6E6A)
-    val Lime = Color(0xFFD4F95A)
-    val AuthLime = Color(0xFFC1EB36)
-    val LimeSoft = Color(0xFFECF9B8)
-    val AccentInk = Color(0xFF4F660A)
+    val SurfaceMutedLight = Color(0xFFEBE6E4)
+    val BorderLight = Color(0xFFDDD6D3)
+    val SecondaryInkLight = Color(0xFF635A57)
 
-    val CanvasDark = Color(0xFF121310)
-    val SurfaceDark = Color(0xFF1B1D18)
-    val SurfaceMutedDark = Color(0xFF262922)
-    val BorderDark = Color(0xFF32352C)
-    val TextPrimaryDark = Color(0xFFF5F5F2)
-    val TextSecondaryDark = Color(0xFFA4A69E)
+    val Lime = CrimsonPrimary
+    val AuthLime = CrimsonPrimary
+    val LimeSoft = CrimsonMutedSurface
+    val AccentInk = CrimsonTextBright
+    val CanvasDark = ObsidianBg
+    val SurfaceDark = ObsidianSurface
+    val SurfaceMutedDark = ObsidianElevated
+    val BorderDark = ObsidianBorder
+    val TextPrimaryDark = TextPrimaryObsidian
+    val TextSecondaryDark = TextSecondaryObsidian
 
-    val ErrorBg = Color(0xFFFFE7E2)
-    val ErrorFg = Color(0xFF8A2622)
+    val ErrorBg = Color(0xFF3D1313)
+    val ErrorFg = Color(0xFFFF8C85)
+    val ErrorBgLight = Color(0xFFFFE7E5)
+    val ErrorFgLight = Color(0xFF9C2019)
+
+    val CrimsonCtaBrush = Brush.horizontalGradient(listOf(CrimsonPrimary, CrimsonDeep))
+    val AtmosphericHeaderBrush = Brush.verticalGradient(
+        listOf(Color(0x52801B16), Color(0x18801B16), ObsidianBg)
+    )
 }
 
 @Immutable
 data class ForgeSemanticColors(
+    // Preserved slots mapped to Crimson Design System tokens for instant ecosystem consistency
     val lime: Color,
     val limeSoft: Color,
     val accentInk: Color,
@@ -64,50 +113,95 @@ data class ForgeSemanticColors(
     val burned: Color,
     val completedDot: Color,
     val restDot: Color,
-    val isDark: Boolean
+    val isDark: Boolean,
+    // Dedicated Crimson Expansion tokens
+    val crimsonPrimary: Color = ForgePalette.CrimsonPrimary,
+    val crimsonDeep: Color = ForgePalette.CrimsonDeep,
+    val crimsonGlow: Color = ForgePalette.CrimsonGlow,
+    val crimsonBorder: Color = ForgePalette.CrimsonBorder,
+    val elevatedSurface: Color = ForgePalette.ObsidianElevated,
+    val pillSurface: Color = ForgePalette.ObsidianPill,
+    val emerald: Color = ForgePalette.Emerald,
+    val emeraldSoft: Color = ForgePalette.EmeraldSoft,
+    val amber: Color = ForgePalette.Amber,
+    val amberSoft: Color = ForgePalette.AmberSoft,
+    val lavender: Color = ForgePalette.Lavender,
+    val lavenderSoft: Color = ForgePalette.LavenderSoft
 )
 
 val LocalForgeColors = staticCompositionLocalOf {
     ForgeSemanticColors(
-        lime = ForgePalette.Lime,
-        limeSoft = ForgePalette.LimeSoft,
-        accentInk = ForgePalette.AccentInk,
-        surfaceMuted = ForgePalette.SurfaceMutedLight,
-        border = ForgePalette.BorderLight,
-        carbs = Color(0xFFB87410),
-        protein = Color(0xFF1F8E80),
-        fat = Color(0xFFD05536),
-        water = Color(0xFF2279B8),
-        burned = Color(0xFFC96818),
-        completedDot = Color(0xFF4F660A),
-        restDot = Color(0xFF8C8C84),
-        isDark = false
+        lime = ForgePalette.CrimsonPrimary,
+        limeSoft = ForgePalette.CrimsonMutedSurface,
+        accentInk = ForgePalette.CrimsonTextBright,
+        surfaceMuted = ForgePalette.ObsidianElevated,
+        border = ForgePalette.ObsidianBorder,
+        carbs = ForgePalette.Amber,
+        protein = ForgePalette.Emerald,
+        fat = ForgePalette.CrimsonTextBright,
+        water = ForgePalette.CoolSky,
+        burned = Color(0xFFF0994E),
+        completedDot = ForgePalette.Emerald,
+        restDot = Color(0xFF6B6B73),
+        isDark = true
     )
 }
 
+@OptIn(ExperimentalTextApi::class)
 val ForgeDisplayFont = FontFamily(
-    Font(R.font.poppins, FontWeight.Normal),
-    Font(R.font.poppins, FontWeight.Medium),
-    Font(R.font.poppins, FontWeight.SemiBold),
-    Font(R.font.poppins, FontWeight.Bold)
+    Font(
+        resId = R.font.plus_jakarta_sans,
+        weight = FontWeight.Normal,
+        variationSettings = FontVariation.Settings(FontVariation.weight(400))
+    ),
+    Font(
+        resId = R.font.plus_jakarta_sans,
+        weight = FontWeight.Medium,
+        variationSettings = FontVariation.Settings(FontVariation.weight(500))
+    ),
+    Font(
+        resId = R.font.plus_jakarta_sans,
+        weight = FontWeight.SemiBold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(600))
+    ),
+    Font(
+        resId = R.font.plus_jakarta_sans,
+        weight = FontWeight.Bold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(700))
+    ),
+    Font(
+        resId = R.font.plus_jakarta_sans,
+        weight = FontWeight.ExtraBold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(800))
+    )
 )
 
-val ForgeBodyFont = FontFamily(
-    Font(R.font.nunito, FontWeight.Normal),
-    Font(R.font.nunito, FontWeight.Medium),
-    Font(R.font.nunito, FontWeight.SemiBold),
-    Font(R.font.nunito, FontWeight.Bold)
+@OptIn(ExperimentalTextApi::class)
+val ForgeBodyFont = ForgeDisplayFont
+
+@OptIn(ExperimentalTextApi::class)
+val ForgeNumericFont = FontFamily(
+    Font(
+        resId = R.font.space_grotesk,
+        weight = FontWeight.Medium,
+        variationSettings = FontVariation.Settings(FontVariation.weight(500))
+    ),
+    Font(
+        resId = R.font.space_grotesk,
+        weight = FontWeight.Bold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(700))
+    )
 )
 
 private val ForgeTypography = Typography(
-    displayLarge = TextStyle(fontFamily = ForgeDisplayFont, fontWeight = FontWeight.Bold, fontSize = 34.sp, lineHeight = 40.sp),
-    headlineLarge = TextStyle(fontFamily = ForgeDisplayFont, fontWeight = FontWeight.Bold, fontSize = 26.sp, lineHeight = 32.sp),
+    displayLarge = TextStyle(fontFamily = ForgeDisplayFont, fontWeight = FontWeight.ExtraBold, fontSize = 32.sp, lineHeight = 38.sp, letterSpacing = (-0.5).sp),
+    headlineLarge = TextStyle(fontFamily = ForgeDisplayFont, fontWeight = FontWeight.Bold, fontSize = 26.sp, lineHeight = 32.sp, letterSpacing = (-0.3).sp),
     headlineMedium = TextStyle(fontFamily = ForgeDisplayFont, fontWeight = FontWeight.Bold, fontSize = 22.sp, lineHeight = 28.sp),
     headlineSmall = TextStyle(fontFamily = ForgeDisplayFont, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, lineHeight = 24.sp),
     titleLarge = TextStyle(fontFamily = ForgeDisplayFont, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, lineHeight = 24.sp),
     titleMedium = TextStyle(fontFamily = ForgeDisplayFont, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 22.sp),
     titleSmall = TextStyle(fontFamily = ForgeDisplayFont, fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 20.sp),
-    bodyLarge = TextStyle(fontFamily = ForgeBodyFont, fontWeight = FontWeight.Normal, fontSize = 16.sp, lineHeight = 22.sp),
+    bodyLarge = TextStyle(fontFamily = ForgeBodyFont, fontWeight = FontWeight.Normal, fontSize = 15.sp, lineHeight = 22.sp),
     bodyMedium = TextStyle(fontFamily = ForgeBodyFont, fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 20.sp),
     bodySmall = TextStyle(fontFamily = ForgeBodyFont, fontWeight = FontWeight.Normal, fontSize = 12.sp, lineHeight = 16.sp),
     labelLarge = TextStyle(fontFamily = ForgeBodyFont, fontWeight = FontWeight.Bold, fontSize = 14.sp, lineHeight = 18.sp),
@@ -116,22 +210,49 @@ private val ForgeTypography = Typography(
 )
 
 private val ForgeShapes = Shapes(
-    extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(12.dp),
+    extraSmall = RoundedCornerShape(10.dp),
+    small = RoundedCornerShape(14.dp),
     medium = RoundedCornerShape(18.dp),
     large = RoundedCornerShape(22.dp),
     extraLarge = RoundedCornerShape(28.dp)
 )
 
-private val ForgeLightScheme = lightColorScheme(
-    primary = ForgePalette.Charcoal,
+private val ForgeDarkScheme = darkColorScheme(
+    primary = ForgePalette.CrimsonPrimary,
     onPrimary = Color.White,
-    primaryContainer = ForgePalette.Lime,
-    onPrimaryContainer = ForgePalette.Charcoal,
-    secondary = ForgePalette.AccentInk,
+    primaryContainer = ForgePalette.CrimsonGlow,
+    onPrimaryContainer = Color.White,
+    secondary = ForgePalette.CrimsonPrimary,
     onSecondary = Color.White,
-    secondaryContainer = ForgePalette.LimeSoft,
-    onSecondaryContainer = ForgePalette.Charcoal,
+    secondaryContainer = Color(0xFF4F1411),
+    onSecondaryContainer = Color(0xFFFFD8D5),
+    tertiary = ForgePalette.Lavender,
+    onTertiary = Color.White,
+    tertiaryContainer = ForgePalette.LavenderSoft,
+    onTertiaryContainer = Color(0xFFE0D9FF),
+    background = ForgePalette.ObsidianBg,
+    onBackground = ForgePalette.TextPrimaryObsidian,
+    surface = ForgePalette.ObsidianSurface,
+    onSurface = ForgePalette.TextPrimaryObsidian,
+    surfaceVariant = ForgePalette.ObsidianElevated,
+    onSurfaceVariant = ForgePalette.TextSecondaryObsidian,
+    outline = ForgePalette.ObsidianBorder,
+    outlineVariant = ForgePalette.ObsidianPill,
+    error = Color(0xFFFF7A73),
+    onError = Color(0xFF3C0906),
+    errorContainer = ForgePalette.ErrorBg,
+    onErrorContainer = ForgePalette.ErrorFg
+)
+
+private val ForgeLightScheme = lightColorScheme(
+    primary = ForgePalette.CrimsonPrimary,
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFFFFDAD6),
+    onPrimaryContainer = ForgePalette.CrimsonDeep,
+    secondary = ForgePalette.Emerald,
+    onSecondary = Color.White,
+    secondaryContainer = Color(0xFFD1FAE5),
+    onSecondaryContainer = Color(0xFF064E3B),
     background = ForgePalette.CanvasLight,
     onBackground = ForgePalette.Charcoal,
     surface = ForgePalette.SurfaceLight,
@@ -140,33 +261,10 @@ private val ForgeLightScheme = lightColorScheme(
     onSurfaceVariant = ForgePalette.SecondaryInkLight,
     outline = ForgePalette.BorderLight,
     outlineVariant = ForgePalette.BorderLight,
-    error = ForgePalette.ErrorFg,
+    error = ForgePalette.ErrorFgLight,
     onError = Color.White,
-    errorContainer = ForgePalette.ErrorBg,
-    onErrorContainer = ForgePalette.ErrorFg
-)
-
-private val ForgeDarkScheme = darkColorScheme(
-    primary = ForgePalette.Lime,
-    onPrimary = ForgePalette.Charcoal,
-    primaryContainer = ForgePalette.Lime,
-    onPrimaryContainer = ForgePalette.Charcoal,
-    secondary = Color(0xFF9AC72A),
-    onSecondary = ForgePalette.Charcoal,
-    secondaryContainer = Color(0xFF283314),
-    onSecondaryContainer = ForgePalette.LimeSoft,
-    background = ForgePalette.CanvasDark,
-    onBackground = ForgePalette.TextPrimaryDark,
-    surface = ForgePalette.SurfaceDark,
-    onSurface = ForgePalette.TextPrimaryDark,
-    surfaceVariant = ForgePalette.SurfaceMutedDark,
-    onSurfaceVariant = ForgePalette.TextSecondaryDark,
-    outline = ForgePalette.BorderDark,
-    outlineVariant = ForgePalette.BorderDark,
-    error = Color(0xFFF28B82),
-    onError = Color(0xFF3C0906),
-    errorContainer = Color(0xFF53201C),
-    onErrorContainer = Color(0xFFFFDAD6)
+    errorContainer = ForgePalette.ErrorBgLight,
+    onErrorContainer = ForgePalette.ErrorFgLight
 )
 
 @Composable
@@ -174,44 +272,62 @@ fun ForgeTheme(
     themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     content: @Composable () -> Unit
 ) {
+    // Cinematic Obsidian Crimson is the default signature aesthetic unless LIGHT is explicitly selected
     val dark = when (themeMode) {
-        AppThemeMode.SYSTEM -> isSystemInDarkTheme()
         AppThemeMode.LIGHT -> false
-        AppThemeMode.DARK -> true
+        AppThemeMode.DARK, AppThemeMode.SYSTEM -> true
     }
 
     val semantics = if (dark) {
         ForgeSemanticColors(
-            lime = ForgePalette.Lime,
-            limeSoft = Color(0xFF2C3815),
-            accentInk = ForgePalette.Lime,
-            surfaceMuted = ForgePalette.SurfaceMutedDark,
-            border = ForgePalette.BorderDark,
-            carbs = Color(0xFFE5A93C),
-            protein = Color(0xFF57C5B6),
-            fat = Color(0xFFEC846A),
-            water = Color(0xFF62AEEC),
-            burned = Color(0xFFF0994E),
-            completedDot = ForgePalette.Lime,
-            restDot = Color(0xFF8A8E83),
+            lime = ForgePalette.CrimsonPrimary,
+            limeSoft = ForgePalette.CrimsonMutedSurface,
+            accentInk = ForgePalette.CrimsonTextBright,
+            surfaceMuted = ForgePalette.ObsidianElevated,
+            border = ForgePalette.ObsidianBorder,
+            carbs = ForgePalette.Amber,
+            protein = Color(0xFF34D399),
+            fat = ForgePalette.CrimsonTextBright,
+            water = ForgePalette.CoolSky,
+            burned = Color(0xFFF59E0B),
+            completedDot = ForgePalette.Emerald,
+            restDot = Color(0xFF6B6B73),
             isDark = true
         )
     } else {
         ForgeSemanticColors(
-            lime = ForgePalette.Lime,
-            limeSoft = ForgePalette.LimeSoft,
-            accentInk = ForgePalette.AccentInk,
+            lime = ForgePalette.CrimsonPrimary,
+            limeSoft = Color(0xFFFCE7E6),
+            accentInk = ForgePalette.CrimsonPrimary,
             surfaceMuted = ForgePalette.SurfaceMutedLight,
             border = ForgePalette.BorderLight,
-            carbs = Color(0xFFB87410),
-            protein = Color(0xFF1F8E80),
-            fat = Color(0xFFD05536),
-            water = Color(0xFF2279B8),
-            burned = Color(0xFFC96818),
-            completedDot = ForgePalette.AccentInk,
-            restDot = Color(0xFF8C8C84),
-            isDark = false
+            carbs = Color(0xFFB47812),
+            protein = ForgePalette.Emerald,
+            fat = ForgePalette.CrimsonPrimary,
+            water = Color(0xFF1D6FA8),
+            burned = Color(0xFFC25E00),
+            completedDot = ForgePalette.Emerald,
+            restDot = Color(0xFF8C8582),
+            isDark = false,
+            elevatedSurface = Color(0xFFF3EEEC),
+            pillSurface = Color(0xFFE7DFDC),
+            emeraldSoft = Color(0xFFE3F5EC),
+            amberSoft = Color(0xFFFAF0DA),
+            lavenderSoft = Color(0xFFECE9FA)
         )
+    }
+
+    val view = LocalView.current
+    if (!view.isInEditMode) {
+        SideEffect {
+            val window = (view.context as? Activity)?.window
+            if (window != null) {
+                WindowCompat.getInsetsController(window, view).apply {
+                    isAppearanceLightStatusBars = !dark
+                    isAppearanceLightNavigationBars = !dark
+                }
+            }
+        }
     }
 
     CompositionLocalProvider(LocalForgeColors provides semantics) {

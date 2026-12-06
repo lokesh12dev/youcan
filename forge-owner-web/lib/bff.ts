@@ -134,7 +134,13 @@ export function resolveSafeOwnerProxyUrl(
     cleanSegments.push(rawSeg);
   }
 
-  if (cleanSegments[0] !== 'owner') {
+  const isOwnerRoute = cleanSegments[0] === 'owner';
+  const isOwnerIntelRoute =
+    cleanSegments[0] === 'intelligence' &&
+    cleanSegments[1] === 'owner' &&
+    cleanSegments.length >= 3;
+
+  if (!isOwnerRoute && !isOwnerIntelRoute) {
     return { ok: false, status: 403, message: 'Proxy path restricted to Owner OS routes.' };
   }
 
@@ -148,10 +154,12 @@ export function resolveSafeOwnerProxyUrl(
     return { ok: false, status: 403, message: 'Cross-origin backend proxy target denied.' };
   }
   const ownerPrefix = `${basePrefix}/owner`;
-  if (
-    resolved.pathname !== ownerPrefix &&
-    !resolved.pathname.startsWith(`${ownerPrefix}/`)
-  ) {
+  const intelOwnerPrefix = `${basePrefix}/intelligence/owner`;
+  const withinOwnerBoundary =
+    resolved.pathname === ownerPrefix ||
+    resolved.pathname.startsWith(`${ownerPrefix}/`) ||
+    resolved.pathname.startsWith(`${intelOwnerPrefix}/`);
+  if (!withinOwnerBoundary) {
     return { ok: false, status: 403, message: 'Resolved proxy path escapes Owner boundary.' };
   }
 

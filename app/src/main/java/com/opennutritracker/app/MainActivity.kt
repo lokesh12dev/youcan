@@ -165,7 +165,7 @@ private fun ForgeMainShell(vm: ForgeViewModel) {
                         label = { Text(tab.label) },
                         colors = NavigationBarItemDefaults.colors(
                             indicatorColor = forge.lime,
-                            selectedIconColor = Color(0xFF161616),
+                            selectedIconColor = Color.White,
                             selectedTextColor = cs.onSurface,
                             unselectedIconColor = cs.onSurfaceVariant,
                             unselectedTextColor = cs.onSurfaceVariant
@@ -210,14 +210,23 @@ private fun ForgeMainShell(vm: ForgeViewModel) {
                     onSearchRemoteFoods = vm::searchRemoteFoods,
                     onLogMeal = vm::logMeal,
                     onQuickAddFood = vm::quickAddFood,
-                    onDeleteIntake = vm::deleteIntake
+                    onDeleteIntake = vm::deleteIntake,
+                    mediaOkHttpClient = vm.mediaHttpClient()
                 )
                 ForgeTab.EXERCISES -> ForgeExercisesTab(
                     state = state,
                     onLoadExercises = vm::loadExercises,
                     onSubmitFeedback = vm::submitExerciseFeedback,
                     onToggleFavorite = vm::toggleFavoriteExercise,
-                    onAddCustomExercise = vm::addCustomExercise
+                    onAddCustomExercise = vm::addCustomExercise,
+                    onAddExerciseToWorkout = { ex ->
+                        vm.startOrAppendExerciseWorkout(
+                            exerciseName = ex.name,
+                            muscleGroup = ex.muscleGroup.ifBlank { ex.section }
+                        )
+                        activeOverlay = ForgeOverlay.LIVE_RUNNER
+                    },
+                    mediaOkHttpClient = vm.mediaHttpClient()
                 )
                 ForgeTab.LEARN -> ForgeLearnTab(
                     state = state,
@@ -231,6 +240,7 @@ private fun ForgeMainShell(vm: ForgeViewModel) {
                     onSelectTrainerPeer = vm::selectTrainerPeer,
                     onSendSpaceMessage = { peerId, body -> vm.sendSpaceMessage(peerId, body, "TEXT") },
                     onSendTypedSpaceMessage = vm::sendSpaceMessage,
+                    onSendRichSpaceMessage = vm::sendRichSpaceMessage,
                     onShareFoodSummary = vm::shareAuthorizedFoodDiarySummary,
                     onUploadCoachingPhoto = { uri, _ -> vm.uploadPickedMedia(uri, "COACHING_ATTACHMENT") },
                     onAllocatePlan = vm::allocateTrainerPlan,
@@ -301,7 +311,8 @@ private fun ForgeMainShell(vm: ForgeViewModel) {
                     onDiscardDraft = {
                         vm.discardDraft()
                         activeOverlay = ForgeOverlay.NONE
-                    }
+                    },
+                    mediaOkHttpClient = vm.mediaHttpClient()
                 )
             } else {
                 activeOverlay = ForgeOverlay.NONE

@@ -42,7 +42,7 @@ class AuthHeader extends StatelessWidget {
                         gradient: LinearGradient(
                           begin: Alignment.topRight,
                           end: Alignment.bottomLeft,
-                          colors: [const Color(0xFFE1F58A), background],
+                          colors: [const Color(0xFFAD2720), background],
                         ),
                       ),
                     ),
@@ -81,7 +81,7 @@ class AuthHeader extends StatelessWidget {
                   const SizedBox(width: 10),
                   const SizedBox(
                     height: 20,
-                    child: VerticalDivider(color: Color(0xFFA49A91), width: 1),
+                    child: VerticalDivider(color: Color(0xFF3A3A40), width: 1),
                   ),
                   const SizedBox(width: 12),
                   const Flexible(
@@ -91,7 +91,7 @@ class AuthHeader extends StatelessWidget {
                         fontSize: 13,
                         letterSpacing: 2.1,
                         fontWeight: FontWeight.w900,
-                        color: Color(0xFF24201F),
+                        color: Color(0xFFF5F5F7),
                       ),
                     ),
                   ),
@@ -108,7 +108,7 @@ class AuthHeader extends StatelessWidget {
                       child: Text(
                         signUp ? 'Create account' : 'Welcome back',
                         style: const TextStyle(
-                          color: Color(0xFF24201F),
+                          color: Color(0xFFF5F5F7),
                           fontSize: 34,
                           height: 1.05,
                           fontWeight: FontWeight.w900,
@@ -122,7 +122,7 @@ class AuthHeader extends StatelessWidget {
                           ? 'Start training and track your progress with Forge.'
                           : 'Log in to continue your training, track progress, and stay consistent.',
                       style: const TextStyle(
-                        color: Color(0xFF514946),
+                        color: Color(0xFFA1A1AA),
                         fontSize: 14,
                         fontWeight: FontWeight.w500,
                         height: 1.38,

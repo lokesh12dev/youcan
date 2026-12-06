@@ -206,7 +206,7 @@ class _AiFormCoachScreenState extends State<AiFormCoachScreen> {
         actions: [
           TextButton(
             onPressed: _finishAndSaveSet,
-            child: const Text('Finish', style: TextStyle(color: ForgeColors.lime, fontWeight: FontWeight.w800)),
+            child: const Text('Finish', style: TextStyle(color: ForgeColors.crimsonGlow, fontWeight: FontWeight.w800)),
           ),
         ],
       ),
@@ -228,7 +228,7 @@ class _AiFormCoachScreenState extends State<AiFormCoachScreen> {
                   selectedColor: ForgeColors.lime,
                   labelStyle: TextStyle(
                     fontWeight: FontWeight.w700,
-                    color: selected ? ForgeColors.charcoal : Colors.white,
+                    color: selected ? ForgeColors.onAccent : Colors.white,
                   ),
                   backgroundColor: Colors.white12,
                   onSelected: (_) => _switchExercise(ex),

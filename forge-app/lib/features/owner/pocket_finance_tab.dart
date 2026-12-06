@@ -295,7 +295,7 @@ class _PocketFinanceTabState extends State<PocketFinanceTab> {
           FilledButton(
             style: FilledButton.styleFrom(
               backgroundColor: ForgeColors.lime,
-              foregroundColor: ForgeColors.charcoal,
+              foregroundColor: ForgeColors.onAccent,
             ),
             onPressed: () async {
               final raw = amtCtrl.text.trim();
@@ -528,7 +528,7 @@ class _PocketFinanceTabState extends State<PocketFinanceTab> {
         labelStyle: TextStyle(
           fontSize: 12,
           fontWeight: FontWeight.w700,
-          color: active ? ForgeColors.charcoal : null,
+          color: active ? ForgeColors.onAccent : null,
         ),
         onSelected: (_) => setState(() => _subIndex = index),
       ),
@@ -687,7 +687,7 @@ class _PocketFinanceTabState extends State<PocketFinanceTab> {
             FilledButton.icon(
               style: FilledButton.styleFrom(
                 backgroundColor: ForgeColors.lime,
-                foregroundColor: ForgeColors.charcoal,
+                foregroundColor: ForgeColors.onAccent,
               ),
               onPressed: _offline ? null : _showQuickExpenseDialog,
               icon: const Icon(Icons.add_circle_outline),
@@ -804,7 +804,14 @@ class _PocketFinanceTabState extends State<PocketFinanceTab> {
               (i) => Padding(
                 padding: const EdgeInsets.only(right: 6),
                 child: ChoiceChip(
-                  label: Text(labels[i], style: const TextStyle(fontSize: 11)),
+                  label: Text(
+                    labels[i],
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: safeStmtIdx == i ? ForgeColors.onAccent : null,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
                   selected: safeStmtIdx == i,
                   selectedColor: ForgeColors.lime,
                   onSelected: (_) => setState(() => _stmtIndex = i),

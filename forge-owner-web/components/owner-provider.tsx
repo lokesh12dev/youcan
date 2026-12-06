@@ -59,7 +59,7 @@ export function OwnerProvider({ children }: { children: React.ReactNode }) {
   const [activeOrgId, setActiveOrgIdState] = useState<string>('');
   const [activeBranchId, setActiveBranchIdState] = useState<string>('');
   const [activeLegalEntityId, setActiveLegalEntityIdState] = useState<string>('');
-  const [theme, setTheme] = useState<'light' | 'dark'>('light');
+  const [theme, setTheme] = useState<'light' | 'dark'>('dark');
   const [initializing, setInitializing] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
   const [featureDisabled, setFeatureDisabled] = useState(false);
@@ -147,7 +147,7 @@ export function OwnerProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const storedTheme =
       typeof localStorage !== 'undefined' ? localStorage.getItem(THEME_KEY) : null;
-    applyTheme(storedTheme === 'dark' ? 'dark' : 'light');
+    applyTheme(storedTheme === 'light' ? 'light' : 'dark');
 
     // Clean up any legacy client-side JWT token stored in localStorage from Phase 1
     if (typeof localStorage !== 'undefined') {

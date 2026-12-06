@@ -56,7 +56,7 @@ export class ExercisesController {
 
     return this.prisma.exercise.findMany({
       where: {
-        ...(section ? { section } : {}),
+        ...(section ? { section: { contains: section, mode: 'insensitive' } } : {}),
         ...(muscleSection ? { muscleSection: { contains: muscleSection, mode: 'insensitive' } } : {}),
         ...(equipment ? { equipment: { contains: equipment, mode: 'insensitive' } } : {}),
         ...(difficulty ? { difficulty } : {}),
@@ -67,7 +67,7 @@ export class ExercisesController {
           ? {
               mediaAssets: {
                 some: {
-                  mediaType: 'VIDEO',
+                  mediaType: { equals: 'VIDEO', mode: 'insensitive' },
                   reviewStatus: 'APPROVED',
                   playbackStatus: 'VERIFIED',
                 },

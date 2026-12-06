@@ -102,13 +102,23 @@ data class TrainerRosterClient(
     val planName: String?
 )
 
+data class MemberCoachItem(
+    val membershipId: String,
+    val gymId: String,
+    val gymName: String,
+    val trainerId: String,
+    val trainerName: String
+)
+
 data class SpaceMessageItem(
     val id: String,
     val senderId: String,
     val receiverId: String,
     val type: String,
     val body: String,
-    val createdAt: String
+    val createdAt: String,
+    val readAt: String? = null,
+    val metadataJson: String? = null
 )
 
 data class OwnerBranchSummary(
@@ -366,20 +376,41 @@ object ForgeWorkspaceParser {
         }
     }
 
-    fun parseSpaceMessages(raw: String): List<SpaceMessageItem> {
+    fun parseMemberCoaches(raw: String): List<MemberCoachItem> {
         val arr = json.parseToJsonElement(raw).jsonArray
-        return arr.map { el ->
+        return arr.mapNotNull { el ->
             val obj = el.jsonObject
-            SpaceMessageItem(
-                id = obj.str("id"),
-                senderId = obj.str("senderId"),
-                receiverId = obj.str("receiverId"),
-                type = obj.str("type", "TEXT"),
-                body = obj.str("body"),
-                createdAt = obj.str("createdAt")
+            val trainerId = obj.str("trainerId")
+            if (trainerId.isBlank()) return@mapNotNull null
+            MemberCoachItem(
+                membershipId = obj.str("membershipId"),
+                gymId = obj.str("gymId"),
+                gymName = obj.str("gymName", "Gym"),
+                trainerId = trainerId,
+                trainerName = obj.str("trainerName", "Coach")
             )
         }
     }
+
+    fun parseSingleSpaceMessage(raw: String): SpaceMessageItem =
+        parseSpaceMessageObj(json.parseToJsonElement(raw).jsonObject)
+
+    fun parseSpaceMessages(raw: String): List<SpaceMessageItem> {
+        val arr = json.parseToJsonElement(raw).jsonArray
+        return arr.map { el -> parseSpaceMessageObj(el.jsonObject) }
+    }
+
+    private fun parseSpaceMessageObj(obj: JsonObject): SpaceMessageItem =
+        SpaceMessageItem(
+            id = obj.str("id"),
+            senderId = obj.str("senderId"),
+            receiverId = obj.str("receiverId"),
+            type = obj.str("type", "TEXT"),
+            body = obj.str("body"),
+            createdAt = obj.str("createdAt"),
+            readAt = obj.optStr("readAt"),
+            metadataJson = obj.optStr("metadataJson")
+        )
 
     fun parseOwnerContext(raw: String): List<OwnerWorkspaceContextItem> {
         val root = json.parseToJsonElement(raw).jsonObject

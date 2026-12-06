@@ -26,7 +26,17 @@ import {
   ConversationSummaryDto,
   MessageTemplateDto,
 } from '@/lib/communication-api';
+import { crmApi } from '@/lib/crm-api';
 import { SendToWhatsappModal, SendWhatsappDocTarget } from './SendToWhatsappModal';
+import {
+  ConversationTagBar,
+  interpolateQuickReply,
+  parseTagsJson,
+  PRESET_INBOX_TAGS,
+  useOrgQuickReplies,
+  WacrmQuickReply,
+  WacrmQuickReplyStrip,
+} from './WacrmQuickReplies';
 
 function stateBadgeStatus(state: string): 'ACTIVE' | 'SETUP' | 'PAUSED' | 'DENIED' | 'UNCONFIGURED' {
   if (state === 'DELIVERED' || state === 'READ' || state === 'SENT' || state === 'PROVIDER_ACCEPTED') return 'ACTIVE';
@@ -88,6 +98,13 @@ export function InboxWorkspacePanel({
   const [simName, setSimName] = useState('Surya Prakash');
   const [simBody, setSimBody] = useState('Hi, what is the fee for three months?');
   const [simBranchId, setSimBranchId] = useState('');
+  const [tagSaving, setTagSaving] = useState(false);
+
+  const {
+    replies: quickReplies,
+    addCustomReply,
+    removeCustomReply,
+  } = useOrgQuickReplies(orgId);
   const [simBusy, setSimBusy] = useState(false);
 
   // Send Financial Doc from Inbox context
@@ -254,6 +271,43 @@ export function InboxWorkspacePanel({
 
   const activeConv = detail?.conversation;
 
+  const handleSelectQuickReply = (qr: WacrmQuickReply) => {
+    const contactName = activeConv?.contact?.fullName || activeConv?.title || 'Member';
+    const branchName = activeConv?.branch?.name || branches[0]?.name || 'FORGE Fitness';
+    setComposerText(interpolateQuickReply(qr.contentText, { memberName: contactName, branchName }));
+    setInternalNoteMode(false);
+  };
+
+  const handleToggleTag = async (tagCode: string) => {
+    if (!activeConv || !canResolve) return;
+    const current = parseTagsJson(activeConv.tagsJson);
+    const exists = current.includes(tagCode);
+    const next = exists ? current.filter((t) => t !== tagCode) : [...current, tagCode];
+    setTagSaving(true);
+    try {
+      await communicationApi.updateConversation(orgId, activeConv.id, { tags: next });
+      if (!exists && activeConv.lead?.id) {
+        const preset = PRESET_INBOX_TAGS.find((p) => p.code === tagCode);
+        try {
+          const crmTag = await crmApi.upsertTag(orgId, {
+            code: tagCode,
+            label: preset?.label ?? tagCode.replace(/_/g, ' '),
+            colorHex: preset?.colorHex ?? '#9C2019',
+          });
+          await crmApi.attachTagToLead(orgId, activeConv.lead.id, crmTag.id);
+        } catch {
+          // CRM tag sync is best-effort alongside thread tagging
+        }
+      }
+      pushToast(exists ? `Removed tag ${tagCode}` : `Applied tag ${tagCode}`, 'success');
+      await Promise.all([loadDetail(activeConv.id), loadConversations()]);
+    } catch (err: unknown) {
+      pushToast(err instanceof ApiClientError ? err.message : 'Unable to update conversation tags.', 'error');
+    } finally {
+      setTagSaving(false);
+    }
+  };
+
   return (
     <div>
       {/* Mobile Column Switcher */}
@@ -324,10 +378,10 @@ export function InboxWorkspacePanel({
             ))}
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: 6, minWidth: 0 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr)', gap: 6, minWidth: 0 }}>
             <select
               className="forge-select"
-              style={{ fontSize: 11, padding: '5px 8px', minWidth: 0, width: '100%' }}
+              style={{ fontSize: 11, padding: '5px 6px', minWidth: 0, width: '100%' }}
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as 'OPEN' | 'RESOLVED' | '')}
             >
@@ -337,7 +391,17 @@ export function InboxWorkspacePanel({
             </select>
             <select
               className="forge-select"
-              style={{ fontSize: 11, padding: '5px 8px', minWidth: 0, width: '100%' }}
+              style={{ fontSize: 11, padding: '5px 6px', minWidth: 0, width: '100%' }}
+              value={channelFilter}
+              onChange={(e) => setChannelFilter(e.target.value as 'ALL' | 'WHATSAPP_OPENWA' | 'INSTAGRAM_META')}
+            >
+              <option value="ALL">All Channels</option>
+              <option value="WHATSAPP_OPENWA">WhatsApp</option>
+              <option value="INSTAGRAM_META">Instagram</option>
+            </select>
+            <select
+              className="forge-select"
+              style={{ fontSize: 11, padding: '5px 6px', minWidth: 0, width: '100%' }}
               value={branchFilter}
               onChange={(e) => setBranchFilter(e.target.value)}
             >
@@ -381,7 +445,7 @@ export function InboxWorkspacePanel({
                             padding: '1px 7px',
                             borderRadius: 999,
                             backgroundColor: 'var(--forge-accent)',
-                            color: '#111210',
+                            color: 'var(--forge-on-accent)',
                             fontSize: 10,
                             fontWeight: 900,
                           }}
@@ -412,6 +476,24 @@ export function InboxWorkspacePanel({
                       />
                       {c.categoryTag ? <StatusBadge status="SETUP" label={c.categoryTag} /> : null}
                       {c.requiresOptOutReview ? <StatusBadge status="DENIED" label="OPT-OUT REVIEW" /> : null}
+                      {parseTagsJson(c.tagsJson)
+                        .slice(0, 3)
+                        .map((tag) => (
+                          <span
+                            key={tag}
+                            style={{
+                              padding: '2px 7px',
+                              borderRadius: 999,
+                              fontSize: 10,
+                              fontWeight: 700,
+                              backgroundColor: 'var(--forge-lime-soft)',
+                              color: '#ffffff',
+                              border: '1px solid rgba(255, 109, 100, 0.25)',
+                            }}
+                          >
+                            {tag}
+                          </span>
+                        ))}
                     </div>
                   </button>
                 );
@@ -536,11 +618,13 @@ export function InboxWorkspacePanel({
                         borderRadius: 12,
                         border: m.isInternalNote
                           ? '1px dashed var(--forge-warning)'
-                          : '1px solid var(--forge-border)',
-                        backgroundColor: m.isInternalNote
-                          ? 'rgba(234, 179, 8, 0.08)'
                           : isOut
-                            ? 'var(--forge-surface-muted)'
+                            ? '1px solid rgba(255, 109, 100, 0.28)'
+                            : '1px solid var(--forge-border)',
+                        backgroundColor: m.isInternalNote
+                          ? 'rgba(201, 155, 67, 0.12)'
+                          : isOut
+                            ? 'rgba(156, 32, 25, 0.2)'
                             : 'var(--forge-bg)',
                       }}
                     >
@@ -734,6 +818,16 @@ export function InboxWorkspacePanel({
                   </div>
                 </div>
 
+                {!internalNoteMode && canWrite ? (
+                  <WacrmQuickReplyStrip
+                    replies={quickReplies}
+                    composerText={composerText}
+                    onSelectReply={handleSelectQuickReply}
+                    onAddReply={addCustomReply}
+                    onDeleteReply={removeCustomReply}
+                  />
+                ) : null}
+
                 {replyToId ? (
                   <div style={{ fontSize: 11, color: 'var(--forge-ink-muted)', display: 'flex', justifyContent: 'space-between' }}>
                     <span>Quoting message ID {replyToId.slice(-6)}</span>
@@ -759,7 +853,7 @@ export function InboxWorkspacePanel({
                     placeholder={
                       internalNoteMode
                         ? 'Write private internal staff note (never sent externally)...'
-                        : 'Type WhatsApp reply or pick an EN/TA template...'
+                        : 'Type WhatsApp reply, type / for quick replies, or pick an EN/TA template...'
                     }
                     value={composerText}
                     onChange={(e) => setComposerText(e.target.value)}
@@ -804,11 +898,19 @@ export function InboxWorkspacePanel({
                 </div>
               </div>
 
+              <ConversationTagBar
+                activeTags={parseTagsJson(activeConv.tagsJson)}
+                canEdit={canResolve}
+                busy={tagSaving}
+                hasLinkedLead={Boolean(activeConv.lead?.id)}
+                onToggleTag={(code) => void handleToggleTag(code)}
+              />
+
               {activeConv.lead ? (
                 <div style={{ borderTop: '1px solid var(--forge-border)', paddingTop: 10 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <h4 style={{ margin: 0, fontSize: 13, fontWeight: 800 }}>Linked CRM Lead</h4>
-                    <Link href="/owner/crm" style={{ fontSize: 11, fontWeight: 700, textDecoration: 'underline' }}>
+                    <Link href="/owner/crm" style={{ fontSize: 11, fontWeight: 700, textDecoration: 'underline', color: 'var(--forge-accent-glow)' }}>
                       Open CRM
                     </Link>
                   </div>

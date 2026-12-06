@@ -181,7 +181,15 @@ class _WorkoutHistoryScreenState extends State<WorkoutHistoryScreen> {
                 scrollDirection: Axis.horizontal,
                 children: [
                   ChoiceChip(
-                    label: const Text('All'),
+                    label: Text(
+                      'All',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        color: _filterCategory == null
+                            ? ForgeColors.onAccent
+                            : ForgeColors.charcoal,
+                      ),
+                    ),
                     selected: _filterCategory == null,
                     selectedColor: ForgeColors.lime,
                     onSelected: (_) => setState(() => _filterCategory = null),
@@ -191,7 +199,15 @@ class _WorkoutHistoryScreenState extends State<WorkoutHistoryScreen> {
                     (cat) => Padding(
                       padding: const EdgeInsets.only(right: 6),
                       child: ChoiceChip(
-                        label: Text(cat.label),
+                        label: Text(
+                          cat.label,
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            color: _filterCategory == cat
+                                ? ForgeColors.onAccent
+                                : ForgeColors.charcoal,
+                          ),
+                        ),
                         selected: _filterCategory == cat,
                         selectedColor: ForgeColors.lime,
                         onSelected: (_) =>

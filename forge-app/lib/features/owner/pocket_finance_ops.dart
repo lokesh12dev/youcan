@@ -208,7 +208,7 @@ class _PocketFinanceOpsViewState extends State<PocketFinanceOpsView> {
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: ForgeColors.lime, foregroundColor: ForgeColors.charcoal),
+            style: FilledButton.styleFrom(backgroundColor: ForgeColors.lime, foregroundColor: ForgeColors.onAccent),
             onPressed: () async {
               if (nameCtrl.text.trim().length < 2) return;
               try {
@@ -301,7 +301,7 @@ class _PocketFinanceOpsViewState extends State<PocketFinanceOpsView> {
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
             FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: ForgeColors.lime, foregroundColor: ForgeColors.charcoal),
+              style: FilledButton.styleFrom(backgroundColor: ForgeColors.lime, foregroundColor: ForgeColors.onAccent),
               onPressed: () async {
                 try {
                   await widget.api.createFinanceInvoice(widget.orgId, {
@@ -432,7 +432,7 @@ class _PocketFinanceOpsViewState extends State<PocketFinanceOpsView> {
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: ForgeColors.lime, foregroundColor: ForgeColors.charcoal),
+            style: FilledButton.styleFrom(backgroundColor: ForgeColors.lime, foregroundColor: ForgeColors.onAccent),
             onPressed: () async {
               try {
                 final paise = _decimalToPaiseStr(amtCtrl.text);
@@ -581,7 +581,7 @@ class _PocketFinanceOpsViewState extends State<PocketFinanceOpsView> {
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
             FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: ForgeColors.lime, foregroundColor: ForgeColors.charcoal),
+              style: FilledButton.styleFrom(backgroundColor: ForgeColors.lime, foregroundColor: ForgeColors.onAccent),
               onPressed: () async {
                 try {
                   await widget.api.createFinanceExpense(widget.orgId, {
@@ -702,7 +702,7 @@ class _PocketFinanceOpsViewState extends State<PocketFinanceOpsView> {
           children: [
             if (widget.hasPermission('CUSTOMER_CREATE'))
               FilledButton.icon(
-                style: FilledButton.styleFrom(backgroundColor: ForgeColors.lime, foregroundColor: ForgeColors.charcoal),
+                style: FilledButton.styleFrom(backgroundColor: ForgeColors.lime, foregroundColor: ForgeColors.onAccent),
                 onPressed: _offline ? null : _showAddClientDialog,
                 icon: const Icon(Icons.person_add_alt_1, size: 16),
                 label: const Text('Add Client'),

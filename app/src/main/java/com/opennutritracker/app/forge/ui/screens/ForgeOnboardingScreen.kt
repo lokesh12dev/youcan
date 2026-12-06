@@ -2,9 +2,13 @@ package com.opennutritracker.app.forge.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -58,20 +62,30 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.opennutritracker.app.R
 import com.opennutritracker.app.domain.calc.BMICalc
 import com.opennutritracker.app.forge.data.ForgeMediaHelper
 import com.opennutritracker.app.forge.model.ForgeExperienceLevel
 import com.opennutritracker.app.forge.model.ForgeOnboardingGoal
 import com.opennutritracker.app.forge.model.ForgeOnboardingProfile
+import com.opennutritracker.app.forge.ui.components.ForgeAtmosphericBackdrop
+import com.opennutritracker.app.forge.ui.components.ForgeSelectableCrimsonCard
+import com.opennutritracker.app.forge.ui.theme.ForgeDisplayFont
+import com.opennutritracker.app.forge.ui.theme.ForgeNumericFont
+import com.opennutritracker.app.forge.ui.theme.ForgePalette
 import com.opennutritracker.app.forge.ui.theme.LocalForgeColors
+import kotlin.math.roundToInt
 
 private val EQUIPMENT_CHOICES = listOf(
     "Dumbbells",
@@ -158,8 +172,7 @@ fun ForgeOnboardingScreen(
         }
     }
 
-    Surface(
-        color = cs.background,
+    ForgeAtmosphericBackdrop(
         modifier = Modifier
             .fillMaxSize()
             .windowInsetsPadding(WindowInsets.safeDrawing)
@@ -179,24 +192,35 @@ fun ForgeOnboardingScreen(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (step > 1 || allowDismiss) {
-                            IconButton(
-                                onClick = {
-                                    validationError = null
-                                    if (step > 1) step -= 1 else onSkip()
-                                },
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .testTag("onboarding_back_button")
+                            Surface(
+                                shape = CircleShape,
+                                color = cs.surface,
+                                border = BorderStroke(1.dp, forge.border),
+                                modifier = Modifier.padding(end = 10.dp)
                             ) {
-                                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                                IconButton(
+                                    onClick = {
+                                        validationError = null
+                                        if (step > 1) step -= 1 else onSkip()
+                                    },
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .testTag("onboarding_back_button")
+                                ) {
+                                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = Color.White)
+                                }
                             }
                         }
                         Column {
-                            Text("FORGE Setup", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "FORGE PERFORMANCE SETUP",
+                                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.6.sp),
+                                color = ForgePalette.CrimsonTextBright
+                            )
                             Text(
                                 text = "Step $step of $totalSteps",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = forge.accentInk
+                                style = MaterialTheme.typography.titleMedium.copy(fontFamily = ForgeDisplayFont),
+                                color = cs.onSurface
                             )
                         }
                     }
@@ -205,16 +229,16 @@ fun ForgeOnboardingScreen(
                         onClick = onSkip,
                         modifier = Modifier.testTag("onboarding_skip_button")
                     ) {
-                        Text(if (allowDismiss) "Close" else "Skip for now")
+                        Text(if (allowDismiss) "Close" else "Skip", color = cs.onSurfaceVariant)
                     }
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
                 LinearProgressIndicator(
                     progress = { step / totalSteps.toFloat() },
-                    color = forge.lime,
-                    trackColor = forge.surfaceMuted,
+                    color = ForgePalette.CrimsonPrimary,
+                    trackColor = ForgePalette.ObsidianElevated,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(6.dp)
@@ -374,9 +398,12 @@ fun ForgeOnboardingScreen(
                         }
 
                         5 -> {
-                            Text("Body metrics & units", style = MaterialTheme.typography.headlineSmall)
+                            val currentHeight = (heightText.toDoubleOrNull() ?: 175.0).coerceIn(120.0, 230.0)
+                            val currentWeight = (weightText.toDoubleOrNull() ?: 72.0).coerceIn(35.0, 220.0)
+
+                            Text("Body metrics & units", style = MaterialTheme.typography.headlineSmall.copy(fontFamily = ForgeDisplayFont))
                             Text(
-                                text = "Used for MET calorie burn and IOM nutrition target baselines.",
+                                text = "Drag the height dial & weight scale or enter exact figures for MET calorie accuracy.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = cs.onSurfaceVariant
                             )
@@ -392,11 +419,33 @@ fun ForgeOnboardingScreen(
                                     label = { Text("Imperial (lb / ft)") }
                                 )
                             }
+
+                            // Interactive Height Scroller Card (Matches Crimson Design Reference)
+                            OnboardingHeightDialCard(
+                                heightCm = currentHeight.roundToInt(),
+                                isImperial = preferredUnits == "IMPERIAL",
+                                onHeightChange = { newCm ->
+                                    heightText = newCm.coerceIn(120, 230).toString()
+                                    validationError = null
+                                }
+                            )
+
+                            // Interactive Weight Ruler Scrubber Card (Matches Crimson Design Reference)
+                            OnboardingWeightRulerCard(
+                                weightKg = currentWeight,
+                                isImperial = preferredUnits == "IMPERIAL",
+                                onWeightChange = { newKg ->
+                                    val clamped = newKg.coerceIn(35.0, 220.0)
+                                    weightText = String.format("%.1f", clamped)
+                                    validationError = null
+                                }
+                            )
+
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 OutlinedTextField(
                                     value = heightText,
                                     onValueChange = { heightText = it; validationError = null },
-                                    label = { Text("Height (cm)") },
+                                    label = { Text("Exact Height (cm)") },
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                     singleLine = true,
                                     modifier = Modifier
@@ -406,7 +455,7 @@ fun ForgeOnboardingScreen(
                                 OutlinedTextField(
                                     value = weightText,
                                     onValueChange = { weightText = it; validationError = null },
-                                    label = { Text("Weight (kg)") },
+                                    label = { Text("Exact Weight (kg)") },
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                     singleLine = true,
                                     modifier = Modifier
@@ -433,17 +482,18 @@ fun ForgeOnboardingScreen(
                                     val ft = (totalIn / 12.0).toInt()
                                     val remIn = (totalIn - ft * 12).toInt()
                                     val lbs = wVal * 2.20462262
-                                    String.format(" · Imperial preview: %d'%d\" / %.1f lb", ft, remIn, lbs)
+                                    String.format(" · %d'%d\" / %.1f lb", ft, remIn, lbs)
                                 } else {
                                     ""
                                 }
                                 Surface(
-                                    shape = MaterialTheme.shapes.medium,
-                                    color = forge.limeSoft
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = forge.limeSoft,
+                                    border = BorderStroke(1.dp, ForgePalette.CrimsonBorder.copy(alpha = 0.5f))
                                 ) {
                                     Text(
                                         text = String.format("Computed BMI: %.1f · %s%s", bmi, BMICalc.getStatus(bmi).label, imperialSuffix),
-                                        color = forge.accentInk,
+                                        color = Color.White,
                                         style = MaterialTheme.typography.labelLarge,
                                         modifier = Modifier.padding(12.dp)
                                     )
@@ -656,19 +706,24 @@ fun ForgeOnboardingScreen(
                                 onComplete(buildProfile(completed = true), preferredUnits)
                             }
                         },
+                        shape = CircleShape,
+                        contentPadding = PaddingValues(0.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = forge.lime,
-                            contentColor = Color(0xFF161616)
+                            containerColor = Color.Transparent,
+                            contentColor = Color.White
                         ),
-                        contentPadding = PaddingValues(horizontal = 16.dp),
                         modifier = Modifier
                             .weight(if (step > 1) 1.5f else 1f)
-                            .height(50.dp)
+                            .height(52.dp)
+                            .clip(CircleShape)
+                            .background(ForgePalette.CrimsonCtaBrush, CircleShape)
+                            .border(1.dp, ForgePalette.CrimsonBorder.copy(alpha = 0.65f), CircleShape)
                             .testTag("onboarding_next_button")
                     ) {
                         Text(
                             text = if (step < totalSteps) "Continue" else "Save & Start Training",
-                            fontWeight = FontWeight.ExtraBold
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
                         )
                     }
                 }
@@ -686,17 +741,10 @@ private fun SelectionOptionCard(
     onClick: () -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
-    val forge = LocalForgeColors.current
-    Card(
+    ForgeSelectableCrimsonCard(
+        selected = selected,
         onClick = onClick,
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(
-            containerColor = if (selected) forge.limeSoft else cs.surface
-        ),
-        border = BorderStroke(
-            width = if (selected) 2.dp else 1.dp,
-            color = if (selected) forge.accentInk else forge.border
-        ),
+        cornerRadius = 18.dp,
         modifier = Modifier
             .fillMaxWidth()
             .testTag(testTag)
@@ -709,12 +757,221 @@ private fun SelectionOptionCard(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White)
                 Text(subtitle, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
             }
             if (selected) {
                 Spacer(modifier = Modifier.width(8.dp))
-                Icon(Icons.Rounded.CheckCircle, contentDescription = "Selected", tint = forge.accentInk)
+                Icon(Icons.Rounded.CheckCircle, contentDescription = "Selected", tint = ForgePalette.CrimsonTextBright)
+            }
+        }
+    }
+}
+
+@Composable
+private fun OnboardingHeightDialCard(
+    heightCm: Int,
+    isImperial: Boolean,
+    onHeightChange: (Int) -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    val forge = LocalForgeColors.current
+    var dragAccum by remember { mutableStateOf(0f) }
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = cs.surface,
+        border = BorderStroke(1.dp, forge.border),
+        modifier = Modifier
+            .fillMaxWidth()
+            .pointerInput(heightCm) {
+                detectVerticalDragGestures { _, dragAmount ->
+                    dragAccum += dragAmount
+                    if (kotlin.math.abs(dragAccum) >= 16f) {
+                        val deltaCm = (-dragAccum / 16f).roundToInt()
+                        dragAccum = 0f
+                        if (deltaCm != 0) onHeightChange(heightCm + deltaCm)
+                    }
+                }
+            }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = "HEIGHT · DRAG OR STEP",
+                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.4.sp),
+                color = cs.onSurfaceVariant
+            )
+            Text(
+                text = "${heightCm - 1} cm",
+                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = ForgeNumericFont),
+                color = cs.onSurfaceVariant.copy(alpha = 0.5f)
+            )
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = ForgePalette.CrimsonGlow.copy(alpha = 0.25f),
+                border = BorderStroke(1.dp, ForgePalette.CrimsonBorder.copy(alpha = 0.7f))
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    OutlinedButton(
+                        onClick = { onHeightChange(heightCm - 1) },
+                        shape = CircleShape,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        modifier = Modifier.height(34.dp)
+                    ) { Text("-1", color = Color.White, fontFamily = ForgeNumericFont) }
+
+                    Text(
+                        text = if (isImperial) {
+                            val totalIn = heightCm / 2.54
+                            val ft = (totalIn / 12.0).toInt()
+                            val remIn = (totalIn - ft * 12).roundToInt()
+                            "$ft'$remIn\" ($heightCm cm)"
+                        } else {
+                            "$heightCm cm"
+                        },
+                        style = MaterialTheme.typography.headlineSmall.copy(
+                            fontFamily = ForgeNumericFont,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = Color.White
+                    )
+
+                    OutlinedButton(
+                        onClick = { onHeightChange(heightCm + 1) },
+                        shape = CircleShape,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        modifier = Modifier.height(34.dp)
+                    ) { Text("+1", color = Color.White, fontFamily = ForgeNumericFont) }
+                }
+            }
+            Text(
+                text = "${heightCm + 1} cm",
+                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = ForgeNumericFont),
+                color = cs.onSurfaceVariant.copy(alpha = 0.5f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun OnboardingWeightRulerCard(
+    weightKg: Double,
+    isImperial: Boolean,
+    onWeightChange: (Double) -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    val forge = LocalForgeColors.current
+    var dragAccum by remember { mutableStateOf(0f) }
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = cs.surface,
+        border = BorderStroke(1.dp, forge.border),
+        modifier = Modifier
+            .fillMaxWidth()
+            .pointerInput(weightKg) {
+                detectHorizontalDragGestures { _, dragAmount ->
+                    dragAccum += dragAmount
+                    if (kotlin.math.abs(dragAccum) >= 12f) {
+                        val deltaKg = (-dragAccum / 24f)
+                        dragAccum = 0f
+                        onWeightChange(weightKg + deltaKg)
+                    }
+                }
+            }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "CURRENT WEIGHT · SWIPE SCALE",
+                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.4.sp),
+                color = cs.onSurfaceVariant
+            )
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = ForgePalette.ObsidianElevated,
+                border = BorderStroke(1.dp, ForgePalette.CrimsonBorder.copy(alpha = 0.5f))
+            ) {
+                Text(
+                    text = if (isImperial) {
+                        String.format("%.1f lb", weightKg * 2.20462262)
+                    } else {
+                        String.format("%.1f kg", weightKg)
+                    },
+                    style = MaterialTheme.typography.headlineMedium.copy(
+                        fontFamily = ForgeNumericFont,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = Color.White,
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp)
+                )
+            }
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp)
+            ) {
+                val centerX = size.width / 2f
+                val pxPerHalfKg = 14f
+                val baseUnits = (weightKg * 2.0).roundToInt()
+                val visibleHalfKg = (size.width / pxPerHalfKg / 2f).toInt() + 2
+                for (offset in -visibleHalfKg..visibleHalfKg) {
+                    val tickUnit = baseUnits + offset
+                    if (tickUnit < 70 || tickUnit > 440) continue
+                    val x = centerX + offset * pxPerHalfKg
+                    val isMajor = tickUnit % 10 == 0
+                    val isHalf = tickUnit % 2 == 0
+                    val tickH = when {
+                        isMajor -> size.height * 0.72f
+                        isHalf -> size.height * 0.48f
+                        else -> size.height * 0.28f
+                    }
+                    drawLine(
+                        color = if (isMajor) Color(0xFFD6D6DC) else Color(0xFF5A5A62),
+                        start = Offset(x, size.height - tickH),
+                        end = Offset(x, size.height),
+                        strokeWidth = if (isMajor) 2.5f else 1.5f
+                    )
+                }
+                drawLine(
+                    color = Color(0xFFCF3A32),
+                    start = Offset(centerX, 0f),
+                    end = Offset(centerX, size.height),
+                    strokeWidth = 4f
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                OutlinedButton(
+                    onClick = { onWeightChange(weightKg - 0.5) },
+                    shape = CircleShape,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                    modifier = Modifier.height(34.dp)
+                ) { Text("-0.5 kg", color = Color.White, fontFamily = ForgeNumericFont, fontSize = 12.sp) }
+                OutlinedButton(
+                    onClick = { onWeightChange(weightKg + 0.5) },
+                    shape = CircleShape,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                    modifier = Modifier.height(34.dp)
+                ) { Text("+0.5 kg", color = Color.White, fontFamily = ForgeNumericFont, fontSize = 12.sp) }
             }
         }
     }

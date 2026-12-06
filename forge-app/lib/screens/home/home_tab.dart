@@ -176,7 +176,7 @@ class _HomeTabState extends State<HomeTab> {
                 key: const Key('home-start-freestyle-btn'),
                 leading: const CircleAvatar(
                   backgroundColor: ForgeColors.lime,
-                  child: Icon(Icons.play_arrow, color: ForgeColors.charcoal),
+                  child: Icon(Icons.play_arrow, color: ForgeColors.onAccent),
                 ),
                 title: const Text('Start Freestyle Workout',
                     style: TextStyle(fontWeight: FontWeight.w700)),
@@ -566,7 +566,7 @@ class _HomeTabState extends State<HomeTab> {
                     key: const Key('home-log-workout-btn'),
                     style: FilledButton.styleFrom(
                       backgroundColor: ForgeColors.lime,
-                      foregroundColor: ForgeColors.charcoal,
+                      foregroundColor: ForgeColors.onAccent,
                       padding: const EdgeInsets.symmetric(
                         horizontal: 14,
                         vertical: 10,
@@ -619,7 +619,7 @@ class _HomeTabState extends State<HomeTab> {
                             key: const Key('home-resume-draft-btn'),
                             style: FilledButton.styleFrom(
                               backgroundColor: ForgeColors.lime,
-                              foregroundColor: ForgeColors.charcoal,
+                              foregroundColor: ForgeColors.onAccent,
                             ),
                             onPressed: () => _launchWorkoutRunner(
                               initialWorkout: _activeDraft,
@@ -807,7 +807,7 @@ class _HomeTabState extends State<HomeTab> {
                               letters[idx],
                               style: const TextStyle(
                                 fontWeight: FontWeight.w800,
-                                color: ForgeColors.charcoal,
+                                color: ForgeColors.onAccent,
                               ),
                             );
                           } else if (isRest) {

@@ -243,7 +243,10 @@ class _LearnTabState extends State<LearnTab> {
                 label: Text(tabs[i]),
                 selected: selected,
                 selectedColor: ForgeColors.lime,
-                labelStyle: const TextStyle(fontWeight: FontWeight.w700, color: ForgeColors.charcoal),
+                labelStyle: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  color: selected ? ForgeColors.onAccent : ForgeColors.charcoal,
+                ),
                 onSelected: (_) => setState(() => _segment = i),
               );
             },

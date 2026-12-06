@@ -62,5 +62,6 @@ Gym exercise  copy/Exercise Library/*
 .gradle/
 app/build/
 app/debug.keystore
+debug.keystore
 forge-owner-web/.next/
 FORGE_MASTER_ASSETS.zip

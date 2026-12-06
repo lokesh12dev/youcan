@@ -190,7 +190,7 @@ export function OwnerShell({
                       textDecoration: 'none',
                       fontSize: 13,
                       fontWeight: active ? 800 : 600,
-                      color: active ? '#161616' : 'var(--forge-ink)',
+                      color: active ? 'var(--forge-on-accent)' : 'var(--forge-ink)',
                       backgroundColor: active ? 'var(--forge-lime)' : 'transparent',
                     }}
                     title={item.label}
@@ -203,7 +203,7 @@ export function OwnerShell({
                         style={{
                           fontSize: 10,
                           fontWeight: 700,
-                          color: active ? '#161616' : 'var(--forge-ink-muted)',
+                          color: active ? 'var(--forge-on-accent)' : 'var(--forge-ink-muted)',
                           backgroundColor: active
                             ? 'rgba(22,22,22,0.12)'
                             : 'var(--forge-surface-muted)',
@@ -256,8 +256,9 @@ export function OwnerShell({
                     width: 28,
                     height: 28,
                     borderRadius: 8,
-                    backgroundColor: 'var(--forge-lime)',
-                    color: '#161616',
+                    background: 'linear-gradient(135deg, #AD2720 0%, #9C2019 55%, #45120F 100%)',
+                    color: 'var(--forge-on-accent)',
+                    border: '1px solid rgba(255, 109, 100, 0.32)',
                     fontWeight: 900,
                     fontSize: 14,
                     display: 'grid',
@@ -484,8 +485,8 @@ export function OwnerShell({
             >
               <span style={{ fontWeight: 700, fontSize: 13 }}>{m.label}</span>
               <StatusBadge
-                status={m.activeInPhase1 ? 'ACTIVE' : 'PLANNED'}
-                label={m.activeInPhase1 ? 'Active' : `Phase ${m.phase}`}
+                status={m.isLive || m.activeInPhase1 ? 'ACTIVE' : 'PLANNED'}
+                label={m.isLive || m.activeInPhase1 ? 'Live' : `Phase ${m.phase}`}
               />
             </Link>
           ))}

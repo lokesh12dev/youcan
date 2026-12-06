@@ -27,6 +27,13 @@ export class ExercisesMediaService {
     );
   }
 
+  private getTranscodedBaseDir(): string {
+    return (
+      process.env.FORGE_TRANSCODED_DIR?.trim() ||
+      path.resolve(process.env.HOME || '', 'Desktop', 'FORGE_MEDIA_WORKSPACE', 'transcoded')
+    );
+  }
+
   private assertSafeSubpath(rootDir: string, relOrFile: string): string {
     const resolvedRoot = path.resolve(rootDir);
     const resolvedTarget = path.resolve(resolvedRoot, relOrFile);
@@ -50,8 +57,12 @@ export class ExercisesMediaService {
       throw new NotFoundException('Exercise media asset not found.');
     }
 
-    const baseDir = this.getMediaBaseDir();
-    const filePath = this.assertSafeSubpath(baseDir, asset.playbackKey);
+    const filePath = asset.playbackKey.startsWith('transcoded/')
+      ? this.assertSafeSubpath(
+          this.getTranscodedBaseDir(),
+          asset.playbackKey.slice('transcoded/'.length),
+        )
+      : this.assertSafeSubpath(this.getMediaBaseDir(), asset.playbackKey);
     const stat = fs.statSync(filePath);
     return {
       filePath,

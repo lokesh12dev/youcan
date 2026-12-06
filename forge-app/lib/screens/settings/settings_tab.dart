@@ -133,7 +133,7 @@ class _SettingsTabState extends State<SettingsTab> {
               child: ListTile(
                 leading: const CircleAvatar(
                   backgroundColor: ForgeColors.lime,
-                  child: Icon(Icons.person, color: ForgeColors.charcoal),
+                  child: Icon(Icons.person, color: ForgeColors.onAccent),
                 ),
                 title: Text(
                   widget.session.userName,
