@@ -1,5 +1,7 @@
 package com.opennutritracker.app.forge.data
 
+import com.opennutritracker.app.forge.model.AuthPortal
+import com.opennutritracker.app.forge.model.AuthPortalContext
 import com.opennutritracker.app.forge.model.ClerkBackendStatus
 import com.opennutritracker.app.forge.model.CloudinaryBackendStatus
 import com.opennutritracker.app.forge.model.CloudinarySignedUploadParams
@@ -12,6 +14,7 @@ import com.opennutritracker.app.forge.model.OwnerWorkspaceContextItem
 import com.opennutritracker.app.forge.model.RegisteredMediaAsset
 import com.opennutritracker.app.forge.model.SpaceMessageItem
 import com.opennutritracker.app.forge.model.TrainerRosterClient
+import com.opennutritracker.app.forge.model.WebHandoffCodeResponse
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -38,6 +41,18 @@ import java.net.URLEncoder
 import java.security.MessageDigest
 
 class ForgeWorkspaceApi(private val api: ForgeApiClient) {
+
+    // --- Authoritative Portal Resolution & Single-Use Owner Web Handoff ---
+    suspend fun fetchPortalContext(): AuthPortalContext {
+        val raw = api.execute("GET", "/auth/portal-context")
+        return parsePortalContext(raw)
+    }
+
+    suspend fun issueOwnerWebHandoffCode(redirectOrigin: String): WebHandoffCodeResponse {
+        val payload = JSONObject().put("redirectOrigin", redirectOrigin)
+        val raw = api.execute("POST", "/auth/web-handoff/code", payload)
+        return parseWebHandoffCode(raw)
+    }
 
     // --- Identity & Media Diagnostics (Dev Mode & Prod Safe) ---
     suspend fun fetchClerkStatus(): ClerkBackendStatus {
@@ -510,9 +525,50 @@ class ForgeWorkspaceApi(private val api: ForgeApiClient) {
         private fun JsonObject.doubleVal(key: String, fallback: Double = 0.0): Double =
             (this[key] as? JsonPrimitive)?.doubleOrNull ?: fallback
 
+        fun parsePortalContext(raw: String): AuthPortalContext {
+            val obj = parseObj(raw)
+            val portals = obj.arr("authorizedPortals").mapNotNull { elem ->
+                AuthPortal.fromApi((elem as? JsonPrimitive)?.contentOrNull)
+            }
+            val orgNames = obj.arr("organizations").mapNotNull { elem ->
+                (elem as? JsonObject)?.str("orgName")?.takeIf { it.isNotBlank() }
+            }
+            val isClient = (obj["isClientAuthorized"] as? JsonPrimitive)?.contentOrNull == "true"
+            val isTrainer = (obj["isTrainerAuthorized"] as? JsonPrimitive)?.contentOrNull == "true"
+            val isOwner = (obj["isOwnerAuthorized"] as? JsonPrimitive)?.contentOrNull == "true"
+            val phase2Enabled = (obj["phase2WorkspacesEnabled"] as? JsonPrimitive)?.contentOrNull == "true"
+            val ownerEnabled = (obj["ownerConsoleEnabled"] as? JsonPrimitive)?.contentOrNull == "true"
+            return AuthPortalContext(
+                userId = obj.str("userId"),
+                name = obj.str("name", "Member"),
+                email = obj.str("email").takeIf { it.isNotBlank() },
+                accountRole = obj.str("accountRole", "CLIENT"),
+                primaryPortal = AuthPortal.fromApi(obj.str("primaryPortal")),
+                authorizedPortals = portals,
+                isClientAuthorized = isClient,
+                isTrainerAuthorized = isTrainer,
+                isOwnerAuthorized = isOwner,
+                phase2WorkspacesEnabled = phase2Enabled,
+                ownerConsoleEnabled = ownerEnabled,
+                ownerWebOrigin = obj.str("ownerWebOrigin", "http://127.0.0.1:3100"),
+                blockedReason = obj.str("blockedReason").takeIf { it.isNotBlank() },
+                organizations = orgNames
+            )
+        }
+
+        fun parseWebHandoffCode(raw: String): WebHandoffCodeResponse {
+            val obj = parseObj(raw)
+            return WebHandoffCodeResponse(
+                code = obj.str("code"),
+                expiresInSeconds = obj.intVal("expiresInSeconds", 90),
+                targetOrigin = obj.str("targetOrigin", "http://127.0.0.1:3100"),
+                handoffUrl = obj.str("handoffUrl")
+            )
+        }
+
         fun parseTrainerDashboard(raw: String): TrainerDashboardSnapshot {
             val obj = parseObj(raw)
-            val metrics = obj.obj("metrics")
+            val metrics = if (obj["metrics"] is JsonObject) obj.obj("metrics") else obj
             val upcoming = obj.arr("upcomingAppointments").mapNotNull { elem ->
                 val a = elem as? JsonObject ?: return@mapNotNull null
                 TrainerAppointmentItem(
@@ -530,10 +586,10 @@ class ForgeWorkspaceApi(private val api: ForgeApiClient) {
             }
             return TrainerDashboardSnapshot(
                 assignedClientsCount = metrics.intVal("assignedClientsCount", 0),
-                activeClientsLast7Days = metrics.intVal("activeClientsLast7Days", 0),
-                unreadMessagesCount = metrics.intVal("unreadMessagesCount", 0),
-                todaysSessionsCount = metrics.intVal("todaysSessionsCount", 0),
-                totalAvailablePtCredits = metrics.intVal("totalAvailablePtCredits", 0),
+                activeClientsLast7Days = metrics.intVal("activeClientsThisWeek", metrics.intVal("activeClientsLast7Days", 0)),
+                unreadMessagesCount = metrics.intVal("unreadCoachingMessages", metrics.intVal("unreadMessagesCount", 0)),
+                todaysSessionsCount = metrics.intVal("todaysAppointmentsCount", metrics.intVal("todaysSessionsCount", 0)),
+                totalAvailablePtCredits = metrics.intVal("totalActivePtCreditsRemaining", metrics.intVal("totalAvailablePtCredits", 0)),
                 upcomingAppointments = upcoming,
                 clientsNeedingAttention = attention
             )

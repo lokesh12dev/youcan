@@ -1,6 +1,8 @@
 package com.opennutritracker.app
 
 import com.opennutritracker.app.forge.data.ForgeMediaHelper
+import com.opennutritracker.app.forge.data.ForgeWorkspaceApi
+import com.opennutritracker.app.forge.model.AuthPortal
 import com.opennutritracker.app.forge.model.ForgeWorkspaceParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -205,5 +207,107 @@ class ForgeWorkspaceAndMediaTest {
         val summary = com.opennutritracker.app.forge.data.ForgeClerkBridge.supportedFlowsSummary()
         assertTrue(summary.contains("Email/Password"))
         assertTrue(summary.contains("NestJS"))
+    }
+
+    @Test
+    fun parsePortalContext_handlesClientTrainerOwnerMultiAndBlockedPortals() {
+        val clientJson = """
+            {
+              "userId": "u_client_1",
+              "name": "Lokesh",
+              "email": "lokesh@forgefitness.app",
+              "accountRole": "CLIENT",
+              "primaryPortal": "CLIENT",
+              "authorizedPortals": ["CLIENT"],
+              "isClientAuthorized": true,
+              "isTrainerAuthorized": false,
+              "isOwnerAuthorized": false,
+              "phase2WorkspacesEnabled": true,
+              "ownerConsoleEnabled": true,
+              "ownerWebOrigin": "http://127.0.0.1:3100",
+              "blockedReason": null,
+              "organizations": []
+            }
+        """.trimIndent()
+        val clientCtx = ForgeWorkspaceApi.parsePortalContext(clientJson)
+        assertEquals(AuthPortal.CLIENT, clientCtx.primaryPortal)
+        assertEquals(listOf(AuthPortal.CLIENT), clientCtx.authorizedPortals)
+        assertTrue(clientCtx.isClientAuthorized)
+        assertFalse(clientCtx.isOwnerAuthorized)
+
+        val ownerJson = """
+            {
+              "userId": "u_owner_1",
+              "name": "Forge Owner",
+              "email": "owner@forgefitness.app",
+              "accountRole": "OWNER",
+              "primaryPortal": "OWNER",
+              "authorizedPortals": ["OWNER"],
+              "isClientAuthorized": false,
+              "isTrainerAuthorized": false,
+              "isOwnerAuthorized": true,
+              "phase2WorkspacesEnabled": true,
+              "ownerConsoleEnabled": true,
+              "ownerWebOrigin": "http://127.0.0.1:3100",
+              "organizations": [{ "orgId": "org_1", "orgName": "FORGE Flagship" }]
+            }
+        """.trimIndent()
+        val ownerCtx = ForgeWorkspaceApi.parsePortalContext(ownerJson)
+        assertEquals(AuthPortal.OWNER, ownerCtx.primaryPortal)
+        assertEquals(listOf(AuthPortal.OWNER), ownerCtx.authorizedPortals)
+        assertTrue(ownerCtx.isOwnerAuthorized)
+        assertEquals(listOf("FORGE Flagship"), ownerCtx.organizations)
+
+        val blockedTrainerJson = """
+            {
+              "userId": "u_tr_1",
+              "name": "Pending Coach",
+              "accountRole": "TRAINER",
+              "primaryPortal": null,
+              "authorizedPortals": [],
+              "isClientAuthorized": false,
+              "isTrainerAuthorized": false,
+              "isOwnerAuthorized": false,
+              "phase2WorkspacesEnabled": false,
+              "ownerConsoleEnabled": false,
+              "ownerWebOrigin": "http://127.0.0.1:3100",
+              "blockedReason": "Trainer verification pending."
+            }
+        """.trimIndent()
+        val blockedCtx = ForgeWorkspaceApi.parsePortalContext(blockedTrainerJson)
+        assertTrue(blockedCtx.authorizedPortals.isEmpty())
+        assertEquals("Trainer verification pending.", blockedCtx.blockedReason)
+    }
+
+    @Test
+    fun parseWebHandoffCodeAndTrainerDashboard_parsesRootMetricsCleanly() {
+        val handoffJson = """
+            {
+              "code": "handoff_abc123",
+              "expiresInSeconds": 90,
+              "targetOrigin": "http://127.0.0.1:3100",
+              "handoffUrl": "http://127.0.0.1:3100/handoff?code=handoff_abc123"
+            }
+        """.trimIndent()
+        val handoff = ForgeWorkspaceApi.parseWebHandoffCode(handoffJson)
+        assertEquals("handoff_abc123", handoff.code)
+        assertEquals(90, handoff.expiresInSeconds)
+        assertEquals("http://127.0.0.1:3100/handoff?code=handoff_abc123", handoff.handoffUrl)
+
+        val flatDashboardJson = """
+            {
+              "assignedClientsCount": 4,
+              "activeClientsThisWeek": 3,
+              "unreadCoachingMessages": 2,
+              "todaysAppointmentsCount": 1,
+              "totalActivePtCreditsRemaining": 18,
+              "upcomingAppointments": []
+            }
+        """.trimIndent()
+        val dashboard = ForgeWorkspaceApi.parseTrainerDashboard(flatDashboardJson)
+        assertEquals(4, dashboard.assignedClientsCount)
+        assertEquals(3, dashboard.activeClientsLast7Days)
+        assertEquals(2, dashboard.unreadMessagesCount)
+        assertEquals(18, dashboard.totalAvailablePtCredits)
     }
 }

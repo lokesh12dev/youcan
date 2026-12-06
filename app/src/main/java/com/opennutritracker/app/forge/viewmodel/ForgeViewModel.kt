@@ -49,6 +49,9 @@ import com.opennutritracker.app.forge.data.OwnerHrmsSnapshot
 import com.opennutritracker.app.forge.data.OwnerInventorySnapshot
 import com.opennutritracker.app.forge.data.TrainerAiProgramDraft
 import com.opennutritracker.app.forge.data.TrainerDashboardSnapshot
+import com.opennutritracker.app.forge.model.AuthPortal
+import com.opennutritracker.app.forge.model.AuthPortalContext
+import com.opennutritracker.app.forge.model.AuthRoutingState
 import com.opennutritracker.app.forge.model.ClerkBackendStatus
 import com.opennutritracker.app.forge.model.CloudinaryBackendStatus
 import com.opennutritracker.app.forge.model.CustomFoodItem
@@ -95,6 +98,8 @@ sealed interface LoadState<out T> {
 data class ForgeUiState(
     val initialized: Boolean = false,
     val session: ForgeSession? = null,
+    val authRoutingState: AuthRoutingState = AuthRoutingState.Unauthenticated,
+    val portalContext: AuthPortalContext? = null,
     val serverUrl: String = ForgeStorage.DEFAULT_EMULATOR_URL,
     val authSubmitting: Boolean = false,
     val authError: String? = null,
@@ -208,12 +213,17 @@ class ForgeViewModel(application: Application) : AndroidViewModel(application) {
                     initialized = true,
                     serverUrl = currentServerUrl,
                     weightUnit = weightUnit,
-                    session = savedAuth?.first
+                    session = savedAuth?.first,
+                    authRoutingState = when {
+                        savedAuth == null -> AuthRoutingState.Unauthenticated
+                        savedAuth.first.isOfflineLocal -> AuthRoutingState.ClientReady
+                        else -> AuthRoutingState.ResolvingIdentity
+                    }
                 )
             }
             if (savedAuth != null) {
                 accessToken = savedAuth.second
-                loadAuthenticatedData(savedAuth.first)
+                resolvePortalAndRoute(savedAuth.first)
             }
             observeNutritionState()
         }
@@ -362,7 +372,13 @@ class ForgeViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         viewModelScope.launch {
-            _state.update { it.copy(authSubmitting = true, authError = null) }
+            _state.update {
+                it.copy(
+                    authSubmitting = true,
+                    authError = null,
+                    authRoutingState = AuthRoutingState.Authenticating
+                )
+            }
             try {
                 val (session, token) = if (signUp) {
                     api.register(
@@ -383,11 +399,12 @@ class ForgeViewModel(application: Application) : AndroidViewModel(application) {
                         session = session,
                         authSubmitting = false,
                         authError = null,
+                        authRoutingState = AuthRoutingState.ResolvingIdentity,
                         weightUnit = session.preferredUnits,
                         showOnboardingPrompt = signUp && !session.onboardingCompleted
                     )
                 }
-                loadAuthenticatedData(session)
+                resolvePortalAndRoute(session)
             } catch (e: ForgeApiException) {
                 val friendly = when (e.statusCode) {
                     0 -> e.message
@@ -397,9 +414,21 @@ class ForgeViewModel(application: Application) : AndroidViewModel(application) {
                     400 -> if (signUp) "Check your account details and gym invite code." else "Check your credentials and try again."
                     else -> e.message
                 }
-                _state.update { it.copy(authSubmitting = false, authError = friendly) }
+                _state.update {
+                    it.copy(
+                        authSubmitting = false,
+                        authError = friendly,
+                        authRoutingState = AuthRoutingState.Unauthenticated
+                    )
+                }
             } catch (e: Exception) {
-                _state.update { it.copy(authSubmitting = false, authError = "Couldn't complete sign-in. Please try again.") }
+                _state.update {
+                    it.copy(
+                        authSubmitting = false,
+                        authError = "Couldn't complete sign-in. Please try again.",
+                        authRoutingState = AuthRoutingState.Unauthenticated
+                    )
+                }
             }
         }
     }
@@ -419,6 +448,8 @@ class ForgeViewModel(application: Application) : AndroidViewModel(application) {
             _state.update {
                 it.copy(
                     session = localSession,
+                    authRoutingState = AuthRoutingState.ClientReady,
+                    portalContext = null,
                     authError = null,
                     syncStatus = "Offline local vault active (server sync disabled)"
                 )
@@ -433,6 +464,8 @@ class ForgeViewModel(application: Application) : AndroidViewModel(application) {
         _state.update {
             it.copy(
                 session = null,
+                portalContext = null,
+                authRoutingState = AuthRoutingState.SessionExpired("Your session expired. Sign in again to sync."),
                 authError = "Your session expired. Sign in again to sync."
             )
         }
@@ -449,9 +482,13 @@ class ForgeViewModel(application: Application) : AndroidViewModel(application) {
             storage.clearAuth()
             stopwatchJob?.cancel()
             restTimerJob?.cancel()
+            spaceWebSocket?.close(1000, "Logged out")
+            spaceWebSocket = null
             _state.update {
                 it.copy(
                     session = null,
+                    portalContext = null,
+                    authRoutingState = AuthRoutingState.Unauthenticated,
                     authError = null,
                     syncStatus = null,
                     activeDraft = null,
@@ -511,6 +548,8 @@ class ForgeViewModel(application: Application) : AndroidViewModel(application) {
                 _state.update {
                     it.copy(
                         session = null,
+                        portalContext = null,
+                        authRoutingState = AuthRoutingState.Unauthenticated,
                         authError = null,
                         syncStatus = null,
                         activeDraft = null,
@@ -557,6 +596,216 @@ class ForgeViewModel(application: Application) : AndroidViewModel(application) {
                 onResult(Result.failure(e))
             }
         }
+    }
+
+    private fun preferredOwnerWebOrigin(serverOriginFallback: String): String {
+        val srv = currentServerUrl.lowercase()
+        val isLocal = srv.contains("10.0.2.2") || srv.contains("127.0.0.1") || srv.contains("localhost")
+        return if (isLocal) "http://127.0.0.1:3100" else serverOriginFallback
+    }
+
+    fun retryPortalResolution() {
+        val current = _state.value.session ?: return
+        viewModelScope.launch {
+            _state.update { it.copy(authRoutingState = AuthRoutingState.ResolvingIdentity) }
+            resolvePortalAndRoute(current)
+        }
+    }
+
+    fun selectAuthorizedPortal(portal: AuthPortal) {
+        val session = _state.value.session ?: return
+        val ctx = _state.value.portalContext ?: return
+        if (portal !in ctx.authorizedPortals) {
+            _state.update {
+                it.copy(
+                    authRoutingState = AuthRoutingState.AccessDenied(
+                        "Account is not authorized for ${portal.displayTitle}."
+                    )
+                )
+            }
+            return
+        }
+        viewModelScope.launch {
+            routeIntoPortal(session, ctx, portal)
+        }
+    }
+
+    fun launchOwnerWebHandoff() {
+        val ctx = _state.value.portalContext
+        val targetOrigin = preferredOwnerWebOrigin(ctx?.ownerWebOrigin ?: "http://127.0.0.1:3100")
+        viewModelScope.launch {
+            _state.update {
+                it.copy(
+                    authRoutingState = AuthRoutingState.OwnerHandoff(
+                        targetOrigin = targetOrigin,
+                        handoffUrl = null,
+                        issuing = true,
+                        autoLaunchAttempted = false,
+                        error = null
+                    )
+                )
+            }
+            try {
+                val res = workspaceApi.issueOwnerWebHandoffCode(targetOrigin)
+                _state.update {
+                    it.copy(
+                        authRoutingState = AuthRoutingState.OwnerHandoff(
+                            targetOrigin = res.targetOrigin,
+                            handoffUrl = res.handoffUrl,
+                            issuing = false,
+                            autoLaunchAttempted = false,
+                            error = null
+                        )
+                    )
+                }
+            } catch (_: ForgeUnauthorizedException) {
+                // handled globally
+            } catch (e: ForgeApiException) {
+                _state.update {
+                    it.copy(
+                        authRoutingState = AuthRoutingState.OwnerHandoff(
+                            targetOrigin = targetOrigin,
+                            handoffUrl = null,
+                            issuing = false,
+                            autoLaunchAttempted = false,
+                            error = e.message
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun markOwnerHandoffLaunched() {
+        _state.update { current ->
+            val h = current.authRoutingState as? AuthRoutingState.OwnerHandoff ?: return@update current
+            if (h.autoLaunchAttempted) current else current.copy(authRoutingState = h.copy(autoLaunchAttempted = true))
+        }
+    }
+
+    private suspend fun resolvePortalAndRoute(session: ForgeSession) {
+        if (session.isOfflineLocal) {
+            _state.update {
+                it.copy(
+                    portalContext = null,
+                    authRoutingState = AuthRoutingState.ClientReady,
+                    selectedWorkspace = ForgeWorkspaceMode.CLIENT
+                )
+            }
+            loadAuthenticatedData(session)
+            return
+        }
+        try {
+            val ctx = workspaceApi.fetchPortalContext()
+            _state.update { it.copy(portalContext = ctx) }
+
+            when {
+                ctx.authorizedPortals.isEmpty() -> {
+                    val reason = ctx.blockedReason ?: "No workspace access authorized for this account."
+                    val blocked = if (ctx.accountRole.equals("TRAINER", ignoreCase = true) && !ctx.phase2WorkspacesEnabled) {
+                        AuthRoutingState.VerificationPending(reason)
+                    } else {
+                        AuthRoutingState.AccessDenied(reason)
+                    }
+                    _state.update { it.copy(authRoutingState = blocked) }
+                }
+                ctx.authorizedPortals.size > 1 -> {
+                    _state.update {
+                        it.copy(authRoutingState = AuthRoutingState.MultiWorkspaceSelection(ctx.authorizedPortals))
+                    }
+                }
+                else -> {
+                    routeIntoPortal(session, ctx, ctx.authorizedPortals.first())
+                }
+            }
+        } catch (_: ForgeUnauthorizedException) {
+            // handled globally by handleSessionExpired()
+        } catch (e: ForgeApiException) {
+            if (e.isNetworkError || e.statusCode == 0) {
+                // Only offline-eligible CLIENT accounts may enter cached offline ClientReady!
+                if (session.role.equals("CLIENT", ignoreCase = true)) {
+                    _state.update {
+                        it.copy(
+                            authRoutingState = AuthRoutingState.ClientReady,
+                            selectedWorkspace = ForgeWorkspaceMode.CLIENT,
+                            syncStatus = "Offline mode · cached workouts available"
+                        )
+                    }
+                    loadAuthenticatedData(session)
+                } else {
+                    _state.update {
+                        it.copy(
+                            authRoutingState = AuthRoutingState.VerificationPending(
+                                "Cannot verify ${session.role} permissions while offline (${e.message}). Connect to FORGE server to continue."
+                            )
+                        )
+                    }
+                }
+            } else {
+                _state.update {
+                    it.copy(
+                        authRoutingState = AuthRoutingState.AccessDenied(
+                            "Server verification rejected (${e.statusCode}): ${e.message}"
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    private suspend fun routeIntoPortal(
+        session: ForgeSession,
+        ctx: AuthPortalContext,
+        portal: AuthPortal
+    ) {
+        when (portal) {
+            AuthPortal.CLIENT -> {
+                _state.update {
+                    it.copy(
+                        authRoutingState = AuthRoutingState.ClientReady,
+                        selectedWorkspace = ForgeWorkspaceMode.CLIENT
+                    )
+                }
+                loadAuthenticatedData(session)
+            }
+            AuthPortal.TRAINER -> {
+                _state.update {
+                    it.copy(
+                        authRoutingState = AuthRoutingState.TrainerReady,
+                        selectedWorkspace = ForgeWorkspaceMode.TRAINER
+                    )
+                }
+                loadTrainerAuthenticatedData(session)
+            }
+            AuthPortal.OWNER -> {
+                val origin = preferredOwnerWebOrigin(ctx.ownerWebOrigin)
+                _state.update {
+                    it.copy(
+                        selectedWorkspace = ForgeWorkspaceMode.OWNER,
+                        authRoutingState = AuthRoutingState.OwnerHandoff(
+                            targetOrigin = origin,
+                            handoffUrl = null,
+                            issuing = true
+                        )
+                    )
+                }
+                refreshWorkspacesAndIntegrations()
+                launchOwnerWebHandoff()
+            }
+        }
+    }
+
+    private suspend fun loadTrainerAuthenticatedData(session: ForgeSession) {
+        loadExercises(section = _state.value.exerciseSectionFilter, query = _state.value.exerciseQuery)
+        runCatching { api.fetchMeWithOnboarding() }.onSuccess { (updatedSession, _) ->
+            _state.update {
+                it.copy(
+                    session = updatedSession,
+                    syncStatus = "Synced with FORGE Coaching Server"
+                )
+            }
+        }
+        refreshWorkspacesAndIntegrations()
     }
 
     // --- Dashboard & Data Loading ---
@@ -1413,11 +1662,12 @@ class ForgeViewModel(application: Application) : AndroidViewModel(application) {
                     session = session,
                     authSubmitting = false,
                     authError = null,
+                    authRoutingState = AuthRoutingState.ResolvingIdentity,
                     weightUnit = session.preferredUnits,
                     syncStatus = "Recovered session via Email OTP"
                 )
             }
-            loadAuthenticatedData(session)
+            resolvePortalAndRoute(session)
             "Signed in as ${session.name}."
         }
     }
@@ -2083,11 +2333,12 @@ class ForgeViewModel(application: Application) : AndroidViewModel(application) {
                         session = session,
                         authSubmitting = false,
                         authError = null,
+                        authRoutingState = AuthRoutingState.ResolvingIdentity,
                         weightUnit = session.preferredUnits,
                         syncStatus = "Signed in via verified Clerk exchange"
                     )
                 }
-                loadAuthenticatedData(session)
+                resolvePortalAndRoute(session)
             } catch (e: ForgeApiException) {
                 _state.update {
                     it.copy(

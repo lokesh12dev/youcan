@@ -17,6 +17,64 @@ enum class ForgeWorkspaceMode(val label: String) {
     OWNER("Owner")
 }
 
+enum class AuthPortal(val apiValue: String, val displayTitle: String, val subtitle: String) {
+    CLIENT("CLIENT", "FORGE Client", "Personal training, workouts, nutrition, and private coach chat"),
+    TRAINER("TRAINER", "FORGE Trainer", "Client roster, programs, nutrition assignments, and PT schedule"),
+    OWNER("OWNER", "FORGE Owner CRM", "Gym CRM, accounting, memberships, operations, and Business Inbox");
+
+    companion object {
+        fun fromApi(raw: String?): AuthPortal? = when (raw?.trim()?.uppercase()) {
+            "CLIENT" -> CLIENT
+            "TRAINER" -> TRAINER
+            "OWNER" -> OWNER
+            else -> null
+        }
+    }
+}
+
+data class AuthPortalContext(
+    val userId: String,
+    val name: String,
+    val email: String?,
+    val accountRole: String,
+    val primaryPortal: AuthPortal?,
+    val authorizedPortals: List<AuthPortal>,
+    val isClientAuthorized: Boolean,
+    val isTrainerAuthorized: Boolean,
+    val isOwnerAuthorized: Boolean,
+    val phase2WorkspacesEnabled: Boolean,
+    val ownerConsoleEnabled: Boolean,
+    val ownerWebOrigin: String,
+    val blockedReason: String?,
+    val organizations: List<String> = emptyList()
+)
+
+sealed interface AuthRoutingState {
+    data object Unauthenticated : AuthRoutingState
+    data object Authenticating : AuthRoutingState
+    data object ResolvingIdentity : AuthRoutingState
+    data object ClientReady : AuthRoutingState
+    data object TrainerReady : AuthRoutingState
+    data class OwnerHandoff(
+        val targetOrigin: String,
+        val handoffUrl: String? = null,
+        val issuing: Boolean = false,
+        val autoLaunchAttempted: Boolean = false,
+        val error: String? = null
+    ) : AuthRoutingState
+    data class MultiWorkspaceSelection(val portals: List<AuthPortal>) : AuthRoutingState
+    data class VerificationPending(val reason: String) : AuthRoutingState
+    data class AccessDenied(val reason: String) : AuthRoutingState
+    data class SessionExpired(val reason: String) : AuthRoutingState
+}
+
+data class WebHandoffCodeResponse(
+    val code: String,
+    val expiresInSeconds: Int,
+    val targetOrigin: String,
+    val handoffUrl: String
+)
+
 sealed interface WorkspaceAccessStatus {
     data object Idle : WorkspaceAccessStatus
     data object Loading : WorkspaceAccessStatus

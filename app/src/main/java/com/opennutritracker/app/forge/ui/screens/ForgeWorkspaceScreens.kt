@@ -367,7 +367,7 @@ private fun WorkspaceStatusBanner(
 }
 
 @Composable
-private fun ClientMemberPortalSection(
+internal fun ClientMemberPortalSection(
     state: ForgeUiState,
     onSelectCoachPeer: (String) -> Unit,
     onSendRichMessage: (String, String, String, String?) -> Unit,
@@ -716,7 +716,7 @@ private fun ClientMemberPortalSection(
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-private fun ForgeSpaceCoachingChatCard(
+internal fun ForgeSpaceCoachingChatCard(
     state: ForgeUiState,
     peerId: String,
     peerName: String,

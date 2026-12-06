@@ -10,8 +10,11 @@ import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
 import * as crypto from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
+import { isOwnerConsoleEnabled, isPhase2Enabled } from './auth.constants';
 import {
+  ExchangeWebHandoffDto,
   GoogleLoginDto,
+  IssueWebHandoffDto,
   LoginDto,
   RegisterDto,
   RequestOtpDto,
@@ -448,5 +451,244 @@ export class AuthService {
   async deleteAccount(userId: string) {
     await this.prisma.user.delete({ where: { id: userId } });
     return { deleted: true };
+  }
+
+  private getAllowedOwnerWebOrigins(): string[] {
+    const defaults = [
+      'http://127.0.0.1:3100',
+      'http://localhost:3100',
+      'http://10.0.2.2:3100',
+      'https://forge-fitness-owner-web.onrender.com',
+    ];
+    const configured = process.env.OWNER_WEB_ORIGIN?.trim();
+    if (configured) {
+      try {
+        defaults.unshift(new URL(configured).origin);
+      } catch {
+        this.logger.warn(`Ignoring invalid OWNER_WEB_ORIGIN: ${configured}`);
+      }
+    }
+    return Array.from(new Set(defaults));
+  }
+
+  private resolveValidatedOwnerOrigin(requestedOrigin?: string): string {
+    const allowed = this.getAllowedOwnerWebOrigins();
+    const candidate = requestedOrigin?.trim() || allowed[0];
+    let parsed: URL;
+    try {
+      parsed = new URL(candidate);
+    } catch {
+      throw new BadRequestException('Invalid Owner Web origin.');
+    }
+    if (!allowed.includes(parsed.origin)) {
+      throw new ForbiddenException(`Origin ${parsed.origin} is not authorized for Owner Web handoff.`);
+    }
+    return parsed.origin;
+  }
+
+  async getPortalContext(userId: string) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user) {
+      throw new UnauthorizedException('User account not found.');
+    }
+
+    const phase2WorkspacesEnabled = isPhase2Enabled();
+    const ownerConsoleEnabled = isOwnerConsoleEnabled();
+
+    const [orgMemberships, clientMembershipsCount, trainerRosterCount] = await Promise.all([
+      this.prisma.orgMembership.findMany({
+        where: { userId, isActive: true, revokedAt: null },
+        include: {
+          organization: {
+            select: {
+              id: true,
+              name: true,
+              baseCurrency: true,
+              timezone: true,
+            },
+          },
+          branchScopes: {
+            select: {
+              branch: { select: { id: true, name: true, code: true } },
+            },
+          },
+        },
+      }),
+      this.prisma.gymMembership.count({
+        where: { userId, status: { in: ['ACTIVE', 'PAUSED'] } },
+      }),
+      this.prisma.gymMembership.count({
+        where: { trainerId: userId, status: { in: ['ACTIVE', 'PAUSED'] } },
+      }),
+    ]);
+
+    const activeOrgs = orgMemberships;
+    const consoleRoles = new Set([
+      'OWNER',
+      'ADMIN',
+      'BRANCH_MANAGER',
+      'ACCOUNTANT',
+      'SALES_RECEPTION',
+      'INVENTORY_MANAGER',
+      'HR_MANAGER',
+      'AUDITOR',
+    ]);
+    const ownerConsoleOrgs = activeOrgs.filter((m) => consoleRoles.has(m.role));
+    const hasTrainerMembership = activeOrgs.some((m) => m.role === 'TRAINER');
+
+    const isOwnerAuthorized = ownerConsoleEnabled && (ownerConsoleOrgs.length > 0 || user.role === 'OWNER');
+    const isTrainerAuthorized =
+      phase2WorkspacesEnabled &&
+      (user.role === 'TRAINER' || hasTrainerMembership || trainerRosterCount > 0);
+    const isClientAuthorized = user.role === 'CLIENT' || clientMembershipsCount > 0;
+
+    const authorizedPortals: Array<'OWNER' | 'TRAINER' | 'CLIENT'> = [];
+    if (isOwnerAuthorized) authorizedPortals.push('OWNER');
+    if (isTrainerAuthorized) authorizedPortals.push('TRAINER');
+    if (isClientAuthorized) authorizedPortals.push('CLIENT');
+
+    let primaryPortal: 'OWNER' | 'TRAINER' | 'CLIENT' | null = null;
+    if (isOwnerAuthorized && (user.role === 'OWNER' || !isClientAuthorized)) {
+      primaryPortal = 'OWNER';
+    } else if (isTrainerAuthorized && (user.role === 'TRAINER' || !isClientAuthorized)) {
+      primaryPortal = 'TRAINER';
+    } else if (authorizedPortals.length > 0) {
+      primaryPortal = authorizedPortals[0];
+    }
+
+    let blockedReason: string | null = null;
+    if (authorizedPortals.length === 0) {
+      if (user.role === 'OWNER' && !ownerConsoleEnabled) {
+        blockedReason = 'Owner Web CRM access is disabled under current server feature flags.';
+      } else if (user.role === 'TRAINER' && !phase2WorkspacesEnabled) {
+        blockedReason = 'Trainer coaching portal is disabled during Phase 1 pilot mode.';
+      } else {
+        blockedReason = 'No authorized workspace portal is assigned to this account.';
+      }
+    }
+
+    return {
+      userId: user.id,
+      name: user.name,
+      email: user.email,
+      accountRole: user.role,
+      primaryPortal,
+      authorizedPortals,
+      isClientAuthorized,
+      isTrainerAuthorized,
+      isOwnerAuthorized,
+      phase2WorkspacesEnabled,
+      ownerConsoleEnabled,
+      ownerWebOrigin: this.getAllowedOwnerWebOrigins()[0],
+      blockedReason,
+      organizations: activeOrgs.map((m) => ({
+        orgId: m.organization.id,
+        orgName: m.organization.name,
+        role: m.role,
+        scopeMode: m.scopeMode,
+        branches: m.branchScopes.map((bs) => bs.branch),
+      })),
+    };
+  }
+
+  async issueWebHandoffCode(userId: string, dto: IssueWebHandoffDto) {
+    const ctx = await this.getPortalContext(userId);
+    if (!ctx.isOwnerAuthorized) {
+      throw new ForbiddenException(
+        ctx.blockedReason || 'Owner or business console authorization is required for Owner Web handoff.',
+      );
+    }
+    const targetOrigin = this.resolveValidatedOwnerOrigin(dto.redirectOrigin);
+    if (dto.codeChallenge && !/^[A-Za-z0-9\-_]{43,128}$/.test(dto.codeChallenge)) {
+      throw new BadRequestException('Invalid PKCE codeChallenge format.');
+    }
+
+    const rawCode = crypto.randomBytes(32).toString('base64url');
+    const codeHash = this.hashOtp(rawCode);
+    const expiresAt = new Date(Date.now() + 90 * 1000);
+
+    await this.prisma.webHandoffCode.create({
+      data: {
+        codeHash,
+        userId,
+        targetOrigin,
+        codeChallenge: dto.codeChallenge ?? null,
+        expiresAt,
+      },
+    });
+
+    const handoffUrl = `${targetOrigin}/handoff?code=${encodeURIComponent(rawCode)}`;
+    return {
+      code: rawCode,
+      expiresInSeconds: 90,
+      targetOrigin,
+      handoffUrl,
+    };
+  }
+
+  async exchangeWebHandoffCode(dto: ExchangeWebHandoffDto) {
+    const targetOrigin = this.resolveValidatedOwnerOrigin(dto.redirectOrigin);
+    const codeHash = this.hashOtp(dto.code.trim());
+    const now = new Date();
+
+    const record = await this.prisma.webHandoffCode.findUnique({
+      where: { codeHash },
+    });
+    if (!record || record.consumedAt || record.expiresAt <= now) {
+      throw new UnauthorizedException('Owner Web handoff code is invalid or expired.');
+    }
+    if (record.targetOrigin !== targetOrigin) {
+      throw new ForbiddenException('Handoff origin mismatch.');
+    }
+    if (record.codeChallenge) {
+      if (!dto.codeVerifier) {
+        throw new UnauthorizedException('PKCE codeVerifier is required.');
+      }
+      const computed = crypto
+        .createHash('sha256')
+        .update(dto.codeVerifier)
+        .digest('base64url');
+      if (computed !== record.codeChallenge) {
+        throw new UnauthorizedException('Invalid PKCE codeVerifier.');
+      }
+    }
+
+    const consumed = await this.prisma.webHandoffCode.updateMany({
+      where: { id: record.id, consumedAt: null, expiresAt: { gt: now } },
+      data: { consumedAt: now },
+    });
+    if (consumed.count !== 1) {
+      throw new UnauthorizedException('Owner Web handoff code has already been used.');
+    }
+
+    const user = await this.prisma.user.findUnique({ where: { id: record.userId } });
+    if (!user) {
+      throw new UnauthorizedException('Account not found.');
+    }
+
+    const ctx = await this.getPortalContext(user.id);
+    if (!ctx.isOwnerAuthorized) {
+      throw new ForbiddenException('Owner console authorization has been revoked.');
+    }
+
+    try {
+      await this.prisma.ownerAuditLog.create({
+        data: {
+          organizationId: ctx.organizations[0]?.orgId ?? null,
+          actorUserId: user.id,
+          action: 'WEB_HANDOFF_EXCHANGED',
+          resourceType: 'AUTH_SESSION',
+          resourceId: record.id,
+          metadataJson: JSON.stringify({ targetOrigin }),
+        },
+      });
+    } catch {
+      // Audit logging best-effort if no org assigned yet
+    }
+
+    return {
+      ...this.signTokens(user),
+      portalContext: ctx,
+    };
   }
 }

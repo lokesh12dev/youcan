@@ -174,3 +174,32 @@ export class UpdateProfileDto {
   onboardingCompleted?: boolean;
 }
 
+export class IssueWebHandoffDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  redirectOrigin?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(128)
+  codeChallenge?: string;
+}
+
+export class ExchangeWebHandoffDto {
+  @IsString()
+  @MinLength(16)
+  @MaxLength(128)
+  code: string;
+
+  @IsString()
+  @MinLength(5)
+  @MaxLength(200)
+  redirectOrigin: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(128)
+  codeVerifier?: string;
+}
+

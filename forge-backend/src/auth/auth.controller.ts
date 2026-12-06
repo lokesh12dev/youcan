@@ -1,6 +1,8 @@
 import { Body, Controller, Delete, ForbiddenException, Get, Patch, Post } from '@nestjs/common';
 import {
+  ExchangeWebHandoffDto,
   GoogleLoginDto,
+  IssueWebHandoffDto,
   LoginDto,
   RegisterDto,
   RequestOtpDto,
@@ -53,6 +55,27 @@ export class AuthController {
   @Get('me')
   getMe(@CurrentUser() user: AuthenticatedUser) {
     return this.authService.getMe(user.userId);
+  }
+
+  @Get('portal-context')
+  getPortalContext(@CurrentUser() user: AuthenticatedUser) {
+    return this.authService.getPortalContext(user.userId);
+  }
+
+  @RateLimit(20, 60)
+  @Post('web-handoff/code')
+  issueWebHandoffCode(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: IssueWebHandoffDto,
+  ) {
+    return this.authService.issueWebHandoffCode(user.userId, dto);
+  }
+
+  @Public()
+  @RateLimit(20, 60)
+  @Post('web-handoff/exchange')
+  exchangeWebHandoffCode(@Body() dto: ExchangeWebHandoffDto) {
+    return this.authService.exchangeWebHandoffCode(dto);
   }
 
   @Patch('me')
