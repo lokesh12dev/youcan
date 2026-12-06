@@ -5,6 +5,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -59,6 +62,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -1095,10 +1099,22 @@ fun ForgeHomeScreen(
             }
         }
         val catalog = (state.exercisesState as? LoadState.Success)?.data.orEmpty()
+        var previewTab by remember { mutableStateOf("MAIN") }
         val matched = remember(movementNames, catalog) {
             movementNames.map { title ->
                 title to ForgeSmartExerciseMatcher.rankExercises(catalog = catalog, rawQuery = title).firstOrNull()?.entry
             }
+        }
+        val warmupPreview = remember(catalog) {
+            catalog.filter { it.isWarmup && it.hasVerifiedVideo }.take(8).map { it.name to it }
+        }
+        val cooldownPreview = remember(catalog) {
+            catalog.filter { it.isCooldown && it.hasVerifiedVideo }.take(8).map { it.name to it }
+        }
+        val activeRows = when (previewTab) {
+            "WARMUP" -> warmupPreview
+            "COOLDOWN" -> cooldownPreview
+            else -> matched
         }
         val context = LocalContext.current
         val coilLoader = remember(mediaOkHttpClient, context) {
@@ -1111,6 +1127,7 @@ fun ForgeHomeScreen(
                 showPreviewSheet = false
                 previewVideoExercise = null
             },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = ForgePalette.ObsidianSurface
         ) {
             Column(
@@ -1176,12 +1193,40 @@ fun ForgeHomeScreen(
                     )
                 }
 
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(
+                        "MAIN" to "Main (${matched.size})",
+                        "WARMUP" to "Warm-Up (${warmupPreview.size})",
+                        "COOLDOWN" to "Cool-Down (${cooldownPreview.size})"
+                    ).forEach { (key, label) ->
+                        val selected = previewTab == key
+                        FilterChip(
+                            selected = selected,
+                            onClick = {
+                                previewTab = key
+                                previewVideoExercise = when (key) {
+                                    "WARMUP" -> warmupPreview.firstOrNull()?.second
+                                    "COOLDOWN" -> cooldownPreview.firstOrNull()?.second
+                                    else -> matched.firstOrNull()?.second
+                                }
+                            },
+                            label = { Text(label) },
+                            modifier = Modifier.testTag("preview_tab_${key.lowercase()}")
+                        )
+                    }
+                }
+
                 LazyColumn(
-                    modifier = Modifier.height(280.dp),
+                    modifier = Modifier.height(if (previewVideoExercise != null) 170.dp else 280.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(count = matched.size) { index ->
-                        val (title, ex) = matched[index]
+                    items(count = activeRows.size) { index ->
+                        val (title, ex) = activeRows[index]
                         val thumbUrl = ex?.primaryMedia?.thumbnailUrl
                             ?: ex?.mediaAssets?.firstOrNull { !it.thumbnailUrl.isNullOrBlank() }?.thumbnailUrl
                         Surface(

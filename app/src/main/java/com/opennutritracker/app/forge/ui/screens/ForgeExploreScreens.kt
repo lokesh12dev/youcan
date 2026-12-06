@@ -167,6 +167,8 @@ fun ForgeExercisesTab(
     var locationFilter by remember { mutableStateOf("All") }
     var favoritesOnly by remember { mutableStateOf(false) }
     var verifiedVideoOnly by remember { mutableStateOf(false) }
+    var warmupsOnly by remember { mutableStateOf(false) }
+    var cooldownsOnly by remember { mutableStateOf(false) }
     var showMuscleExplorer by remember { mutableStateOf(false) }
     var muscleMapBackView by remember { mutableStateOf(false) }
     var selectedExercise by remember { mutableStateOf<ExerciseCatalogEntry?>(null) }
@@ -192,6 +194,8 @@ fun ForgeExercisesTab(
         locationFilter,
         favoritesOnly,
         verifiedVideoOnly,
+        warmupsOnly,
+        cooldownsOnly,
         state.favoriteExerciseIds
     ) {
         val base = ForgeSmartExerciseMatcher.rankExercises(
@@ -203,7 +207,11 @@ fun ForgeExercisesTab(
             favoriteIds = state.favoriteExerciseIds,
             favoritesOnly = favoritesOnly
         )
-        if (verifiedVideoOnly) base.filter { it.entry.hasVerifiedVideo } else base
+        base.filter {
+            (!verifiedVideoOnly || it.entry.hasVerifiedVideo) &&
+                (!warmupsOnly || it.entry.isWarmup) &&
+                (!cooldownsOnly || it.entry.isCooldown)
+        }
     }
 
     ForgeAtmosphericBackdrop(modifier = Modifier.fillMaxSize()) {
@@ -338,6 +346,24 @@ fun ForgeExercisesTab(
                     },
                     label = { Text("Favorites (${state.favoriteExerciseIds.size})") },
                     modifier = Modifier.testTag("exercises_favorites_chip")
+                )
+                FilterChip(
+                    selected = warmupsOnly,
+                    onClick = {
+                        warmupsOnly = !warmupsOnly
+                        if (warmupsOnly) cooldownsOnly = false
+                    },
+                    label = { Text("Warm-Ups") },
+                    modifier = Modifier.testTag("exercises_warmups_chip")
+                )
+                FilterChip(
+                    selected = cooldownsOnly,
+                    onClick = {
+                        cooldownsOnly = !cooldownsOnly
+                        if (cooldownsOnly) warmupsOnly = false
+                    },
+                    label = { Text("Cool-Downs") },
+                    modifier = Modifier.testTag("exercises_cooldowns_chip")
                 )
                 difficulties.filter { it != "All" }.forEach { diff ->
                     FilterChip(
@@ -590,6 +616,7 @@ fun ForgeExercisesTab(
 
         ModalBottomSheet(
             onDismissRequest = { selectedExercise = null },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = ForgePalette.ObsidianSurface
         ) {
             LazyColumn(
@@ -972,14 +999,28 @@ private fun MuscleExplorerPanel(
 @Composable
 fun ForgeLearnTab(
     state: ForgeUiState,
-    onLoadLearnSection: (String) -> Unit
+    onLoadLearnSection: (String) -> Unit,
+    mediaOkHttpClient: OkHttpClient? = null
 ) {
     val cs = MaterialTheme.colorScheme
     val forge = LocalForgeColors.current
+    val context = LocalContext.current
     val tabs = listOf("Workouts" to "workouts", "Articles" to "articles", "Diets" to "diets", "Recipes" to "recipes", "Tools" to "tools")
     var selectedTab by remember { mutableStateOf("Tools") }
     var openedItem by remember { mutableStateOf<LearnContentItem?>(null) }
+    var selectedLearnVideo by remember { mutableStateOf<ExerciseCatalogEntry?>(null) }
     var bookmarkedIds by remember { mutableStateOf(setOf<String>()) }
+    val learnCatalog = (state.exercisesState as? LoadState.Success)?.data.orEmpty()
+    val videoFormGuides = remember(learnCatalog) {
+        val withVideo = learnCatalog.filter { it.hasVerifiedVideo && it.mediaAssets.isNotEmpty() }
+        val warmups = withVideo.filter { it.isWarmup }.take(6)
+        val cooldowns = withVideo.filter { it.isCooldown }.take(4)
+        val compounds = withVideo.filter { !it.isWarmup && !it.isCooldown }.take(6)
+        (warmups + cooldowns + compounds).distinctBy { it.id }
+    }
+    val learnCoilLoader = remember(mediaOkHttpClient, context) {
+        mediaOkHttpClient?.let { ImageLoader.Builder(context).okHttpClient(it).build() }
+    }
 
     val endpoint = tabs.firstOrNull { it.first == selectedTab }?.second ?: "tools"
     LaunchedEffect(selectedTab, state.session?.userId) {
@@ -1148,6 +1189,107 @@ fun ForgeLearnTab(
                                         }
                                     }
 
+                                    if (selectedTab == "Workouts" && videoFormGuides.isNotEmpty()) {
+                                        item {
+                                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                Text(
+                                                    text = "VIDEO FORM GUIDES & WARM-UPS",
+                                                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.2.sp),
+                                                    color = forge.accentInk,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                                Row(
+                                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                                ) {
+                                                    videoFormGuides.forEach { ex ->
+                                                        val thumbUrl = ex.primaryMedia?.thumbnailUrl
+                                                            ?: ex.mediaAssets.firstOrNull { !it.thumbnailUrl.isNullOrBlank() }?.thumbnailUrl
+                                                        Surface(
+                                                            onClick = { selectedLearnVideo = ex },
+                                                            shape = RoundedCornerShape(16.dp),
+                                                            color = ForgePalette.ObsidianElevated,
+                                                            border = BorderStroke(1.dp, forge.crimsonBorder.copy(alpha = 0.45f)),
+                                                            modifier = Modifier
+                                                                .width(176.dp)
+                                                                .testTag("learn_video_card_${ex.id}")
+                                                        ) {
+                                                            Column {
+                                                                Box(
+                                                                    modifier = Modifier
+                                                                        .fillMaxWidth()
+                                                                        .height(98.dp)
+                                                                        .background(ForgePalette.ObsidianSurface),
+                                                                    contentAlignment = Alignment.Center
+                                                                ) {
+                                                                    if (!thumbUrl.isNullOrBlank() && learnCoilLoader != null) {
+                                                                        AsyncImage(
+                                                                            model = ImageRequest.Builder(context).data(thumbUrl).crossfade(true).build(),
+                                                                            imageLoader = learnCoilLoader,
+                                                                            contentDescription = ex.name,
+                                                                            contentScale = ContentScale.Crop,
+                                                                            modifier = Modifier.fillMaxSize()
+                                                                        )
+                                                                    }
+                                                                    Box(
+                                                                        modifier = Modifier
+                                                                            .size(34.dp)
+                                                                            .clip(CircleShape)
+                                                                            .background(Color(0xBB141414)),
+                                                                        contentAlignment = Alignment.Center
+                                                                    ) {
+                                                                        Icon(
+                                                                            Icons.Rounded.PlayArrow,
+                                                                            contentDescription = "Play guide",
+                                                                            tint = Color.White,
+                                                                            modifier = Modifier.size(20.dp)
+                                                                        )
+                                                                    }
+                                                                    if (ex.isWarmup || ex.isCooldown) {
+                                                                        Surface(
+                                                                            color = forge.crimsonPrimary,
+                                                                            shape = RoundedCornerShape(999.dp),
+                                                                            modifier = Modifier
+                                                                                .align(Alignment.TopStart)
+                                                                                .padding(6.dp)
+                                                                        ) {
+                                                                            Text(
+                                                                                text = if (ex.isWarmup) "WARM-UP" else "COOL-DOWN",
+                                                                                style = MaterialTheme.typography.labelSmall,
+                                                                                color = Color.White,
+                                                                                fontWeight = FontWeight.Bold,
+                                                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                                                            )
+                                                                        }
+                                                                    }
+                                                                }
+                                                                Column(
+                                                                    modifier = Modifier.padding(10.dp),
+                                                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                                                ) {
+                                                                    Text(
+                                                                        text = ex.name,
+                                                                        style = MaterialTheme.typography.labelLarge,
+                                                                        fontWeight = FontWeight.Bold,
+                                                                        maxLines = 1,
+                                                                        overflow = TextOverflow.Ellipsis
+                                                                    )
+                                                                    Text(
+                                                                        text = ex.muscleGroup.ifBlank { ex.section },
+                                                                        style = MaterialTheme.typography.labelSmall,
+                                                                        color = cs.onSurfaceVariant,
+                                                                        maxLines = 1,
+                                                                        overflow = TextOverflow.Ellipsis
+                                                                    )
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
                                     items(load.data, key = { it.id }) { item ->
                                         val isSaved = bookmarkedIds.contains(item.id)
                                         LearnArticleCard(
@@ -1164,6 +1306,51 @@ fun ForgeLearnTab(
                         }
                     }
                 }
+            }
+        }
+    }
+
+    val activeLearnVideo = selectedLearnVideo
+    if (activeLearnVideo != null) {
+        ModalBottomSheet(
+            onDismissRequest = { selectedLearnVideo = null },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = ForgePalette.ObsidianSurface,
+            contentColor = cs.onSurface
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = if (activeLearnVideo.isWarmup) "WARM-UP FORM GUIDE" else if (activeLearnVideo.isCooldown) "COOL-DOWN MOBILITY" else "TECHNIQUE VIDEO GUIDE",
+                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.2.sp),
+                    color = forge.accentInk,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = activeLearnVideo.name,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontFamily = ForgeDisplayFont,
+                    fontWeight = FontWeight.Bold
+                )
+                if (activeLearnVideo.mediaAssets.isNotEmpty() && mediaOkHttpClient != null) {
+                    ForgeExerciseVideoPlayer(
+                        mediaAssets = activeLearnVideo.mediaAssets,
+                        okHttpClient = mediaOkHttpClient,
+                        exerciseTitle = activeLearnVideo.name,
+                        autoPlay = true,
+                        defaultMuted = true
+                    )
+                }
+                Text(
+                    text = "${activeLearnVideo.section} · ${activeLearnVideo.primaryMuscles}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = cs.onSurfaceVariant
+                )
+                Spacer(Modifier.height(10.dp))
             }
         }
     }
@@ -1437,15 +1624,18 @@ private fun ForgeCalculatorsList(profile: UserProfileEntity?, isMetric: Boolean)
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("2 & 3. BMR (Mifflin-St Jeor) & TDEE (IOM 2005)", style = MaterialTheme.typography.titleMedium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = bmrAge,
-                            onValueChange = { bmrAge = it },
-                            label = { Text("Age (years)") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
+                    OutlinedTextField(
+                        value = bmrAge,
+                        onValueChange = { bmrAge = it },
+                        label = { Text("Age (years)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         Gender.entries.forEach { g ->
                             FilterChip(
                                 selected = bmrGender == g,

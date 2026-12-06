@@ -134,9 +134,20 @@ export class PayrollService {
     const month = before ? parseIsoDateStrict(before + '-01') : undefined;
     const rows = await this.prisma.payrollRun.findMany({
       where: { ...scope, monthStart: month ? { lt: month } : undefined }, orderBy: { monthStart: 'desc' },
-      take: 25, select: { id: true, monthStart: true, revision: true, status: true },
+      take: 25,
+      select: {
+        id: true, branchId: true, monthStart: true, revision: true, status: true,
+        grossMinor: true, withholdingMinor: true, netMinor: true, postedAt: true, journalId: true,
+      },
     });
-    const items = rows.slice(0, 24).map(({ monthStart, ...row }) => ({ ...row, month: monthStart.toISOString().slice(0, 7) }));
+    const items = rows.slice(0, 24).map(({ monthStart, grossMinor, withholdingMinor, netMinor, ...row }) => ({
+      ...row,
+      monthStart: monthStart.toISOString(),
+      month: monthStart.toISOString().slice(0, 7),
+      grossMinor: grossMinor.toString(),
+      withholdingMinor: withholdingMinor.toString(),
+      netMinor: netMinor.toString(),
+    }));
     return { items, nextCursor: rows[24] ? items[23].month : null };
   }
 

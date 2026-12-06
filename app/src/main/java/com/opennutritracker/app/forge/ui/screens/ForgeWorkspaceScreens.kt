@@ -80,13 +80,24 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import coil.ImageLoader
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import com.opennutritracker.app.forge.model.ExerciseCatalogEntry
 import com.opennutritracker.app.forge.model.ForgeWorkspaceMode
 import com.opennutritracker.app.forge.model.SpaceMessageItem
 import com.opennutritracker.app.forge.model.WorkoutStatus
 import com.opennutritracker.app.forge.model.WorkspaceAccessStatus
 import com.opennutritracker.app.forge.ui.components.ForgeAtmosphericBackdrop
 import com.opennutritracker.app.forge.ui.components.ForgeCrimsonCtaButton
+import com.opennutritracker.app.forge.ui.components.ForgeExerciseVideoPlayer
 import com.opennutritracker.app.forge.ui.components.ForgeSemanticPill
+import okhttp3.OkHttpClient
 import com.opennutritracker.app.forge.ui.theme.ForgeDisplayFont
 import com.opennutritracker.app.forge.ui.theme.ForgeNumericFont
 import com.opennutritracker.app.forge.ui.theme.ForgePalette
@@ -114,7 +125,8 @@ fun ForgeWorkspacesTab(
     onAssignTrainerNutrition: (String, Int, Int, Int, Int, Int, String) -> Unit = { _, _, _, _, _, _, _ -> },
     onDraftTrainerProgramAi: (String, String, Int, String) -> Unit = { _, _, _, _ -> },
     onUpdateTrainerAppointment: (String, String) -> Unit = { _, _ -> },
-    onAskOwnerAssistant: (String, String?, String) -> Unit = { _, _, _ -> }
+    onAskOwnerAssistant: (String, String?, String) -> Unit = { _, _, _ -> },
+    mediaOkHttpClient: OkHttpClient? = null
 ) {
     val cs = MaterialTheme.colorScheme
     val forge = LocalForgeColors.current
@@ -263,7 +275,8 @@ fun ForgeWorkspacesTab(
                                 onShareFoodSummary = onShareFoodSummary,
                                 onUploadCoachingPhoto = onUploadCoachingPhoto,
                                 onAcceptInvite = onAcceptMemberInvite,
-                                onRefresh = onRefresh
+                                onRefresh = onRefresh,
+                                mediaOkHttpClient = mediaOkHttpClient
                             )
                         }
                     }
@@ -281,7 +294,8 @@ fun ForgeWorkspacesTab(
                                 onAssignTrainerNutrition = onAssignTrainerNutrition,
                                 onDraftTrainerProgramAi = onDraftTrainerProgramAi,
                                 onUpdateTrainerAppointment = onUpdateTrainerAppointment,
-                                onRefresh = onRefresh
+                                onRefresh = onRefresh,
+                                mediaOkHttpClient = mediaOkHttpClient
                             )
                         }
                     }
@@ -360,7 +374,8 @@ private fun ClientMemberPortalSection(
     onShareFoodSummary: (String, String) -> Unit,
     onUploadCoachingPhoto: (Uri, String) -> Unit,
     onAcceptInvite: (String) -> Unit,
-    onRefresh: () -> Unit
+    onRefresh: () -> Unit,
+    mediaOkHttpClient: OkHttpClient? = null
 ) {
     val cs = MaterialTheme.colorScheme
     val forge = LocalForgeColors.current
@@ -568,7 +583,8 @@ private fun ClientMemberPortalSection(
                 onSendRichMessage = onSendRichMessage,
                 onShareFoodSummary = onShareFoodSummary,
                 onUploadCoachingPhoto = onUploadCoachingPhoto,
-                onRefreshMessages = { onSelectCoachPeer(activeCoach.trainerId) }
+                onRefreshMessages = { onSelectCoachPeer(activeCoach.trainerId) },
+                mediaOkHttpClient = mediaOkHttpClient
             )
         }
 
@@ -708,7 +724,8 @@ private fun ForgeSpaceCoachingChatCard(
     onSendRichMessage: (String, String, String, String?) -> Unit,
     onShareFoodSummary: (String, String) -> Unit,
     onUploadCoachingPhoto: (Uri, String) -> Unit,
-    onRefreshMessages: () -> Unit
+    onRefreshMessages: () -> Unit,
+    mediaOkHttpClient: OkHttpClient? = null
 ) {
     val cs = MaterialTheme.colorScheme
     val forge = LocalForgeColors.current
@@ -717,6 +734,8 @@ private fun ForgeSpaceCoachingChatCard(
     var foodShareNote by remember { mutableStateOf("") }
     var showExercisePicker by remember { mutableStateOf(false) }
     var exerciseQuery by remember { mutableStateOf("") }
+    var playingExercise by remember { mutableStateOf<ExerciseCatalogEntry?>(null) }
+    val catalog = (state.exercisesState as? LoadState.Success)?.data.orEmpty()
 
     val photoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -911,7 +930,10 @@ private fun ForgeSpaceCoachingChatCard(
                         ForgeSpaceMessageBubble(
                             msg = msg,
                             mine = mine,
-                            peerName = peerName
+                            peerName = peerName,
+                            catalog = catalog,
+                            mediaOkHttpClient = mediaOkHttpClient,
+                            onPlayExerciseVideo = { playingExercise = it }
                         )
                     }
                 }
@@ -1072,20 +1094,82 @@ private fun ForgeSpaceCoachingChatCard(
             }
         }
     }
+
+    val activePlayExercise = playingExercise
+    if (activePlayExercise != null) {
+        ModalBottomSheet(
+            onDismissRequest = { playingExercise = null },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = ForgePalette.ObsidianSurface,
+            contentColor = cs.onSurface
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "SHARED FORM DEMONSTRATION",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = forge.accentInk,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = activePlayExercise.name,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontFamily = ForgeDisplayFont,
+                    fontWeight = FontWeight.Bold
+                )
+                if (activePlayExercise.mediaAssets.isNotEmpty() && mediaOkHttpClient != null) {
+                    ForgeExerciseVideoPlayer(
+                        mediaAssets = activePlayExercise.mediaAssets,
+                        okHttpClient = mediaOkHttpClient,
+                        exerciseTitle = activePlayExercise.name,
+                        autoPlay = true,
+                        defaultMuted = true
+                    )
+                }
+                Text(
+                    text = "${activePlayExercise.section} · ${activePlayExercise.primaryMuscles}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = cs.onSurfaceVariant
+                )
+                Spacer(Modifier.height(10.dp))
+            }
+        }
+    }
 }
 
 @Composable
 private fun ForgeSpaceMessageBubble(
     msg: SpaceMessageItem,
     mine: Boolean,
-    peerName: String
+    peerName: String,
+    catalog: List<ExerciseCatalogEntry> = emptyList(),
+    mediaOkHttpClient: OkHttpClient? = null,
+    onPlayExerciseVideo: (ExerciseCatalogEntry) -> Unit = {}
 ) {
     val cs = MaterialTheme.colorScheme
     val forge = LocalForgeColors.current
+    val context = LocalContext.current
+    val coilLoader = remember(mediaOkHttpClient, context) {
+        mediaOkHttpClient?.let { ImageLoader.Builder(context).okHttpClient(it).build() }
+    }
     val metaTitle = remember(msg.metadataJson) {
         runCatching {
             msg.metadataJson?.takeIf { it.isNotBlank() }?.let { JSONObject(it).optString("title").takeIf(String::isNotBlank) }
         }.getOrNull()
+    }
+    val metaExerciseId = remember(msg.metadataJson) {
+        runCatching {
+            msg.metadataJson?.takeIf { it.isNotBlank() }?.let { JSONObject(it).optString("exerciseId").takeIf(String::isNotBlank) }
+        }.getOrNull()
+    }
+    val linkedExercise = remember(msg.type, metaExerciseId, metaTitle, catalog) {
+        if (msg.type != "VIDEO_CARD") null
+        else catalog.firstOrNull { it.id == metaExerciseId }
+            ?: metaTitle?.let { t -> catalog.firstOrNull { it.name.equals(t, ignoreCase = true) } }
     }
     val bubbleBg = when (msg.type) {
         "DIET_CARD" -> forge.emeraldSoft
@@ -1162,6 +1246,54 @@ private fun ForgeSpaceMessageBubble(
                     )
                 }
                 Text(msg.body, style = MaterialTheme.typography.bodyMedium, color = Color.White)
+                if (msg.type == "VIDEO_CARD" && linkedExercise != null && linkedExercise.mediaAssets.isNotEmpty()) {
+                    val thumbUrl = linkedExercise.primaryMedia?.thumbnailUrl
+                        ?: linkedExercise.mediaAssets.firstOrNull { !it.thumbnailUrl.isNullOrBlank() }?.thumbnailUrl
+                    Surface(
+                        onClick = { onPlayExerciseVideo(linkedExercise) },
+                        shape = RoundedCornerShape(12.dp),
+                        color = ForgePalette.ObsidianSurface,
+                        border = BorderStroke(1.dp, forge.crimsonBorder.copy(alpha = 0.7f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("inbox_play_video_${msg.id}")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(ForgePalette.ObsidianElevated),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (!thumbUrl.isNullOrBlank() && coilLoader != null) {
+                                    AsyncImage(
+                                        model = ImageRequest.Builder(context).data(thumbUrl).crossfade(true).build(),
+                                        imageLoader = coilLoader,
+                                        contentDescription = linkedExercise.name,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                                Icon(Icons.Rounded.PlayArrow, contentDescription = "Play video", tint = Color.White, modifier = Modifier.size(20.dp))
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Play HD Demo", style = MaterialTheme.typography.labelLarge, color = forge.accentInk, fontWeight = FontWeight.Bold)
+                                Text(
+                                    "${linkedExercise.section} · ${linkedExercise.primaryMuscles}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = cs.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
                 val ts = msg.createdAt.take(16).replace('T', ' ')
                 if (ts.isNotBlank()) {
                     Text(
@@ -1188,7 +1320,8 @@ private fun TrainerWorkspaceSection(
     onAssignTrainerNutrition: (String, Int, Int, Int, Int, Int, String) -> Unit,
     onDraftTrainerProgramAi: (String, String, Int, String) -> Unit,
     onUpdateTrainerAppointment: (String, String) -> Unit,
-    onRefresh: () -> Unit
+    onRefresh: () -> Unit,
+    mediaOkHttpClient: OkHttpClient? = null
 ) {
     val cs = MaterialTheme.colorScheme
     val forge = LocalForgeColors.current
@@ -1209,7 +1342,23 @@ private fun TrainerWorkspaceSection(
         onCreateStructuredProgram = onCreateTrainerProgram,
         onAssignNutritionTargets = onAssignTrainerNutrition,
         onDraftProgramWithAi = onDraftTrainerProgramAi,
-        onUpdateAppointmentStatus = onUpdateTrainerAppointment
+        onUpdateAppointmentStatus = onUpdateTrainerAppointment,
+        mediaOkHttpClient = mediaOkHttpClient,
+        onShareVideoToChat = { pid, ex ->
+            val meta = JSONObject()
+                .put("kind", "EXERCISE_VIDEO")
+                .put("exerciseId", ex.id)
+                .put("title", ex.name)
+                .put("muscle", ex.muscleGroup.ifBlank { ex.section })
+                .put("hasVideo", ex.hasVerifiedVideo)
+                .toString()
+            onSendRichMessage(
+                pid,
+                "Trainer Program Video Demo: ${ex.name} (${ex.muscleGroup.ifBlank { ex.section }})",
+                "VIDEO_CARD",
+                meta
+            )
+        }
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Card(
@@ -1299,7 +1448,8 @@ private fun TrainerWorkspaceSection(
                     onSendRichMessage = onSendRichMessage,
                     onShareFoodSummary = onShareFoodSummary,
                     onUploadCoachingPhoto = onUploadCoachingPhoto,
-                    onRefreshMessages = { onSelectPeer(activePeer.clientId) }
+                    onRefreshMessages = { onSelectPeer(activePeer.clientId) },
+                    mediaOkHttpClient = mediaOkHttpClient
                 )
 
                 // Trainer Quick Plan Card Allocation (POST /space/trainer/allocate)

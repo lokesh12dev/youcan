@@ -38,6 +38,11 @@ function formatInrMinor(minorStr: string | null | undefined): string {
   }).format(Number.isFinite(n) ? n : 0);
 }
 
+function formatMonthLabel(monthStart?: string | null, month?: string | null): string {
+  const raw = month || monthStart || '';
+  return raw ? raw.slice(0, 7) : '—';
+}
+
 function currentMonthCode(): string {
   return new Date().toISOString().slice(0, 7);
 }
@@ -244,7 +249,7 @@ export default function HrPayrollPage() {
   const handlePreparePayroll = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeOrgId || !effectiveBranchId || branchEmployees.length === 0) return;
-    const existingForMonth = payrollRuns.find((r) => r.monthStart.slice(0, 7) === payrollMonth);
+    const existingForMonth = payrollRuns.find((r) => formatMonthLabel(r.monthStart, r.month) === payrollMonth);
     setBusy(true);
     try {
       const prepared = await hrmsBiApi.preparePayrollRun(activeOrgId, effectiveBranchId, {
@@ -271,7 +276,7 @@ export default function HrPayrollPage() {
     setBusy(true);
     try {
       await hrmsBiApi.approvePayrollRun(activeOrgId, effectiveBranchId, run.id, run.revision);
-      pushToast(`Approved & posted ${run.monthStart.slice(0, 7)} payroll run to GL.`, 'success');
+      pushToast(`Approved & posted ${formatMonthLabel(run.monthStart, run.month)} payroll run to GL.`, 'success');
       await loadAll();
     } catch (err) {
       pushToast(err instanceof ApiClientError ? err.message : 'Approval rejected.', 'error');
@@ -398,7 +403,7 @@ export default function HrPayrollPage() {
                         <div style={{ fontSize: 12 }}>
                           <strong>{lv.employee?.fullName ?? 'Employee'}</strong> ({lv.leaveType} · {lv.daysCount}d)
                           <div style={{ fontSize: 11, color: 'var(--forge-ink-muted)' }}>
-                            {lv.startDate.slice(0, 10)} → {lv.endDate.slice(0, 10)} {lv.reason ? `· ${lv.reason}` : ''}
+                            {lv.startDate ? lv.startDate.slice(0, 10) : '—'} → {lv.endDate ? lv.endDate.slice(0, 10) : '—'} {lv.reason ? `· ${lv.reason}` : ''}
                           </div>
                         </div>
                         {canWriteHr ? (
@@ -474,7 +479,7 @@ export default function HrPayrollPage() {
                     <tbody>
                       {payrollRuns.map((run) => (
                         <tr key={run.id}>
-                          <td style={{ fontWeight: 800 }}>{run.monthStart.slice(0, 7)}</td>
+                          <td style={{ fontWeight: 800 }}>{formatMonthLabel(run.monthStart, run.month)}</td>
                           <td>
                             <StatusBadge status={run.status === 'POSTED' || run.status === 'APPROVED' ? 'ACTIVE' : 'SETUP'} label={run.status} />
                           </td>
@@ -516,13 +521,16 @@ export default function HrPayrollPage() {
                 {selectedRunDetail ? (
                   <div style={{ borderTop: '1px solid var(--forge-border)', paddingTop: 12 }}>
                     <h4 style={{ margin: '0 0 8px', fontSize: 13, fontWeight: 800 }}>
-                      Payslip Lines — {selectedRunDetail.monthStart.slice(0, 7)} ({selectedRunDetail.status})
+                      Payslip Lines — {formatMonthLabel(selectedRunDetail.monthStart, selectedRunDetail.month)} ({selectedRunDetail.status})
                     </h4>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: 8 }}>
-                      {selectedRunDetail.lines.map((line) => (
+                      {(selectedRunDetail.lines ?? []).map((line) => {
+                        const empNameLabel = line.employee?.fullName ?? line.employeeName ?? 'Staff';
+                        const empCodeLabel = line.employee?.code ?? line.employeeCode ?? 'EMP';
+                        return (
                         <div key={line.id} style={{ padding: 10, borderRadius: 10, border: '1px solid var(--forge-border)', backgroundColor: 'var(--forge-surface-muted)', fontSize: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                           <div>
-                            <strong>{line.employee.fullName}</strong> ({line.employee.code})
+                            <strong>{empNameLabel}</strong> ({empCodeLabel})
                             <div style={{ fontSize: 11, color: 'var(--forge-ink-muted)' }}>
                               Gross {formatInrMinor(line.grossMinor)} · Net {formatInrMinor(line.netMinor)}
                             </div>
@@ -531,12 +539,13 @@ export default function HrPayrollPage() {
                             type="button"
                             className="forge-btn-secondary"
                             style={{ padding: '4px 8px', fontSize: 10, display: 'inline-flex', alignItems: 'center', gap: 4 }}
-                            onClick={() => void hrmsBiApi.downloadPayslipPdf(activeOrgId, effectiveBranchId, selectedRunDetail.id, line.employeeId, `${line.employee.code}-${selectedRunDetail.monthStart.slice(0, 7)}`)}
+                            onClick={() => void hrmsBiApi.downloadPayslipPdf(activeOrgId, effectiveBranchId, selectedRunDetail.id, line.employeeId, `${empCodeLabel}-${formatMonthLabel(selectedRunDetail.monthStart, selectedRunDetail.month)}`)}
                           >
                             <FileDown size={12} /> PDF
                           </button>
                         </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </div>
                 ) : null}
@@ -603,22 +612,28 @@ export default function HrPayrollPage() {
               <div key={emp.id} style={{ padding: 8, borderRadius: 8, backgroundColor: 'var(--forge-surface-muted)', fontSize: 12 }}>
                 <div style={{ fontWeight: 800, marginBottom: 4 }}>{emp.fullName} ({emp.employeeCode})</div>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
-                  <input
-                    className="forge-input"
-                    type="number"
-                    min="1"
-                    placeholder="Gross INR"
-                    value={payrollGrossInr[emp.id] ?? '30000'}
-                    onChange={(e) => setPayrollGrossInr((p) => ({ ...p, [emp.id]: e.target.value }))}
-                  />
-                  <input
-                    className="forge-input"
-                    type="number"
-                    min="0"
-                    placeholder="TDS/PF Withhold INR"
-                    value={payrollWithholdInr[emp.id] ?? '0'}
-                    onChange={(e) => setPayrollWithholdInr((p) => ({ ...p, [emp.id]: e.target.value }))}
-                  />
+                  <label style={{ fontSize: 11, fontWeight: 700, display: 'grid', gap: 4 }}>
+                    Gross Pay (INR)
+                    <input
+                      className="forge-input"
+                      type="number"
+                      min="1"
+                      placeholder="Gross INR"
+                      value={payrollGrossInr[emp.id] ?? '30000'}
+                      onChange={(e) => setPayrollGrossInr((p) => ({ ...p, [emp.id]: e.target.value }))}
+                    />
+                  </label>
+                  <label style={{ fontSize: 11, fontWeight: 700, display: 'grid', gap: 4 }}>
+                    TDS/PF Withhold (INR)
+                    <input
+                      className="forge-input"
+                      type="number"
+                      min="0"
+                      placeholder="TDS/PF Withhold INR"
+                      value={payrollWithholdInr[emp.id] ?? '0'}
+                      onChange={(e) => setPayrollWithholdInr((p) => ({ ...p, [emp.id]: e.target.value }))}
+                    />
+                  </label>
                 </div>
               </div>
             ))}

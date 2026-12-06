@@ -53,8 +53,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.rounded.PlayArrow
+import com.opennutritracker.app.forge.model.ExerciseCatalogEntry
 import com.opennutritracker.app.forge.ui.components.ForgeCrimsonCtaButton
+import com.opennutritracker.app.forge.ui.components.ForgeExerciseVideoPlayer
 import com.opennutritracker.app.forge.ui.components.ForgeSemanticPill
+import com.opennutritracker.app.forge.viewmodel.LoadState
+import okhttp3.OkHttpClient
 import com.opennutritracker.app.forge.ui.theme.ForgeDisplayFont
 import com.opennutritracker.app.forge.ui.theme.ForgeNumericFont
 import com.opennutritracker.app.forge.ui.theme.ForgePalette
@@ -84,6 +91,8 @@ fun TrainerPortalM5HeaderAndPanels(
     onAssignNutritionTargets: (String, Int, Int, Int, Int, Int, String) -> Unit,
     onDraftProgramWithAi: (String, String, Int, String) -> Unit,
     onUpdateAppointmentStatus: (String, String) -> Unit,
+    mediaOkHttpClient: OkHttpClient? = null,
+    onShareVideoToChat: ((String, ExerciseCatalogEntry) -> Unit)? = null,
     inboxContent: @Composable () -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
@@ -250,7 +259,17 @@ fun TrainerPortalM5HeaderAndPanels(
                         }
                     }
 
-                    // Structured Versioned Program Builder
+                    // Structured Versioned Program Builder + Exercise Video Demo Picker
+                    val videoCatalog = remember(state.exercisesState) {
+                        (state.exercisesState as? LoadState.Success)?.data.orEmpty()
+                            .filter { it.hasVerifiedVideo && it.mediaAssets.isNotEmpty() }
+                            .take(12)
+                    }
+                    var selectedDemoExercise by remember(activePeer.clientId, videoCatalog) {
+                        mutableStateOf(videoCatalog.firstOrNull())
+                    }
+                    var showDemoPreview by remember(activePeer.clientId) { mutableStateOf(false) }
+
                     Card(
                         shape = RoundedCornerShape(20.dp),
                         colors = CardDefaults.cardColors(containerColor = ForgePalette.ObsidianSurface),
@@ -275,12 +294,72 @@ fun TrainerPortalM5HeaderAndPanels(
                                 label = { Text("Progression & coaching notes") },
                                 modifier = Modifier.fillMaxWidth()
                             )
+                            if (videoCatalog.isNotEmpty()) {
+                                Text(
+                                    text = "ATTACH HD FORM DEMO (${videoCatalog.size} Curated)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = forge.accentInk,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Row(
+                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    videoCatalog.forEach { ex ->
+                                        FilterChip(
+                                            selected = selectedDemoExercise?.id == ex.id,
+                                            onClick = {
+                                                selectedDemoExercise = ex
+                                                showDemoPreview = true
+                                            },
+                                            label = { Text(ex.name, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                                        )
+                                    }
+                                }
+                                selectedDemoExercise?.let { demo ->
+                                    if (showDemoPreview && mediaOkHttpClient != null) {
+                                        ForgeExerciseVideoPlayer(
+                                            mediaAssets = demo.mediaAssets,
+                                            okHttpClient = mediaOkHttpClient,
+                                            exerciseTitle = demo.name,
+                                            autoPlay = true,
+                                            defaultMuted = true,
+                                            compactMode = true
+                                        )
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedButton(
+                                            onClick = { showDemoPreview = !showDemoPreview },
+                                            border = BorderStroke(1.dp, forge.crimsonBorder.copy(alpha = 0.6f)),
+                                            modifier = Modifier.weight(1f).testTag("trainer_program_preview_video_button")
+                                        ) {
+                                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = forge.accentInk, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(if (showDemoPreview) "Hide Video" else "Preview Demo", color = cs.onSurface)
+                                        }
+                                        if (onShareVideoToChat != null) {
+                                            OutlinedButton(
+                                                onClick = { onShareVideoToChat(activePeer.clientId, demo) },
+                                                border = BorderStroke(1.dp, forge.crimsonBorder.copy(alpha = 0.6f)),
+                                                modifier = Modifier.weight(1f).testTag("trainer_program_send_video_button")
+                                            ) {
+                                                Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = null, tint = forge.accentInk, modifier = Modifier.size(15.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text("Send Video", color = cs.onSurface)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             ForgeCrimsonCtaButton(
                                 text = "Approve & Assign Structured Program",
                                 height = 48.dp,
                                 onClick = {
                                     if (progTitle.isNotBlank()) {
-                                        onCreateStructuredProgram(activePeer.clientId, progTitle, progCategory, progNotes)
+                                        val finalNotes = selectedDemoExercise?.let {
+                                            "$progNotes\nVideo Demo: ${it.name} (${it.section})"
+                                        } ?: progNotes
+                                        onCreateStructuredProgram(activePeer.clientId, progTitle, progCategory, finalNotes)
                                     }
                                 },
                                 modifier = Modifier

@@ -443,7 +443,7 @@ export default function DebtCenterPage() {
             <label style={{ fontSize: 12, fontWeight: 700 }}>Principal (INR)<input className="forge-input" style={{ marginTop: 4 }} value={loanPrincipal} onChange={(e) => setLoanPrincipal(e.target.value)} placeholder="10000.00" required /></label>
             <label style={{ fontSize: 12, fontWeight: 700 }}>Start Date<input type="date" className="forge-input" style={{ marginTop: 4 }} value={loanStartDate} onChange={(e) => setLoanStartDate(e.target.value)} required /></label>
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: '1.45fr 1fr 1fr', gap: 10 }}>
             <label style={{ fontSize: 12, fontWeight: 700 }}>
               Method
               <select className="forge-select" style={{ marginTop: 4 }} value={loanMethod} onChange={(e) => setLoanMethod(e.target.value as typeof loanMethod)}>
@@ -473,16 +473,31 @@ export default function DebtCenterPage() {
             {activeLoan.status === 'ACTIVE' && hasPermission('LOAN_MANAGE') ? (
               <form onSubmit={handleRepayLoan} className="forge-card" style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
                 <div style={{ fontWeight: 800 }}>Record Loan Repayment</div>
-                <select className="forge-select" value={repAcctId} onChange={(e) => setRepAcctId(e.target.value)} required>
-                  {banks.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-                </select>
+                <label style={{ fontSize: 11, fontWeight: 700, display: 'grid', gap: 4 }}>
+                  Repayment Bank / Cash Account
+                  <select className="forge-select" value={repAcctId} onChange={(e) => setRepAcctId(e.target.value)} required>
+                    {banks.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                  </select>
+                </label>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                  <input className="forge-input" placeholder="Principal INR" value={repPrincipal} onChange={(e) => setRepPrincipal(e.target.value)} />
-                  <input className="forge-input" placeholder="Interest INR" value={repInterest} onChange={(e) => setRepInterest(e.target.value)} />
+                  <label style={{ fontSize: 11, fontWeight: 700, display: 'grid', gap: 4 }}>
+                    Principal (INR)
+                    <input className="forge-input" placeholder="Principal INR" value={repPrincipal} onChange={(e) => setRepPrincipal(e.target.value)} />
+                  </label>
+                  <label style={{ fontSize: 11, fontWeight: 700, display: 'grid', gap: 4 }}>
+                    Interest (INR)
+                    <input className="forge-input" placeholder="Interest INR" value={repInterest} onChange={(e) => setRepInterest(e.target.value)} />
+                  </label>
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                  <input className="forge-input" placeholder="Fees INR" value={repFees} onChange={(e) => setRepFees(e.target.value)} />
-                  <input type="date" className="forge-input" value={repDate} onChange={(e) => setRepDate(e.target.value)} required />
+                  <label style={{ fontSize: 11, fontWeight: 700, display: 'grid', gap: 4 }}>
+                    Fees (INR)
+                    <input className="forge-input" placeholder="Fees INR" value={repFees} onChange={(e) => setRepFees(e.target.value)} />
+                  </label>
+                  <label style={{ fontSize: 11, fontWeight: 700, display: 'grid', gap: 4 }}>
+                    Payment Date
+                    <input type="date" className="forge-input" value={repDate} onChange={(e) => setRepDate(e.target.value)} required />
+                  </label>
                 </div>
                 <button type="submit" className="forge-btn-primary" disabled={repBusy}>
                   {repBusy ? 'Posting...' : 'Post Repayment'}

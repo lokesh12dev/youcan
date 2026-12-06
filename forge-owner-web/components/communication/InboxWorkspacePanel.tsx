@@ -378,10 +378,10 @@ export function InboxWorkspacePanel({
             ))}
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr)', gap: 6, minWidth: 0 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, minWidth: 0 }}>
             <select
               className="forge-select"
-              style={{ fontSize: 11, padding: '5px 6px', minWidth: 0, width: '100%' }}
+              style={{ fontSize: 11, padding: '5px 8px', flex: '1 1 110px', width: 'auto', minWidth: 0, whiteSpace: 'nowrap' }}
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as 'OPEN' | 'RESOLVED' | '')}
             >
@@ -391,7 +391,7 @@ export function InboxWorkspacePanel({
             </select>
             <select
               className="forge-select"
-              style={{ fontSize: 11, padding: '5px 6px', minWidth: 0, width: '100%' }}
+              style={{ fontSize: 11, padding: '5px 8px', flex: '1 1 110px', width: 'auto', minWidth: 0, whiteSpace: 'nowrap' }}
               value={channelFilter}
               onChange={(e) => setChannelFilter(e.target.value as 'ALL' | 'WHATSAPP_OPENWA' | 'INSTAGRAM_META')}
             >
@@ -401,7 +401,7 @@ export function InboxWorkspacePanel({
             </select>
             <select
               className="forge-select"
-              style={{ fontSize: 11, padding: '5px 6px', minWidth: 0, width: '100%' }}
+              style={{ fontSize: 11, padding: '5px 8px', flex: '1 1 120px', width: 'auto', minWidth: 0, whiteSpace: 'nowrap' }}
               value={branchFilter}
               onChange={(e) => setBranchFilter(e.target.value)}
             >

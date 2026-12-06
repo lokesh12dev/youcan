@@ -41,25 +41,28 @@ export interface PayrollRunRowDto {
 
 export interface BranchPayrollRunDto {
   id: string;
-  branchId: string;
-  monthStart: string;
+  branchId?: string;
+  month?: string;
+  monthStart?: string;
   revision: number;
   status: string;
-  grossMinor: string;
-  withholdingMinor: string;
-  netMinor: string;
-  postedAt: string | null;
-  journalId: string | null;
+  grossMinor?: string;
+  withholdingMinor?: string;
+  netMinor?: string;
+  postedAt?: string | null;
+  journalId?: string | null;
 }
 
 export interface BranchPayrollDetailDto extends BranchPayrollRunDto {
   lines: Array<{
     id: string;
     employeeId: string;
+    employeeCode?: string;
+    employeeName?: string;
     grossMinor: string;
     withholdingMinor: string;
     netMinor: string;
-    employee: { id: string; code: string; fullName: string; jobTitle: string };
+    employee?: { id: string; code: string; fullName: string; jobTitle?: string };
   }>;
 }
 

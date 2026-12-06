@@ -230,7 +230,8 @@ private fun ForgeMainShell(vm: ForgeViewModel) {
                 )
                 ForgeTab.LEARN -> ForgeLearnTab(
                     state = state,
-                    onLoadLearnSection = vm::loadLearnSection
+                    onLoadLearnSection = vm::loadLearnSection,
+                    mediaOkHttpClient = vm.mediaHttpClient()
                 )
                 ForgeTab.INBOX -> ForgeWorkspacesTab(
                     state = state,
@@ -249,7 +250,8 @@ private fun ForgeMainShell(vm: ForgeViewModel) {
                     onAssignTrainerNutrition = vm::assignTrainerNutritionTargets,
                     onDraftTrainerProgramAi = vm::draftTrainerProgramWithAi,
                     onUpdateTrainerAppointment = vm::updateTrainerAppointmentStatus,
-                    onAskOwnerAssistant = vm::askOwnerExecutiveAssistant
+                    onAskOwnerAssistant = vm::askOwnerExecutiveAssistant,
+                    mediaOkHttpClient = vm.mediaHttpClient()
                 )
                 ForgeTab.SETTINGS -> ForgeSettingsTab(
                     session = state.session,

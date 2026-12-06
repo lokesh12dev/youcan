@@ -341,11 +341,11 @@ export default function CrmWorkspacePage() {
             }}
           >
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', flex: 1 }}>
-              <SearchField value={search} onChange={setSearch} placeholder="Search name, phone, LD-0001..." />
+              <SearchField value={search} onChange={setSearch} placeholder="Search name, phone, lead..." />
               {pipelines.length > 0 ? (
                 <select
                   className="forge-input"
-                  style={{ width: 210 }}
+                  style={{ width: 220, whiteSpace: 'nowrap' }}
                   value={selectedPipelineId}
                   onChange={(e) => setSelectedPipelineId(e.target.value)}
                 >
