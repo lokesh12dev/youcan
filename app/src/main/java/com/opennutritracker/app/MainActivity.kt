@@ -57,6 +57,7 @@ import com.opennutritracker.app.forge.ui.screens.ForgeAccessRecoveryScreen
 import com.opennutritracker.app.forge.ui.screens.ForgeAuthScreen
 import com.opennutritracker.app.forge.ui.screens.ForgeCameraPoseCoachScreen
 import com.opennutritracker.app.forge.ui.screens.ForgeClientInboxScreen
+import com.opennutritracker.app.forge.ui.screens.ForgeClientProfileScreen
 import com.opennutritracker.app.forge.ui.screens.ForgeClientTrainHubScreen
 import com.opennutritracker.app.forge.ui.screens.ForgeExercisesTab
 import com.opennutritracker.app.forge.ui.screens.ForgeHomeScreen
@@ -456,6 +457,7 @@ private fun ClientMainShell(vm: ForgeViewModel) {
                 ClientTab.LEARN -> ForgeLearnTab(
                     state = state,
                     onLoadLearnSection = vm::loadLearnSection,
+                    onOpenFindGym = { activeOverlay = ForgeOverlay.FIND_GYM },
                     mediaOkHttpClient = vm.mediaHttpClient()
                 )
                 ClientTab.INBOX -> ForgeClientInboxScreen(
@@ -468,18 +470,11 @@ private fun ClientMainShell(vm: ForgeViewModel) {
                     onUploadCoachingPhoto = { uri, _ -> vm.uploadPickedMedia(uri, "COACHING_ATTACHMENT") },
                     mediaOkHttpClient = vm.mediaHttpClient()
                 )
-                ClientTab.PROFILE -> ForgeSettingsTab(
-                    session = state.session,
-                    onboardingProfile = state.onboardingProfile,
-                    serverUrl = state.serverUrl,
-                    weightUnit = state.weightUnit,
-                    themeMode = state.themeMode,
-                    profile = state.nutriProfile,
-                    clerkBackendStatus = state.clerkBackendStatus,
-                    cloudinaryBackendStatus = state.cloudinaryBackendStatus,
-                    myMediaAssetsCount = state.myMediaAssets.size,
-                    mediaUploadBusy = state.mediaUploadBusy,
-                    mediaStatusMessage = state.mediaStatusMessage,
+                ClientTab.PROFILE -> ForgeClientProfileScreen(
+                    state = state,
+                    onOpenProgress = { activeOverlay = ForgeOverlay.PROGRESS },
+                    onOpenHistory = { activeOverlay = ForgeOverlay.HISTORY },
+                    onOpenInbox = { activeTab = ClientTab.INBOX },
                     onOpenOnboarding = {
                         vm.reopenOnboarding()
                         activeOverlay = ForgeOverlay.ONBOARDING

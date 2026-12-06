@@ -67,11 +67,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -82,11 +84,23 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.opennutritracker.app.R
+import com.opennutritracker.app.data.local.UserProfileEntity
+import com.opennutritracker.app.domain.model.AppThemeMode
+import com.opennutritracker.app.domain.model.PalCategory
+import com.opennutritracker.app.domain.model.WeightGoal
+import com.opennutritracker.app.forge.data.ForgeMediaHelper
 import com.opennutritracker.app.forge.model.AuthPortal
 import com.opennutritracker.app.forge.model.AuthPortalContext
 import com.opennutritracker.app.forge.model.AuthRoutingState
+import com.opennutritracker.app.forge.model.ClerkBackendStatus
+import com.opennutritracker.app.forge.model.CloudinaryBackendStatus
 import com.opennutritracker.app.forge.model.ExerciseCatalogEntry
+import com.opennutritracker.app.forge.model.ForgeExperienceLevel
+import com.opennutritracker.app.forge.model.ForgeOnboardingGoal
+import com.opennutritracker.app.forge.model.ForgeOnboardingProfile
+import com.opennutritracker.app.forge.model.ForgeSession
 import com.opennutritracker.app.forge.model.TrainerRosterClient
+import com.opennutritracker.app.forge.model.WorkoutStatus
 import com.opennutritracker.app.forge.model.WorkspaceAccessStatus
 import com.opennutritracker.app.forge.ui.components.ForgeAtmosphericBackdrop
 import com.opennutritracker.app.forge.ui.components.ForgeCrimsonCtaButton
@@ -601,9 +615,27 @@ fun ForgeTrainerTodayScreen(
                             TrainerMetricCell("PT Credits", "${dash?.totalAvailablePtCredits ?: 0}")
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                            OutlinedButton(onClick = onOpenClients, modifier = Modifier.weight(1f)) { Text("Roster (${state.trainerRoster.size})") }
-                            OutlinedButton(onClick = onOpenPrograms, modifier = Modifier.weight(1f)) { Text("Build Plan") }
-                            OutlinedButton(onClick = onOpenInbox, modifier = Modifier.weight(1f)) { Text("Inbox") }
+                            OutlinedButton(
+                                onClick = onOpenClients,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Roster (${state.trainerRoster.size})", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            OutlinedButton(
+                                onClick = onOpenPrograms,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Programs", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            OutlinedButton(
+                                onClick = onOpenInbox,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Inbox", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
                         }
                     }
                 }
@@ -962,15 +994,36 @@ fun ForgeTrainerInboxScreen(
                     }
                 }
             }
-            if (state.trainerRoster.size > 1) {
+            if (state.trainerRoster.isNotEmpty()) {
                 item {
-                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        state.trainerRoster.forEach { client ->
-                            FilterChip(
-                                selected = activePeer?.clientId == client.clientId,
-                                onClick = { onSelectPeer(client.clientId) },
-                                label = { Text(client.clientName) }
-                            )
+                    var rosterQuery by rememberSaveable { mutableStateOf("") }
+                    var activeOnly by rememberSaveable { mutableStateOf(false) }
+                    val filteredPeers = remember(state.trainerRoster, rosterQuery, activeOnly) {
+                        val q = rosterQuery.trim()
+                        state.trainerRoster.filter { c ->
+                            (q.isBlank() || c.clientName.contains(q, true)) &&
+                                (!activeOnly || c.status.equals("ACTIVE", true))
+                        }
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = rosterQuery,
+                            onValueChange = { rosterQuery = it },
+                            singleLine = true,
+                            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                            label = { Text("Search client threads (${state.trainerRoster.size})") },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(selected = !activeOnly, onClick = { activeOnly = false }, label = { Text("All (${state.trainerRoster.size})") })
+                            FilterChip(selected = activeOnly, onClick = { activeOnly = true }, label = { Text("Active") })
+                            filteredPeers.forEach { client ->
+                                FilterChip(
+                                    selected = activePeer?.clientId == client.clientId,
+                                    onClick = { onSelectPeer(client.clientId) },
+                                    label = { Text(client.clientName) }
+                                )
+                            }
                         }
                     }
                 }
@@ -1060,6 +1113,274 @@ fun ForgeTrainerMoreScreen(
                     Icon(Icons.AutoMirrored.Rounded.ExitToApp, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(8.dp))
                     Text("Sign Out")
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Client "Profile" Hub: Athlete Overview, Goals, Body Metrics, Progress & PRs, Connected Coach/Studio + App Settings.
+ */
+@Composable
+fun ForgeClientProfileScreen(
+    state: ForgeUiState,
+    onOpenProgress: () -> Unit,
+    onOpenHistory: () -> Unit,
+    onOpenInbox: () -> Unit,
+    onOpenOnboarding: () -> Unit,
+    onSetWeightUnit: (String) -> Unit,
+    onSetThemeMode: (AppThemeMode) -> Unit,
+    onUpdateMetrics: (String, Double, Double, WeightGoal, PalCategory) -> Unit,
+    onUpdateServerUrl: (String) -> Unit,
+    onTestHealth: suspend () -> String,
+    onRefreshIntegrations: () -> Unit,
+    onUploadMedia: (Uri, String) -> Unit,
+    onLinkClerkToken: (String?) -> Unit,
+    onUnlinkClerk: () -> Unit,
+    onSetHidePhoneNumber: (Boolean) -> Unit,
+    onDeleteAccount: ((Result<String>) -> Unit) -> Unit,
+    onLogout: () -> Unit
+) {
+    val forge = LocalForgeColors.current
+    val cs = MaterialTheme.colorScheme
+    var sectionTab by rememberSaveable { mutableStateOf("Overview") }
+    val completedWorkouts = state.workouts.count { it.statusEnum == WorkoutStatus.COMPLETED }
+    val totalLoggedSets = state.workouts.sumOf { w -> w.exercises.sumOf { it.sets.size } }
+    val selectedAvatarId = state.session?.artworkAvatarId ?: state.onboardingProfile.artworkAvatarId
+
+    ForgeAtmosphericBackdrop {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Surface(
+                color = ForgePalette.ObsidianElevated,
+                border = BorderStroke(1.dp, forge.border),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    listOf("Overview", "Settings & Account").forEach { tabName ->
+                        val selected = sectionTab == tabName
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (selected) forge.crimsonPrimary else Color.Transparent,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { sectionTab = tabName }
+                        ) {
+                            Box(modifier = Modifier.padding(vertical = 9.dp), contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = tabName,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) Color.White else cs.onSurfaceVariant,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (sectionTab == "Settings & Account") {
+                ForgeSettingsTab(
+                    session = state.session,
+                    onboardingProfile = state.onboardingProfile,
+                    serverUrl = state.serverUrl,
+                    weightUnit = state.weightUnit,
+                    themeMode = state.themeMode,
+                    profile = state.nutriProfile,
+                    clerkBackendStatus = state.clerkBackendStatus,
+                    cloudinaryBackendStatus = state.cloudinaryBackendStatus,
+                    myMediaAssetsCount = state.myMediaAssets.size,
+                    mediaUploadBusy = state.mediaUploadBusy,
+                    mediaStatusMessage = state.mediaStatusMessage,
+                    onOpenOnboarding = onOpenOnboarding,
+                    onSetWeightUnit = onSetWeightUnit,
+                    onSetThemeMode = onSetThemeMode,
+                    onUpdateMetrics = onUpdateMetrics,
+                    onUpdateServerUrl = onUpdateServerUrl,
+                    onTestHealth = onTestHealth,
+                    onRefreshIntegrations = onRefreshIntegrations,
+                    onUploadMedia = onUploadMedia,
+                    onLinkClerkToken = onLinkClerkToken,
+                    onUnlinkClerk = onUnlinkClerk,
+                    onSetHidePhoneNumber = onSetHidePhoneNumber,
+                    onDeleteAccount = onDeleteAccount,
+                    onLogout = onLogout
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize().widthIn(max = 680.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    item {
+                        Card(
+                            shape = RoundedCornerShape(22.dp),
+                            colors = CardDefaults.cardColors(containerColor = ForgePalette.ObsidianSurface),
+                            border = BorderStroke(1.dp, forge.crimsonBorder.copy(alpha = 0.55f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                    Image(
+                                        painter = painterResource(id = ForgeMediaHelper.avatarDrawableRes(selectedAvatarId)),
+                                        contentDescription = "Member avatar",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.size(64.dp).clip(CircleShape)
+                                    )
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Text(
+                                            text = state.session?.name ?: "FORGE Athlete",
+                                            style = MaterialTheme.typography.headlineSmall,
+                                            fontFamily = ForgeDisplayFont,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            text = state.session?.email ?: state.session?.phone ?: "Local Vault",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = cs.onSurfaceVariant
+                                        )
+                                        val goalLabel = ForgeOnboardingGoal.fromRaw(state.onboardingProfile.goal).label
+                                        val expLabel = ForgeExperienceLevel.fromRaw(state.onboardingProfile.experience).label
+                                        ForgeSemanticPill(
+                                            text = "$goalLabel · $expLabel · ${state.onboardingProfile.daysPerWeek}d/wk",
+                                            accentColor = forge.accentInk,
+                                            containerColor = ForgePalette.CrimsonMutedSurface
+                                        )
+                                    }
+                                }
+                                HorizontalDivider(color = forge.border)
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    TrainerMetricCell("Workouts", "$completedWorkouts")
+                                    TrainerMetricCell("Sets", "$totalLoggedSets")
+                                    TrainerMetricCell("Saved Ex", "${state.favoriteExerciseIds.size}")
+                                    TrainerMetricCell("PRs", "${state.personalRecords.size}")
+                                }
+                            }
+                        }
+                    }
+
+                    item {
+                        Card(
+                            shape = RoundedCornerShape(20.dp),
+                            colors = CardDefaults.cardColors(containerColor = ForgePalette.ObsidianSurface),
+                            border = BorderStroke(1.dp, forge.border),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text("Performance & Progress", style = MaterialTheme.typography.titleMedium, fontFamily = ForgeDisplayFont, fontWeight = FontWeight.Bold)
+                                val topPr = state.personalRecords.firstOrNull()
+                                Text(
+                                    text = if (topPr != null) {
+                                        "Top PR: ${topPr.exerciseName} — ${topPr.bestWeightKg} kg × ${topPr.bestReps}"
+                                    } else {
+                                        "Log strength sets to unlock automated PR & volume tracking."
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = cs.onSurfaceVariant
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    ForgeCrimsonCtaButton(
+                                        text = "Analytics",
+                                        height = 44.dp,
+                                        onClick = onOpenProgress,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    OutlinedButton(
+                                        onClick = onOpenHistory,
+                                        border = BorderStroke(1.dp, forge.border),
+                                        modifier = Modifier.weight(1f).height(44.dp)
+                                    ) {
+                                        Text("History (${state.workouts.size})", maxLines = 1)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    val memberOverview = state.memberPortalOverview
+                    val primaryCoach = state.memberCoaches.firstOrNull()
+                    item {
+                        Card(
+                            shape = RoundedCornerShape(20.dp),
+                            colors = CardDefaults.cardColors(containerColor = ForgePalette.ObsidianSurface),
+                            border = BorderStroke(1.dp, forge.border),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("Connected Studio & Coach", style = MaterialTheme.typography.titleMedium, fontFamily = ForgeDisplayFont, fontWeight = FontWeight.Bold)
+                                if (memberOverview != null && memberOverview.linked) {
+                                    val activePlan = memberOverview.activeMemberships.firstOrNull()
+                                    val firstCustomer = memberOverview.customers.firstOrNull()
+                                    val coach = firstCustomer?.assignedTrainerName
+                                        ?: memberOverview.ptPackages.firstOrNull()?.trainerName
+                                        ?: primaryCoach?.trainerName
+                                        ?: "Studio Desk"
+                                    Text(
+                                        text = "${firstCustomer?.organizationName ?: "FORGE Gym"} · Coach: $coach",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = activePlan?.let { "${it.planName} · ${it.status}" } ?: "Member pass linked",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = forge.emerald
+                                    )
+                                    OutlinedButton(onClick = onOpenInbox, modifier = Modifier.fillMaxWidth()) {
+                                        Text("Open Coaching Thread & Pass")
+                                    }
+                                } else if (primaryCoach != null) {
+                                    Text(
+                                        text = "${primaryCoach.gymName} · Coach ${primaryCoach.trainerName}",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = "Active personal training coaching link · ${primaryCoach.gymName}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = forge.emerald
+                                    )
+                                    OutlinedButton(onClick = onOpenInbox, modifier = Modifier.fillMaxWidth()) {
+                                        Text("Message ${primaryCoach.trainerName} in Inbox")
+                                    }
+                                } else {
+                                    Text(
+                                        text = "Link a gym invitation in Inbox to sync PT credits and coach check-ins.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = cs.onSurfaceVariant
+                                    )
+                                    OutlinedButton(onClick = onOpenInbox, modifier = Modifier.fillMaxWidth()) {
+                                        Text("Go to Inbox & Invitations")
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    item {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            OutlinedButton(
+                                onClick = onOpenOnboarding,
+                                border = BorderStroke(1.dp, forge.border),
+                                modifier = Modifier.weight(1f).height(46.dp)
+                            ) {
+                                Text("Edit Goals & Avatar", maxLines = 1)
+                            }
+                            Button(
+                                onClick = onLogout,
+                                colors = ButtonDefaults.buttonColors(containerColor = forge.crimsonPrimary, contentColor = Color.White),
+                                modifier = Modifier.weight(1f).height(46.dp).testTag("profile_signout_button")
+                            ) {
+                                Text("Sign Out", maxLines = 1)
+                            }
+                        }
+                    }
                 }
             }
         }

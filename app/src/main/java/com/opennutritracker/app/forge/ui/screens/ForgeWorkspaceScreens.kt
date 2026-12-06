@@ -730,6 +730,7 @@ internal fun ForgeSpaceCoachingChatCard(
     val cs = MaterialTheme.colorScheme
     val forge = LocalForgeColors.current
     var draftMessage by remember { mutableStateOf("") }
+    var replyToMessage by remember { mutableStateOf<SpaceMessageItem?>(null) }
     var showFoodShareConsent by remember { mutableStateOf(false) }
     var foodShareNote by remember { mutableStateOf("") }
     var showExercisePicker by remember { mutableStateOf(false) }
@@ -933,8 +934,43 @@ internal fun ForgeSpaceCoachingChatCard(
                             peerName = peerName,
                             catalog = catalog,
                             mediaOkHttpClient = mediaOkHttpClient,
-                            onPlayExerciseVideo = { playingExercise = it }
+                            onPlayExerciseVideo = { playingExercise = it },
+                            onReply = { replyToMessage = msg }
                         )
+                    }
+                }
+            }
+
+            replyToMessage?.let { quoted ->
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = ForgePalette.ObsidianElevated,
+                    border = BorderStroke(1.dp, forge.crimsonBorder.copy(alpha = 0.6f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Replying to ${if (quoted.senderId == state.session?.userId) "yourself" else peerName}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = forge.accentInk,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = quoted.body,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        TextButton(onClick = { replyToMessage = null }) {
+                            Text("Clear", color = forge.accentInk)
+                        }
                     }
                 }
             }
@@ -957,8 +993,15 @@ internal fun ForgeSpaceCoachingChatCard(
                 IconButton(
                     enabled = ready,
                     onClick = {
-                        onSendRichMessage(peerId, draftMessage, "TEXT", null)
+                        val finalBody = replyToMessage?.let { q ->
+                            "↩ \"${q.body.take(48)}\"\n${draftMessage.trim()}"
+                        } ?: draftMessage.trim()
+                        val meta = replyToMessage?.let { q ->
+                            JSONObject().put("replyToId", q.id).put("replyPreview", q.body.take(80)).toString()
+                        }
+                        onSendRichMessage(peerId, finalBody, "TEXT", meta)
                         draftMessage = ""
+                        replyToMessage = null
                     },
                     modifier = Modifier
                         .size(48.dp)
@@ -1148,7 +1191,8 @@ private fun ForgeSpaceMessageBubble(
     peerName: String,
     catalog: List<ExerciseCatalogEntry> = emptyList(),
     mediaOkHttpClient: OkHttpClient? = null,
-    onPlayExerciseVideo: (ExerciseCatalogEntry) -> Unit = {}
+    onPlayExerciseVideo: (ExerciseCatalogEntry) -> Unit = {},
+    onReply: () -> Unit = {}
 ) {
     val cs = MaterialTheme.colorScheme
     val forge = LocalForgeColors.current
@@ -1197,7 +1241,9 @@ private fun ForgeSpaceMessageBubble(
             ),
             color = bubbleBg,
             border = BorderStroke(1.dp, borderCol),
-            modifier = Modifier.fillMaxWidth(0.90f)
+            modifier = Modifier
+                .fillMaxWidth(0.90f)
+                .clickable(onClick = onReply)
         ) {
             Column(
                 modifier = Modifier.padding(12.dp),
