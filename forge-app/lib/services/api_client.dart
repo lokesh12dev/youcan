@@ -376,6 +376,78 @@ class ForgeApiClient {
     );
   }
 
+  Future<Map<String, dynamic>?> fetchNutritionTargets() async {
+    final headers = await _headers(authenticated: true);
+    final data = await _send(
+      () => _http.get(
+        Uri.parse('$baseUrl/learn/nutrition-targets'),
+        headers: headers,
+      ),
+    );
+    return data is Map ? Map<String, dynamic>.from(data) : null;
+  }
+
+  Future<Map<String, dynamic>> saveNutritionTargets({
+    required int dailyCalories,
+    required int proteinGrams,
+    required int carbsGrams,
+    required int fatsGrams,
+    int waterMl = 2500,
+    String source = 'MANUAL',
+  }) async {
+    final headers = await _headers(authenticated: true);
+    final data = await _send(
+      () => _http.put(
+        Uri.parse('$baseUrl/learn/nutrition-targets'),
+        headers: headers,
+        body: jsonEncode({
+          'dailyCalories': dailyCalories,
+          'proteinGrams': proteinGrams,
+          'carbsGrams': carbsGrams,
+          'fatsGrams': fatsGrams,
+          'waterMl': waterMl,
+          'source': source,
+        }),
+      ),
+    );
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> assignDietPlan(String planId) async {
+    final headers = await _headers(authenticated: true);
+    final data = await _send(
+      () => _http.post(
+        Uri.parse('$baseUrl/learn/diet-plans/$planId/assign'),
+        headers: headers,
+      ),
+    );
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> lookupBarcode(String code) async {
+    final headers = await _headers(authenticated: true);
+    final encoded = Uri.encodeComponent(code.trim());
+    final data = await _send(
+      () => _http.get(
+        Uri.parse('$baseUrl/learn/scan/barcode/$encoded'),
+        headers: headers,
+      ),
+    );
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> askNutritionAssistant(String question) async {
+    final headers = await _headers(authenticated: true);
+    final data = await _send(
+      () => _http.post(
+        Uri.parse('$baseUrl/learn/assistant/ask'),
+        headers: headers,
+        body: jsonEncode({'question': question}),
+      ),
+    );
+    return Map<String, dynamic>.from(data as Map);
+  }
+
   Future<void> saveFormSession({
     required String exerciseName,
     required int totalReps,

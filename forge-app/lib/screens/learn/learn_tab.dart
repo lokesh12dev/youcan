@@ -26,14 +26,22 @@ class _LearnTabState extends State<LearnTab> {
   int _segment = 0; // 0: Workouts, 1: Articles, 2: Diets, 3: Recipes, 4: Tools
   bool _homeOnly = false;
 
-  // Tools state
+  // Tools state (seeded cleanly from session/onboarding profile)
   double _weightKg = 70;
   double _heightCm = 175;
+  int _age = 26;
+  bool _isFemale = false;
+  double _activityFactor = 1.55;
   double _waistCm = 82;
   double _neckCm = 37;
   double _liftWeight = 60;
   int _liftReps = 8;
   String _goal = 'Maintain';
+
+  String _articleSearch = '';
+  String _articleCategory = 'All';
+  Set<String> _bookmarkedSlugs = {};
+  final _articleSearchCtrl = TextEditingController();
 
   List<Map<String, dynamic>> _workouts = [
     {
@@ -162,7 +170,46 @@ class _LearnTabState extends State<LearnTab> {
   @override
   void initState() {
     super.initState();
+    _hydrateFromProfile();
     _syncFromBackend();
+  }
+
+  @override
+  void dispose() {
+    _articleSearchCtrl.dispose();
+    super.dispose();
+  }
+
+  void _hydrateFromProfile() {
+    final saved = widget.sync.vault.loadOnboarding(widget.session.userId);
+    final w = widget.session.weightKg ?? (saved?['weightKg'] as num?)?.toDouble();
+    final h = widget.session.heightCm ?? (saved?['heightCm'] as num?)?.toDouble();
+    if (w != null && w >= 40 && w <= 180) _weightKg = w;
+    if (h != null && h >= 130 && h <= 220) _heightCm = h;
+    final bdayStr = widget.session.onboardingBirthday ?? saved?['birthday']?.toString();
+    if (bdayStr != null && bdayStr.isNotEmpty) {
+      final bday = DateTime.tryParse(bdayStr);
+      if (bday != null) {
+        final calcAge = ((DateTime.now().difference(bday).inDays) / 365.25).floor();
+        if (calcAge >= 15 && calcAge <= 80) _age = calcAge;
+      }
+    }
+    final goalRaw = (widget.session.onboardingGoal ?? saved?['goal']?.toString() ?? '').toUpperCase();
+    if (goalRaw == 'FAT_LOSS') {
+      _goal = 'Cut';
+    } else if (goalRaw == 'MUSCLE_BUILDING' || goalRaw == 'STRENGTH') {
+      _goal = 'Bulk';
+    }
+    _bookmarkedSlugs = widget.sync.vault.loadArticleBookmarks(widget.session.userId);
+  }
+
+  Future<void> _toggleBookmark(String slugOrTitle) async {
+    final next = Set<String>.from(_bookmarkedSlugs);
+    if (!next.remove(slugOrTitle)) {
+      next.add(slugOrTitle);
+    }
+    setState(() => _bookmarkedSlugs = next);
+    await widget.sync.vault.saveArticleBookmarks(widget.session.userId, next);
   }
 
   Future<void> _syncFromBackend() async {
@@ -184,8 +231,9 @@ class _LearnTabState extends State<LearnTab> {
   }
 
   double get _bmi => _weightKg / ((_heightCm / 100) * (_heightCm / 100));
-  double get _bmr => (10 * _weightKg) + (6.25 * _heightCm) - (5 * 25) + 5;
-  double get _tdee => _bmr * 1.55;
+  double get _bmr =>
+      (10 * _weightKg) + (6.25 * _heightCm) - (5 * _age) + (_isFemale ? -161 : 5);
+  double get _tdee => _bmr * _activityFactor;
   double get _targetCalories =>
       _goal == 'Cut' ? _tdee - 400 : _goal == 'Bulk' ? _tdee + 350 : _tdee;
   double get _estimated1Rm => _liftWeight * (1 + _liftReps / 30);
@@ -197,6 +245,7 @@ class _LearnTabState extends State<LearnTab> {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     final tabs = ['Workouts', 'Articles', 'Diets', 'Recipes', 'Tools'];
 
     return Column(
@@ -205,16 +254,20 @@ class _LearnTabState extends State<LearnTab> {
           padding: const EdgeInsets.fromLTRB(18, 12, 18, 6),
           child: Row(
             children: [
-              const Expanded(
+              Expanded(
                 child: Text(
                   'Learn & Tools',
-                  style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800),
+                  style: TextStyle(
+                    fontSize: 26,
+                    fontWeight: FontWeight.w800,
+                    color: cs.onSurface,
+                  ),
                 ),
               ),
               OutlinedButton.icon(
                 key: const Key('learn-nutrition-btn'),
                 style: OutlinedButton.styleFrom(
-                  foregroundColor: ForgeColors.charcoal,
+                  foregroundColor: cs.onSurface,
                   visualDensity: VisualDensity.compact,
                 ),
                 onPressed: () {
@@ -242,10 +295,10 @@ class _LearnTabState extends State<LearnTab> {
               return ChoiceChip(
                 label: Text(tabs[i]),
                 selected: selected,
-                selectedColor: ForgeColors.lime,
+                selectedColor: ForgeColors.crimsonDeep,
                 labelStyle: TextStyle(
                   fontWeight: FontWeight.w700,
-                  color: selected ? ForgeColors.onAccent : ForgeColors.charcoal,
+                  color: selected ? ForgeColors.onAccent : cs.onSurface,
                 ),
                 onSelected: (_) => setState(() => _segment = i),
               );
@@ -284,7 +337,10 @@ class _LearnTabState extends State<LearnTab> {
         ...list.map((w) => Card(
               margin: const EdgeInsets.only(bottom: 10),
               child: ListTile(
-                leading: const CircleAvatar(backgroundColor: ForgeColors.limeSoft, child: Icon(Icons.fitness_center)),
+                leading: CircleAvatar(
+                  backgroundColor: ForgeColors.crimsonDeep.withValues(alpha: 0.18),
+                  child: const Icon(Icons.fitness_center, color: ForgeColors.crimson),
+                ),
                 title: Text(w['title'].toString(), style: const TextStyle(fontWeight: FontWeight.w800)),
                 subtitle: Text('${w['goal']} · ${w['level']} · ${w['daysPerWeek']} days/wk (${w['location']})\n${w['summary']}'),
                 isThreeLine: true,
@@ -295,60 +351,178 @@ class _LearnTabState extends State<LearnTab> {
   }
 
   Widget _buildArticles() {
+    final cs = Theme.of(context).colorScheme;
+    final cats = <String>{
+      'All',
+      'Bookmarked',
+      ..._articles.map((a) => (a['category'] ?? 'General').toString()),
+    }.toList();
+    final q = _articleSearch.trim().toLowerCase();
+    final filtered = _articles.where((a) {
+      final slug = (a['slug'] ?? a['id'] ?? a['title']).toString();
+      final cat = (a['category'] ?? 'General').toString();
+      if (_articleCategory == 'Bookmarked' && !_bookmarkedSlugs.contains(slug)) {
+        return false;
+      }
+      if (_articleCategory != 'All' &&
+          _articleCategory != 'Bookmarked' &&
+          cat != _articleCategory) {
+        return false;
+      }
+      if (q.isEmpty) return true;
+      return a['title'].toString().toLowerCase().contains(q) ||
+          (a['summary'] ?? '').toString().toLowerCase().contains(q) ||
+          cat.toLowerCase().contains(q);
+    }).toList();
+
     return ListView(
       padding: const EdgeInsets.fromLTRB(18, 4, 18, 24),
-      children: _articles
-          .map((a) => Card(
-                margin: const EdgeInsets.only(bottom: 10),
-                child: ListTile(
-                  onTap: () {
-                    showModalBottomSheet(
-                      context: context,
-                      isScrollControlled: true,
-                      backgroundColor: ForgeColors.surface,
-                      shape: const RoundedRectangleBorder(
-                        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-                      ),
-                      builder: (ctx) => Padding(
+      children: [
+        TextField(
+          key: const Key('learn-article-search'),
+          controller: _articleSearchCtrl,
+          decoration: InputDecoration(
+            hintText: 'Search ${_articles.length} training & nutrition articles...',
+            prefixIcon: const Icon(Icons.search),
+            isDense: true,
+            border: const OutlineInputBorder(
+              borderRadius: BorderRadius.all(Radius.circular(14)),
+            ),
+          ),
+          onChanged: (v) => setState(() => _articleSearch = v),
+        ),
+        const SizedBox(height: 8),
+        SizedBox(
+          height: 36,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: cats.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 6),
+            itemBuilder: (_, i) {
+              final cat = cats[i];
+              final sel = _articleCategory == cat;
+              return FilterChip(
+                label: Text(cat, style: const TextStyle(fontSize: 12)),
+                selected: sel,
+                selectedColor: ForgeColors.crimsonDeep.withValues(alpha: 0.24),
+                onSelected: (_) => setState(() => _articleCategory = cat),
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 10),
+        if (filtered.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 28),
+            child: Center(
+              child: Text(
+                _articleCategory == 'Bookmarked'
+                    ? 'No bookmarked articles yet. Tap the bookmark icon on any article.'
+                    : 'No articles matched your filter.',
+                style: TextStyle(color: cs.onSurfaceVariant),
+                textAlign: TextAlign.center,
+              ),
+            ),
+          )
+        else
+          ...filtered.map((a) {
+            final slug = (a['slug'] ?? a['id'] ?? a['title']).toString();
+            final saved = _bookmarkedSlugs.contains(slug);
+            return Card(
+              margin: const EdgeInsets.only(bottom: 10),
+              child: ListTile(
+                onTap: () {
+                  showModalBottomSheet(
+                    context: context,
+                    isScrollControlled: true,
+                    backgroundColor: cs.surface,
+                    shape: const RoundedRectangleBorder(
+                      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+                    ),
+                    builder: (ctx) => SafeArea(
+                      child: SingleChildScrollView(
                         padding: const EdgeInsets.all(20),
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(a['category'].toString(), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: ForgeColors.textSecondary)),
+                            Text(
+                              a['category'].toString(),
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                color: ForgeColors.crimson,
+                              ),
+                            ),
                             const SizedBox(height: 4),
-                            Text(a['title'].toString(), style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
+                            Text(
+                              a['title'].toString(),
+                              style: TextStyle(
+                                fontSize: 19,
+                                fontWeight: FontWeight.w800,
+                                color: cs.onSurface,
+                              ),
+                            ),
                             const SizedBox(height: 10),
                             Text(
                               (a['body'] ?? a['summary']).toString(),
-                              style: const TextStyle(fontSize: 14, height: 1.45),
+                              style: TextStyle(fontSize: 14, height: 1.45, color: cs.onSurface),
                             ),
                             const SizedBox(height: 16),
-                            SizedBox(
-                              width: double.infinity,
-                              child: FilledButton(
-                                style: FilledButton.styleFrom(backgroundColor: ForgeColors.charcoal, foregroundColor: Colors.white),
-                                onPressed: () => Navigator.pop(ctx),
-                                child: const Text('Done Reading'),
-                              ),
+                            Row(
+                              children: [
+                                OutlinedButton.icon(
+                                  onPressed: () {
+                                    _toggleBookmark(slug);
+                                    Navigator.pop(ctx);
+                                  },
+                                  icon: Icon(saved ? Icons.bookmark : Icons.bookmark_border),
+                                  label: Text(saved ? 'Saved' : 'Bookmark'),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: FilledButton(
+                                    style: FilledButton.styleFrom(
+                                      backgroundColor: ForgeColors.crimsonDeep,
+                                      foregroundColor: ForgeColors.onAccent,
+                                    ),
+                                    onPressed: () => Navigator.pop(ctx),
+                                    child: const Text('Done Reading'),
+                                  ),
+                                ),
+                              ],
                             ),
                           ],
                         ),
                       ),
-                    );
-                  },
-                  leading: const CircleAvatar(backgroundColor: ForgeColors.limeSoft, child: Icon(Icons.menu_book)),
-                  title: Text(a['title'].toString(), style: const TextStyle(fontWeight: FontWeight.w800)),
-                  subtitle: Text('${a['category']} · ${a['readMinutes']} min read\n${a['summary']}'),
-                  isThreeLine: true,
-                  trailing: const Icon(Icons.chevron_right),
+                    ),
+                  );
+                },
+                leading: CircleAvatar(
+                  backgroundColor: ForgeColors.crimsonDeep.withValues(alpha: 0.16),
+                  child: const Icon(Icons.menu_book, color: ForgeColors.crimson),
                 ),
-              ))
-          .toList(),
+                title: Text(a['title'].toString(), style: const TextStyle(fontWeight: FontWeight.w800)),
+                subtitle: Text('${a['category']} · ${a['readMinutes']} min read\n${a['summary']}'),
+                isThreeLine: true,
+                trailing: IconButton(
+                  key: Key('learn-bookmark-$slug'),
+                  tooltip: saved ? 'Remove bookmark' : 'Bookmark article',
+                  icon: Icon(
+                    saved ? Icons.bookmark : Icons.bookmark_border,
+                    color: saved ? ForgeColors.crimson : cs.onSurfaceVariant,
+                  ),
+                  onPressed: () => _toggleBookmark(slug),
+                ),
+              ),
+            );
+          }),
+      ],
     );
   }
 
   Widget _buildDiets() {
+    final cs = Theme.of(context).colorScheme;
     return ListView(
       padding: const EdgeInsets.fromLTRB(18, 4, 18, 24),
       children: _diets
@@ -362,19 +536,63 @@ class _LearnTabState extends State<LearnTab> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Expanded(child: Text(d['title'].toString(), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15))),
+                          Expanded(
+                            child: Text(
+                              d['title'].toString(),
+                              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+                            ),
+                          ),
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                            decoration: BoxDecoration(color: ForgeColors.lime, borderRadius: BorderRadius.circular(8)),
-                            child: Text('${d['dailyCalories']} kcal', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 11)),
+                            decoration: BoxDecoration(
+                              color: ForgeColors.crimsonDeep,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              '${d['dailyCalories']} kcal',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 11,
+                                color: ForgeColors.onAccent,
+                              ),
+                            ),
                           ),
                         ],
                       ),
                       const SizedBox(height: 4),
-                      Text('${d['goal']} · ${d['dietType']} · P ${d['proteinGrams']}g / C ${d['carbsGrams']}g / F ${d['fatsGrams']}g',
-                          style: const TextStyle(fontSize: 12, color: ForgeColors.textSecondary, fontWeight: FontWeight.w600)),
+                      Text(
+                        '${d['goal']} · ${d['dietType']} · P ${d['proteinGrams']}g / C ${d['carbsGrams']}g / F ${d['fatsGrams']}g',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: cs.onSurfaceVariant,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
                       const SizedBox(height: 6),
                       Text(d['summary'].toString(), style: const TextStyle(fontSize: 12)),
+                      if (d['id'] != null) ...[
+                        const SizedBox(height: 10),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: OutlinedButton.icon(
+                            onPressed: () async {
+                              final messenger = ScaffoldMessenger.of(context);
+                              try {
+                                await widget.api.assignDietPlan(d['id'].toString());
+                                if (!mounted) return;
+                                messenger.showSnackBar(
+                                  SnackBar(content: Text('Applied ${d['title']} macro targets!')),
+                                );
+                              } on ApiException catch (e) {
+                                if (!mounted) return;
+                                messenger.showSnackBar(SnackBar(content: Text(e.message)));
+                              }
+                            },
+                            icon: const Icon(Icons.check_circle_outline, size: 16),
+                            label: const Text('Apply Targets'),
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -384,6 +602,7 @@ class _LearnTabState extends State<LearnTab> {
   }
 
   Widget _buildRecipes() {
+    final cs = Theme.of(context).colorScheme;
     return ListView(
       padding: const EdgeInsets.fromLTRB(18, 4, 18, 24),
       children: _recipes
@@ -397,57 +616,124 @@ class _LearnTabState extends State<LearnTab> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Expanded(child: Text(r['title'].toString(), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15))),
+                          Expanded(
+                            child: Text(
+                              r['title'].toString(),
+                              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+                            ),
+                          ),
                           Text('${r['calories']} kcal', style: const TextStyle(fontWeight: FontWeight.w800)),
                         ],
                       ),
                       const SizedBox(height: 4),
-                      Text('${r['mealType']} · ${r['prepMinutes']} min · P ${r['proteinGrams']}g | C ${r['carbsGrams']}g | F ${r['fatsGrams']}g',
-                          style: const TextStyle(fontSize: 12, color: ForgeColors.textSecondary)),
+                      Text(
+                        '${r['mealType']} · ${r['prepMinutes']} min · P ${r['proteinGrams']}g | C ${r['carbsGrams']}g | F ${r['fatsGrams']}g',
+                        style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+                      ),
                       const SizedBox(height: 6),
                       Text('Ingredients: ${r['ingredients']}', style: const TextStyle(fontSize: 12)),
-                      const SizedBox(height: 8),
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: FilledButton.icon(
-                          style: FilledButton.styleFrom(
-                            backgroundColor: ForgeColors.charcoal,
-                            foregroundColor: Colors.white,
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        alignment: WrapAlignment.end,
+                        children: [
+                          OutlinedButton.icon(
+                            onPressed: () {
+                              showModalBottomSheet<void>(
+                                context: context,
+                                isScrollControlled: true,
+                                backgroundColor: cs.surface,
+                                shape: const RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+                                ),
+                                builder: (ctx) => SafeArea(
+                                  child: SingleChildScrollView(
+                                    padding: const EdgeInsets.all(20),
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          'Cook Mode · ${r['title']}',
+                                          style: TextStyle(
+                                            fontSize: 18,
+                                            fontWeight: FontWeight.w800,
+                                            color: cs.onSurface,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 6),
+                                        Text(
+                                          '${r['prepMinutes']} min · ${r['calories']} kcal · P ${r['proteinGrams']}g / C ${r['carbsGrams']}g / F ${r['fatsGrams']}g',
+                                          style: const TextStyle(color: ForgeColors.crimson, fontWeight: FontWeight.w700, fontSize: 12),
+                                        ),
+                                        const SizedBox(height: 12),
+                                        const Text('Ingredients', style: TextStyle(fontWeight: FontWeight.w800)),
+                                        const SizedBox(height: 4),
+                                        Text('${r['ingredients']}'),
+                                        const SizedBox(height: 12),
+                                        const Text('Steps', style: TextStyle(fontWeight: FontWeight.w800)),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          (r['instructions'] ?? '1. Prep measured ingredients.\n2. Cook over medium heat until done.\n3. Portion and log macros after cooking.').toString(),
+                                        ),
+                                        const SizedBox(height: 16),
+                                        SizedBox(
+                                          width: double.infinity,
+                                          child: FilledButton(
+                                            onPressed: () => Navigator.pop(ctx),
+                                            child: const Text('Done Cooking'),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              );
+                            },
+                            icon: const Icon(Icons.menu_book_outlined, size: 16),
+                            label: const Text('Cook Mode'),
                           ),
-                          onPressed: () async {
-                            final messenger = ScaffoldMessenger.of(context);
-                            final today = DateTime.now()
-                                .toIso8601String()
-                                .split('T')
-                                .first;
-                            try {
-                              await widget.sync.logFoodOfflineFirst(
-                                userId: widget.session.userId,
-                                loggedDate: today,
-                                mealType: r['mealType'].toString(),
-                                itemName: r['title'].toString(),
-                                calories: (r['calories'] as num).toInt(),
-                                proteinGrams:
-                                    (r['proteinGrams'] as num).toInt(),
-                                carbsGrams: (r['carbsGrams'] as num).toInt(),
-                                fatsGrams: (r['fatsGrams'] as num).toInt(),
-                              );
-                              if (!mounted) return;
-                              messenger.showSnackBar(
-                                SnackBar(
-                                    content: Text(
-                                        'Logged "${r['title']}" to today\'s Food Log!')),
-                              );
-                            } on ApiException catch (e) {
-                              if (!mounted) return;
-                              messenger.showSnackBar(
-                                SnackBar(content: Text(e.message)),
-                              );
-                            }
-                          },
-                          icon: const Icon(Icons.add, size: 16),
-                          label: const Text('Log to Food'),
-                        ),
+                          FilledButton.icon(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: ForgeColors.crimsonDeep,
+                              foregroundColor: ForgeColors.onAccent,
+                            ),
+                            onPressed: () async {
+                              final messenger = ScaffoldMessenger.of(context);
+                              final today = DateTime.now()
+                                  .toIso8601String()
+                                  .split('T')
+                                  .first;
+                              try {
+                                await widget.sync.logFoodOfflineFirst(
+                                  userId: widget.session.userId,
+                                  loggedDate: today,
+                                  mealType: r['mealType'].toString(),
+                                  itemName: r['title'].toString(),
+                                  calories: (r['calories'] as num).toInt(),
+                                  proteinGrams:
+                                      (r['proteinGrams'] as num).toInt(),
+                                  carbsGrams: (r['carbsGrams'] as num).toInt(),
+                                  fatsGrams: (r['fatsGrams'] as num).toInt(),
+                                );
+                                if (!mounted) return;
+                                messenger.showSnackBar(
+                                  SnackBar(
+                                      content: Text(
+                                          'Logged "${r['title']}" to today\'s Food Log!')),
+                                );
+                              } on ApiException catch (e) {
+                                if (!mounted) return;
+                                messenger.showSnackBar(
+                                  SnackBar(content: Text(e.message)),
+                                );
+                              }
+                            },
+                            icon: const Icon(Icons.add, size: 16),
+                            label: const Text('Log to Food'),
+                          ),
+                        ],
                       ),
                     ],
                   ),
@@ -458,9 +744,10 @@ class _LearnTabState extends State<LearnTab> {
   }
 
   Widget _buildTools() {
+    final cs = Theme.of(context).colorScheme;
     final proteinG = (_weightKg * 1.8).round();
     final fatsG = (_targetCalories * 0.25 / 9).round();
-    final carbsG = ((_targetCalories - (proteinG * 4) - (fatsG * 9)) / 4).round();
+    final carbsG = math.max(0, ((_targetCalories - (proteinG * 4) - (fatsG * 9)) / 4).round());
     final platePerSide = math.max(0, (_estimated1Rm - 20) / 2);
 
     return ListView(
@@ -472,16 +759,69 @@ class _LearnTabState extends State<LearnTab> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Body & Calorie Calculators (BMI, BMR, TDEE, Macros, Body Fat)',
-                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+                const Text(
+                  'Body & Calorie Calculators (BMI, BMR, TDEE, Macros, Body Fat)',
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+                ),
                 const SizedBox(height: 10),
-                Text('Weight: ${_weightKg.round()} kg · Height: ${_heightCm.round()} cm'),
-                Slider(value: _weightKg, min: 40, max: 140, activeColor: ForgeColors.charcoal, onChanged: (v) => setState(() => _weightKg = v)),
-                Slider(value: _heightCm, min: 140, max: 210, activeColor: ForgeColors.charcoal, onChanged: (v) => setState(() => _heightCm = v)),
+                SegmentedButton<bool>(
+                  segments: const [
+                    ButtonSegment(value: false, label: Text('Male formula')),
+                    ButtonSegment(value: true, label: Text('Female formula')),
+                  ],
+                  selected: {_isFemale},
+                  onSelectionChanged: (s) => setState(() => _isFemale = s.first),
+                ),
+                const SizedBox(height: 10),
+                Text('Age: $_age yrs · Weight: ${_weightKg.round()} kg · Height: ${_heightCm.round()} cm'),
+                Slider(
+                  value: _age.toDouble(),
+                  min: 15,
+                  max: 80,
+                  divisions: 65,
+                  activeColor: ForgeColors.crimson,
+                  onChanged: (v) => setState(() => _age = v.round()),
+                ),
+                Slider(
+                  value: _weightKg,
+                  min: 40,
+                  max: 140,
+                  activeColor: ForgeColors.crimson,
+                  onChanged: (v) => setState(() => _weightKg = v),
+                ),
+                Slider(
+                  value: _heightCm,
+                  min: 140,
+                  max: 210,
+                  activeColor: ForgeColors.crimson,
+                  onChanged: (v) => setState(() => _heightCm = v),
+                ),
                 Text('Waist: ${_waistCm.round()} cm · Neck: ${_neckCm.round()} cm'),
-                Slider(value: _waistCm, min: 60, max: 130, activeColor: ForgeColors.charcoal, onChanged: (v) => setState(() => _waistCm = v)),
-                Slider(value: _neckCm, min: 28, max: 50, activeColor: ForgeColors.charcoal, onChanged: (v) => setState(() => _neckCm = v)),
+                Slider(
+                  value: _waistCm,
+                  min: 60,
+                  max: 130,
+                  activeColor: ForgeColors.crimson,
+                  onChanged: (v) => setState(() => _waistCm = v),
+                ),
+                Slider(
+                  value: _neckCm,
+                  min: 28,
+                  max: 50,
+                  activeColor: ForgeColors.crimson,
+                  onChanged: (v) => setState(() => _neckCm = v),
+                ),
                 const SizedBox(height: 6),
+                SegmentedButton<double>(
+                  segments: const [
+                    ButtonSegment(value: 1.2, label: Text('Light')),
+                    ButtonSegment(value: 1.55, label: Text('Moderate')),
+                    ButtonSegment(value: 1.725, label: Text('High')),
+                  ],
+                  selected: {_activityFactor},
+                  onSelectionChanged: (s) => setState(() => _activityFactor = s.first),
+                ),
+                const SizedBox(height: 8),
                 SegmentedButton<String>(
                   segments: const [
                     ButtonSegment(value: 'Cut', label: Text('Cut')),
@@ -504,6 +844,44 @@ class _LearnTabState extends State<LearnTab> {
                     _ToolPill(label: 'Est. Body Fat', value: '${_bodyFatPct.toStringAsFixed(1)}%'),
                   ],
                 ),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    key: const Key('learn-apply-targets-btn'),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: ForgeColors.crimsonDeep,
+                      foregroundColor: ForgeColors.onAccent,
+                    ),
+                    onPressed: () async {
+                      final messenger = ScaffoldMessenger.of(context);
+                      try {
+                        await widget.sync.queuePreferenceUpdate(
+                          widget.session.userId,
+                          {'weightKg': _weightKg, 'heightCm': _heightCm},
+                        );
+                        widget.session.weightKg = _weightKg;
+                        widget.session.heightCm = _heightCm;
+                        await widget.api.saveNutritionTargets(
+                          dailyCalories: _targetCalories.round(),
+                          proteinGrams: proteinG,
+                          carbsGrams: carbsG,
+                          fatsGrams: fatsG,
+                          source: 'CALCULATOR',
+                        );
+                        if (!mounted) return;
+                        messenger.showSnackBar(
+                          const SnackBar(content: Text('Updated profile measurements and daily calorie targets.')),
+                        );
+                      } on ApiException catch (e) {
+                        if (!mounted) return;
+                        messenger.showSnackBar(SnackBar(content: Text(e.message)));
+                      }
+                    },
+                    icon: const Icon(Icons.check, size: 18),
+                    label: const Text('Apply to Profile & Save Targets'),
+                  ),
+                ),
               ],
             ),
           ),
@@ -515,19 +893,38 @@ class _LearnTabState extends State<LearnTab> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Strength Calculators (Est. 1RM & Barbell Plate Calculator)',
-                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+                const Text(
+                  'Strength Calculators (Est. 1RM & Barbell Plate Calculator)',
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+                ),
                 const SizedBox(height: 8),
                 Text('Lift: ${_liftWeight.round()} kg × $_liftReps reps'),
-                Slider(value: _liftWeight, min: 20, max: 200, divisions: 36, activeColor: ForgeColors.charcoal, onChanged: (v) => setState(() => _liftWeight = v)),
-                Slider(value: _liftReps.toDouble(), min: 1, max: 15, divisions: 14, activeColor: ForgeColors.charcoal, onChanged: (v) => setState(() => _liftReps = v.round())),
+                Slider(
+                  value: _liftWeight,
+                  min: 20,
+                  max: 200,
+                  divisions: 36,
+                  activeColor: ForgeColors.crimson,
+                  onChanged: (v) => setState(() => _liftWeight = v),
+                ),
+                Slider(
+                  value: _liftReps.toDouble(),
+                  min: 1,
+                  max: 15,
+                  divisions: 14,
+                  activeColor: ForgeColors.crimson,
+                  onChanged: (v) => setState(() => _liftReps = v.round()),
+                ),
                 Container(
                   width: double.infinity,
                   padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(color: ForgeColors.limeSoft, borderRadius: BorderRadius.circular(12)),
+                  decoration: BoxDecoration(
+                    color: ForgeColors.crimsonDeep.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
                   child: Text(
                     'Est. 1RM: ${_estimated1Rm.toStringAsFixed(1)} kg  |  Plate Calc (20kg bar): ${platePerSide.toStringAsFixed(1)} kg per side',
-                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12),
+                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12, color: cs.onSurface),
                   ),
                 ),
               ],

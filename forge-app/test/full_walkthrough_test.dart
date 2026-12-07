@@ -581,7 +581,7 @@ void main() {
         find.text('Browse Chennai Gyms'),
         waitWhile: () => find.text('Iron Temple Chennai').evaluate().isEmpty,
       );
-      expect(find.text('Find Gym (Chennai Directory)'), findsOneWidget);
+      expect(find.text('Gym Directory'), findsOneWidget);
       expect(find.text('Iron Temple Chennai'), findsOneWidget);
       expect(find.text('Adyar · PIN 600020'), findsOneWidget);
       await tester.pageBack();

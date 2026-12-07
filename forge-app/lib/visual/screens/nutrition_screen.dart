@@ -531,6 +531,7 @@ class _NutritionScreenState extends State<NutritionScreen> {
   late DateTime _date;
   bool _loading = true;
   String? _error;
+  int? _serverCalorieGoal;
   List<FoodEntry> _entries = const [];
   List<RecipeEntry> _recipes = const [];
 
@@ -557,10 +558,21 @@ class _NutritionScreenState extends State<NutritionScreen> {
         queryParameters: {'date': _dateKey},
       );
       final recipes = await widget.api.fetchLearnList('recipes');
+      int? targetCalories;
+      if (widget.calorieGoal == null) {
+        try {
+          final target = await widget.api.fetchNutritionTargets();
+          final raw = (target?['dailyCalories'] as num?)?.toInt();
+          if (raw != null && raw > 0) targetCalories = raw;
+        } on ApiException {
+          // Keep null goal cleanly offline
+        }
+      }
       if (!mounted) return;
       setState(() {
         _entries = logs.map(FoodEntry.fromJson).toList(growable: false);
         _recipes = recipes.map(RecipeEntry.fromJson).toList(growable: false);
+        _serverCalorieGoal = targetCalories;
         _loading = false;
       });
     } on ApiException catch (error) {
@@ -598,7 +610,7 @@ class _NutritionScreenState extends State<NutritionScreen> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      builder: (context) => const _AddFoodSheet(),
+      builder: (context) => _AddFoodSheet(api: widget.api),
     );
     if (draft == null) return;
     try {
@@ -665,7 +677,7 @@ class _NutritionScreenState extends State<NutritionScreen> {
             else
               NutritionSummary(
                 totals: totals,
-                calorieGoal: widget.calorieGoal,
+                calorieGoal: widget.calorieGoal ?? _serverCalorieGoal,
               ),
             const SizedBox(height: 24),
             ForgeSectionHeader(
@@ -735,11 +747,39 @@ class _NutritionScreenState extends State<NutritionScreen> {
 /// Bottom sheet that collects a real entry. It posts exactly what the user
 /// types; no defaults are invented for calories or macros.
 class _AddFoodSheet extends StatefulWidget {
-  const _AddFoodSheet();
+  const _AddFoodSheet({required this.api});
+
+  final ForgeApiClient api;
 
   @override
   State<_AddFoodSheet> createState() => _AddFoodSheetState();
 }
+
+class _IndianQuickFood {
+  const _IndianQuickFood(
+    this.name,
+    this.source,
+    this.kcal,
+    this.protein,
+    this.carbs,
+    this.fats,
+  );
+  final String name;
+  final String source;
+  final int kcal;
+  final int protein;
+  final int carbs;
+  final int fats;
+}
+
+const _indianQuickFoods = <_IndianQuickFood>[
+  _IndianQuickFood('3 Idli + Sambar', 'IFCT India', 260, 9, 48, 3),
+  _IndianQuickFood('2 Masala Dosa + Chutney', 'IFCT India', 420, 10, 62, 14),
+  _IndianQuickFood('150g Paneer Tikka', 'Curated', 310, 22, 6, 22),
+  _IndianQuickFood('1 Bowl Dal Tadka + Rice', 'IFCT India', 390, 14, 64, 8),
+  _IndianQuickFood('200g Grilled Chicken + Rice', 'Curated', 430, 38, 46, 9),
+  _IndianQuickFood('3 Whole Egg Bhurji + 2 Roti', 'IFCT India', 460, 24, 42, 21),
+];
 
 class _AddFoodSheetState extends State<_AddFoodSheet> {
   final _name = TextEditingController();
@@ -747,7 +787,10 @@ class _AddFoodSheetState extends State<_AddFoodSheet> {
   final _protein = TextEditingController();
   final _carbs = TextEditingController();
   final _fats = TextEditingController();
+  final _barcode = TextEditingController();
   String _meal = 'Breakfast';
+  String _provenance = 'Manual';
+  bool _lookupBusy = false;
   String? _error;
 
   static const _meals = ['Breakfast', 'Lunch', 'Dinner', 'Snack'];
@@ -759,7 +802,52 @@ class _AddFoodSheetState extends State<_AddFoodSheet> {
     _protein.dispose();
     _carbs.dispose();
     _fats.dispose();
+    _barcode.dispose();
     super.dispose();
+  }
+
+  void _applyPreset(_IndianQuickFood item) {
+    setState(() {
+      _name.text = item.name;
+      _calories.text = '${item.kcal}';
+      _protein.text = '${item.protein}';
+      _carbs.text = '${item.carbs}';
+      _fats.text = '${item.fats}';
+      _provenance = item.source;
+      _error = null;
+    });
+  }
+
+  Future<void> _lookupBarcode() async {
+    final code = _barcode.text.trim();
+    if (code.length < 4) {
+      setState(() => _error = 'Enter a valid barcode number to look up.');
+      return;
+    }
+    setState(() {
+      _lookupBusy = true;
+      _error = null;
+    });
+    try {
+      final res = await widget.api.lookupBarcode(code);
+      if (!mounted) return;
+      final item = res['item'] is Map ? Map<String, dynamic>.from(res['item'] as Map) : res;
+      setState(() {
+        _lookupBusy = false;
+        _name.text = (item['name'] ?? item['itemName'] ?? 'Scanned Product ($code)').toString();
+        _calories.text = '${(item['calories'] as num?)?.round() ?? 0}';
+        _protein.text = '${(item['proteinGrams'] as num?)?.round() ?? 0}';
+        _carbs.text = '${(item['carbsGrams'] as num?)?.round() ?? 0}';
+        _fats.text = '${(item['fatsGrams'] as num?)?.round() ?? 0}';
+        _provenance = 'Barcode API';
+      });
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _lookupBusy = false;
+        _error = e.message;
+      });
+    }
   }
 
   void _submit() {
@@ -803,7 +891,47 @@ class _AddFoodSheetState extends State<_AddFoodSheet> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text('Log a meal', style: ForgeVisual.headline),
-            const SizedBox(height: 16),
+            const SizedBox(height: 4),
+            Text(
+              'Source: $_provenance · Editable macros · Camera scan requires physical camera device',
+              style: ForgeVisual.label.copyWith(color: ForgeVisual.textTertiary, fontSize: 11),
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              height: 36,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: _indianQuickFoods.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 8),
+                itemBuilder: (_, idx) {
+                  final f = _indianQuickFoods[idx];
+                  return ActionChip(
+                    key: Key('nutrition-preset-$idx'),
+                    label: Text('${f.name} (${f.kcal})', style: const TextStyle(fontSize: 11.5)),
+                    onPressed: () => _applyPreset(f),
+                  );
+                },
+              ),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: _SheetField(
+                    controller: _barcode,
+                    label: 'Barcode lookup (optional)',
+                  ),
+                ),
+                const SizedBox(width: 8),
+                FilledButton(
+                  onPressed: _lookupBusy ? null : _lookupBarcode,
+                  child: _lookupBusy
+                      ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Text('Lookup'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
             Wrap(
               spacing: 8,
               children: [
@@ -815,7 +943,7 @@ class _AddFoodSheetState extends State<_AddFoodSheet> {
                   ),
               ],
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
             _SheetField(controller: _name, label: 'What did you eat?'),
             const SizedBox(height: 12),
             Row(

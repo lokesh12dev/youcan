@@ -261,6 +261,7 @@ class _ProgressScreenState extends State<ProgressScreen> {
   List<DayVolume> _week = const [];
   double _volume = 0;
   int _sessions = 0;
+  int? _targetCalories;
 
   @override
   void initState() {
@@ -289,6 +290,16 @@ class _ProgressScreenState extends State<ProgressScreen> {
         from: _key(from),
         to: _key(today),
       );
+      int? targetCalories;
+      if (widget.calorieGoal == null) {
+        try {
+          final t = await widget.api.fetchNutritionTargets();
+          final v = (t?['dailyCalories'] as num?)?.toInt();
+          if (v != null && v > 0) targetCalories = v;
+        } on ApiException {
+          // Optional
+        }
+      }
       if (!mounted) return;
 
       var consumed = 0;
@@ -339,6 +350,7 @@ class _ProgressScreenState extends State<ProgressScreen> {
         _week = week;
         _volume = volume;
         _sessions = completed;
+        _targetCalories = targetCalories;
         _loading = false;
       });
     } on ApiException catch (error) {
@@ -387,7 +399,7 @@ class _ProgressScreenState extends State<ProgressScreen> {
             else
               ProgressView(
                 consumedCalories: _consumed,
-                calorieGoal: widget.calorieGoal,
+                calorieGoal: widget.calorieGoal ?? _targetCalories,
                 proteinGrams: _protein,
                 carbsGrams: _carbs,
                 fatsGrams: _fats,

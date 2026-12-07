@@ -53,7 +53,7 @@ class _FindGymScreenState extends State<FindGymScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Find Gym (Chennai Directory)')),
+      appBar: AppBar(title: const Text('Gym Directory')),
       body: Column(
         children: [
           Padding(
@@ -61,7 +61,7 @@ class _FindGymScreenState extends State<FindGymScreen> {
             child: TextField(
               controller: _searchController,
               decoration: InputDecoration(
-                hintText: 'Search by gym name, locality, or PIN (e.g. 600019)...',
+                hintText: 'Search by gym name, city, area, or PIN...',
                 prefixIcon: const Icon(Icons.search),
                 suffixIcon: IconButton(
                   icon: const Icon(Icons.arrow_forward),
