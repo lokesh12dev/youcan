@@ -572,13 +572,13 @@ void main() {
       await tester.pumpAndSettle();
       _assertNoError(tester, 'AiFormCoachScreen');
 
-      // 7. Tab 4: Inbox (deferred pilot state + Browse Chennai Gyms)
+      // 7. Tab 4: FORGE Connect Inbox (unassigned honest state + Browse Gym Directory)
       await _tapSettled(tester, find.text('Inbox'));
-      expect(find.text('Coaching & Gym Workspaces Deferred'), findsOneWidget);
+      expect(find.text('No Active Coaching Thread Yet'), findsOneWidget);
       _assertNoError(tester, 'InboxTab');
       await _tapAsync(
         tester,
-        find.text('Browse Chennai Gyms'),
+        find.text('Browse Gym Directory'),
         waitWhile: () => find.text('Iron Temple Chennai').evaluate().isEmpty,
       );
       expect(find.text('Gym Directory'), findsOneWidget);

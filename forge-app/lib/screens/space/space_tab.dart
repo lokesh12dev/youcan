@@ -1,104 +1,1544 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:socket_io_client/socket_io_client.dart' as io;
+import '../../core/storage/offline_vault.dart';
+import '../../models/user_role.dart';
 import '../../services/api_client.dart';
 import '../../theme/forge_theme.dart';
 import '../gyms/find_gym_screen.dart';
 
-class SpaceTab extends StatelessWidget {
-  const SpaceTab({super.key, required this.api});
+class _ConnectThread {
+  const _ConnectThread({
+    required this.peerId,
+    required this.peerName,
+    required this.gymId,
+    required this.gymName,
+    required this.roleLabel,
+    this.unreadCount = 0,
+  });
+
+  final String peerId;
+  final String peerName;
+  final String gymId;
+  final String gymName;
+  final String roleLabel;
+  final int unreadCount;
+}
+
+class SpaceTab extends StatefulWidget {
+  const SpaceTab({
+    super.key,
+    required this.api,
+    this.session,
+    this.vault,
+    this.initialPeerId,
+    this.initialGymId,
+    this.enableSocket = true,
+  });
 
   final ForgeApiClient api;
+  final ForgeSession? session;
+  final OfflineVault? vault;
+  final String? initialPeerId;
+  final String? initialGymId;
+  final bool enableSocket;
+
+  @override
+  State<SpaceTab> createState() => _SpaceTabState();
+}
+
+class _SpaceTabState extends State<SpaceTab> {
+  final _composerCtrl = TextEditingController();
+  final _threadScrollCtrl = ScrollController();
+
+  bool _loadingThreads = true;
+  bool _loadingMessages = false;
+  bool _loadingEarlier = false;
+  bool _hasMoreEarlier = false;
+  bool _sending = false;
+  bool _socketConnected = false;
+  String? _error;
+  String? _searchQuery;
+
+  List<_ConnectThread> _threads = const [];
+  _ConnectThread? _activeThread;
+  List<Map<String, dynamic>> _messages = const [];
+  List<Map<String, dynamic>> _pendingOutbox = [];
+  Map<String, dynamic>? _replyTo;
+
+  io.Socket? _socket;
+  Timer? _typingTimer;
+
+  bool get _isTrainer => widget.session?.role == UserRole.trainer;
+  String get _selfId => widget.session?.userId ?? '';
+
+  @override
+  void initState() {
+    super.initState();
+    _loadOutbox();
+    _loadThreads();
+    _connectSocket();
+  }
+
+  @override
+  void didUpdateWidget(covariant SpaceTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initialPeerId != null &&
+        widget.initialPeerId != oldWidget.initialPeerId) {
+      _selectPeerIfPresent(widget.initialPeerId!, widget.initialGymId);
+    }
+  }
+
+  @override
+  void dispose() {
+    _typingTimer?.cancel();
+    _composerCtrl.dispose();
+    _threadScrollCtrl.dispose();
+    _socket?.dispose();
+    super.dispose();
+  }
+
+  void _loadOutbox() {
+    final uid = _selfId;
+    if (uid.isEmpty || widget.vault == null || !widget.vault!.isOpen) return;
+    _pendingOutbox = widget.vault!.loadSpaceOutbox(uid);
+  }
+
+  Future<void> _persistOutbox() async {
+    final uid = _selfId;
+    if (uid.isEmpty || widget.vault == null || !widget.vault!.isOpen) return;
+    await widget.vault!.saveSpaceOutbox(uid, _pendingOutbox);
+  }
+
+  Future<void> _connectSocket() async {
+    if (!widget.enableSocket ||
+        widget.api.baseUrl.contains('forge.example') ||
+        widget.api.tokenProvider == null) {
+      return;
+    }
+    try {
+      final token = await widget.api.tokenProvider!();
+      if (!mounted || token == null || token.isEmpty) return;
+
+      final uri = Uri.parse(widget.api.baseUrl);
+      final origin = '${uri.scheme}://${uri.host}'
+          '${uri.hasPort ? ':${uri.port}' : ''}';
+      final socket = io.io(
+        '$origin/space',
+        io.OptionBuilder()
+            .setTransports(['websocket'])
+            .setAuth({'token': token})
+            .enableReconnection()
+            .setReconnectionDelay(1000)
+            .setReconnectionDelayMax(10000)
+            .build(),
+      );
+
+      socket.onConnect((_) {
+        if (!mounted) return;
+        setState(() => _socketConnected = true);
+        _flushPendingOutbox();
+      });
+      socket.onDisconnect((_) {
+        if (mounted) setState(() => _socketConnected = false);
+      });
+      socket.on('message:new', (payload) => _onIncomingSocketMessage(payload));
+      socket.on('message:ack', (payload) => _onIncomingSocketMessage(payload));
+      socket.on('message:read', (payload) {
+        if (!mounted || payload is! Map) return;
+        final id = payload['id']?.toString();
+        final readAt = payload['readAt']?.toString();
+        if (id == null) return;
+        setState(() {
+          _messages = _messages
+              .map((m) =>
+                  m['id']?.toString() == id ? {...m, 'readAt': readAt} : m)
+              .toList();
+        });
+      });
+      socket.on('message:reaction', (payload) {
+        if (!mounted || payload is! Map) return;
+        final id = payload['id']?.toString();
+        final reactionsJson = payload['reactionsJson']?.toString();
+        if (id == null) return;
+        setState(() {
+          _messages = _messages
+              .map((m) => m['id']?.toString() == id
+                  ? {...m, 'reactionsJson': reactionsJson}
+                  : m)
+              .toList();
+        });
+      });
+
+      _socket = socket;
+    } catch (_) {}
+  }
+
+  void _onIncomingSocketMessage(dynamic payload) {
+    if (!mounted || payload is! Map) return;
+    final msg = Map<String, dynamic>.from(payload);
+    final active = _activeThread;
+    if (active == null) return;
+    final sender = msg['senderId']?.toString();
+    final receiver = msg['receiverId']?.toString();
+    if (sender != active.peerId && receiver != active.peerId) return;
+    final id = msg['id']?.toString();
+    if (id != null && _messages.any((m) => m['id']?.toString() == id)) return;
+
+    setState(() {
+      _messages = [..._messages, msg];
+    });
+    if (sender == active.peerId && id != null && msg['readAt'] == null) {
+      unawaited(widget.api.markSpaceMessageRead(id).catchError((_) => <String, dynamic>{}));
+    }
+  }
+
+  Future<void> _loadThreads() async {
+    setState(() {
+      _loadingThreads = true;
+      _error = null;
+    });
+    try {
+      Map<String, dynamic> unreadMap = const {};
+      try {
+        final unreadRes = await widget.api.fetchSpaceUnreadCount();
+        unreadMap =
+            (unreadRes['bySender'] as Map?)?.cast<String, dynamic>() ?? const {};
+      } catch (_) {}
+
+      final threads = <_ConnectThread>[];
+      if (_isTrainer) {
+        final roster = await widget.api.fetchTrainerRoster();
+        for (final row in roster) {
+          final peerId = row['clientId']?.toString() ?? '';
+          if (peerId.isEmpty) continue;
+          threads.add(
+            _ConnectThread(
+              peerId: peerId,
+              peerName: row['clientName']?.toString() ?? 'Client',
+              gymId: row['gymId']?.toString() ?? '',
+              gymName: row['gymName']?.toString() ?? 'Gym',
+              roleLabel: row['planName']?.toString() ?? 'Client',
+              unreadCount: (unreadMap[peerId] as num?)?.toInt() ?? 0,
+            ),
+          );
+        }
+      } else {
+        final coaches = await widget.api.fetchMemberCoaches();
+        for (final row in coaches) {
+          final peerId = row['trainerId']?.toString() ?? '';
+          if (peerId.isEmpty) continue;
+          threads.add(
+            _ConnectThread(
+              peerId: peerId,
+              peerName: row['trainerName']?.toString() ?? 'Personal Coach',
+              gymId: row['gymId']?.toString() ?? '',
+              gymName: row['gymName']?.toString() ?? 'Gym',
+              roleLabel: 'Assigned Coach',
+              unreadCount: (unreadMap[peerId] as num?)?.toInt() ?? 0,
+            ),
+          );
+        }
+      }
+
+      if (!mounted) return;
+      _ConnectThread? nextActive = _activeThread;
+      if (widget.initialPeerId != null) {
+        for (final t in threads) {
+          if (t.peerId == widget.initialPeerId) {
+            nextActive = t;
+            break;
+          }
+        }
+      }
+      nextActive ??= threads.isNotEmpty ? threads.first : null;
+
+      setState(() {
+        _threads = threads;
+        _activeThread = nextActive;
+        _loadingThreads = false;
+      });
+      if (nextActive != null) {
+        await _loadMessages(nextActive);
+        await _flushPendingOutbox();
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e.toString();
+        _loadingThreads = false;
+      });
+    }
+  }
+
+  void _selectPeerIfPresent(String peerId, String? gymId) {
+    for (final t in _threads) {
+      if (t.peerId == peerId && (gymId == null || t.gymId == gymId)) {
+        setState(() {
+          _activeThread = t;
+          _searchQuery = null;
+          _replyTo = null;
+        });
+        _loadMessages(t);
+        return;
+      }
+    }
+  }
+
+  Future<void> _loadMessages(_ConnectThread thread) async {
+    setState(() {
+      _loadingMessages = true;
+      _error = null;
+    });
+    try {
+      final list = await widget.api.fetchSpaceMessages(
+        peerId: thread.peerId,
+        gymId: thread.gymId.isEmpty ? null : thread.gymId,
+        limit: 40,
+        search: _searchQuery,
+      );
+      if (!mounted) return;
+      setState(() {
+        _messages = list;
+        _hasMoreEarlier = list.length >= 40;
+        _loadingMessages = false;
+      });
+      _markUnreadIncoming(list, thread.peerId);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e.toString();
+        _loadingMessages = false;
+      });
+    }
+  }
+
+  Future<void> _loadEarlierMessages() async {
+    final active = _activeThread;
+    if (active == null || _messages.isEmpty || _loadingEarlier) return;
+    final oldestCreatedAt = _messages.first['createdAt']?.toString();
+    if (oldestCreatedAt == null) return;
+    setState(() => _loadingEarlier = true);
+    try {
+      final older = await widget.api.fetchSpaceMessages(
+        peerId: active.peerId,
+        gymId: active.gymId.isEmpty ? null : active.gymId,
+        before: oldestCreatedAt,
+        limit: 40,
+        search: _searchQuery,
+      );
+      if (!mounted) return;
+      final existingIds = _messages.map((m) => m['id']?.toString()).toSet();
+      final merged = [
+        ...older.where((m) => !existingIds.contains(m['id']?.toString())),
+        ..._messages,
+      ];
+      setState(() {
+        _messages = merged;
+        _hasMoreEarlier = older.length >= 40;
+        _loadingEarlier = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _loadingEarlier = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to load earlier messages: $e')),
+      );
+    }
+  }
+
+  void _markUnreadIncoming(List<Map<String, dynamic>> msgs, String peerId) {
+    for (final m in msgs) {
+      final id = m['id']?.toString();
+      if (id != null &&
+          m['senderId']?.toString() == peerId &&
+          m['readAt'] == null) {
+        unawaited(
+          widget.api
+              .markSpaceMessageRead(id)
+              .then((updated) {
+                if (!mounted) return;
+                setState(() {
+                  _messages = _messages
+                      .map((cur) => cur['id']?.toString() == id ? updated : cur)
+                      .toList();
+                });
+              })
+              .catchError((_) {}),
+        );
+      }
+    }
+  }
+
+  Future<void> _sendMessage({
+    String type = 'TEXT',
+    String? customBody,
+    String? metadataJson,
+  }) async {
+    final active = _activeThread;
+    if (active == null) return;
+    final body = (customBody ?? _composerCtrl.text).trim();
+    if (body.isEmpty || _sending) return;
+
+    final replyId = _replyTo?['id']?.toString();
+    final replySnippet = _replyTo?['body']?.toString();
+    if (customBody == null) _composerCtrl.clear();
+    setState(() {
+      _sending = true;
+      _replyTo = null;
+    });
+
+    try {
+      final saved = await widget.api.sendSpaceMessage(
+        receiverId: active.peerId,
+        gymId: active.gymId.isEmpty ? null : active.gymId,
+        type: type,
+        body: body,
+        metadataJson: metadataJson,
+        replyToMessageId: replyId,
+      );
+      if (!mounted) return;
+      setState(() {
+        _sending = false;
+        if (!_messages.any((m) => m['id']?.toString() == saved['id']?.toString())) {
+          _messages = [..._messages, saved];
+        }
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _sending = false);
+      final isOffline = e is ApiException && e.isNetworkError;
+      if (isOffline) {
+        final queued = <String, dynamic>{
+          'localId': 'local-${DateTime.now().microsecondsSinceEpoch}',
+          'peerId': active.peerId,
+          'gymId': active.gymId,
+          'type': type,
+          'body': body,
+          'metadataJson': ?metadataJson,
+          'replyToMessageId': ?replyId,
+          'replySnippet': ?replySnippet,
+          'createdAt': DateTime.now().toUtc().toIso8601String(),
+        };
+        setState(() {
+          _pendingOutbox = [..._pendingOutbox, queued];
+        });
+        await _persistOutbox();
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Send failed: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _flushPendingOutbox() async {
+    if (_pendingOutbox.isEmpty) return;
+    final remaining = <Map<String, dynamic>>[];
+    for (final item in _pendingOutbox) {
+      try {
+        final saved = await widget.api.sendSpaceMessage(
+          receiverId: item['peerId'].toString(),
+          gymId: (item['gymId']?.toString().isNotEmpty ?? false)
+              ? item['gymId'].toString()
+              : null,
+          type: item['type']?.toString() ?? 'TEXT',
+          body: item['body'].toString(),
+          metadataJson: item['metadataJson']?.toString(),
+          replyToMessageId: item['replyToMessageId']?.toString(),
+        );
+        if (mounted &&
+            _activeThread?.peerId == item['peerId']?.toString() &&
+            !_messages.any((m) => m['id']?.toString() == saved['id']?.toString())) {
+          setState(() {
+            _messages = [..._messages, saved];
+          });
+        }
+      } catch (_) {
+        remaining.add(item);
+      }
+    }
+    if (!mounted) return;
+    setState(() => _pendingOutbox = remaining);
+    await _persistOutbox();
+  }
+
+  Future<void> _react(String msgId, String emoji) async {
+    try {
+      final updated = await widget.api.reactSpaceMessage(msgId, emoji);
+      if (!mounted) return;
+      setState(() {
+        _messages = _messages
+            .map((m) => m['id']?.toString() == msgId ? updated : m)
+            .toList();
+      });
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Reaction failed: $e')),
+      );
+    }
+  }
+
+  void _openMessageActions(Map<String, dynamic> msg) {
+    final id = msg['id']?.toString();
+    if (id == null) return;
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'React or Reply',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                children: ['🔥', '💪', '👏', '❤️'].map((emoji) {
+                  return InkWell(
+                    key: Key('space-react-$emoji-$id'),
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: () {
+                      Navigator.of(ctx).pop();
+                      _react(id, emoji);
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: Theme.of(context)
+                            .colorScheme
+                            .surfaceContainerHighest,
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Text(emoji, style: const TextStyle(fontSize: 22)),
+                    ),
+                  );
+                }).toList(),
+              ),
+              const SizedBox(height: 12),
+              ListTile(
+                key: Key('space-reply-action-$id'),
+                leading: const Icon(Icons.reply),
+                title: const Text('Reply to Message',
+                    style: TextStyle(fontWeight: FontWeight.w700)),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  setState(() => _replyTo = msg);
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openCheckInModal() async {
+    final active = _activeThread;
+    if (active == null) return;
+    final payload = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (_) => const _ClientCheckInModal(),
+    );
+    if (payload == null) return;
+    try {
+      await widget.api.submitMemberCheckIn(
+        trainerId: active.peerId,
+        gymId: active.gymId.isEmpty ? null : active.gymId,
+        weightKg: payload['weightKg'] as double?,
+        adherenceScore: payload['adherence'] as int?,
+        energyScore: payload['energy'] as int?,
+        sleepHours: payload['sleep'] as double?,
+        notes: payload['notes'] as String?,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Weekly check-in submitted to coach!')),
+      );
+      await _loadMessages(active);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Check-in submission failed: $e')),
+      );
+    }
+  }
+
+  Future<void> _openSearchDialog() async {
+    final active = _activeThread;
+    if (active == null) return;
+    final q = await showDialog<String>(
+      context: context,
+      builder: (_) => _ThreadSearchDialog(initialQuery: _searchQuery ?? ''),
+    );
+    if (q == null) return;
+    setState(() => _searchQuery = q.trim().isEmpty ? null : q.trim());
+    await _loadMessages(active);
+  }
+
+  void _openAttachmentSheet() {
+    final active = _activeThread;
+    if (active == null) return;
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Share Coaching Card or Attachment',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 10),
+              ListTile(
+                key: const Key('attach-exercise-card'),
+                leading: const Icon(Icons.play_circle_outline,
+                    color: ForgeColors.crimson),
+                title: const Text('Exercise Demo Card'),
+                subtitle: const Text('Pick from FORGE curated exercise library'),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  _pickAndSendExerciseCard();
+                },
+              ),
+              if (!_isTrainer) ...[
+                ListTile(
+                  key: const Key('attach-food-summary'),
+                  leading: const Icon(Icons.restaurant_menu,
+                      color: ForgeColors.success),
+                  title: const Text('Authorize Daily Nutrition Summary'),
+                  subtitle: const Text(
+                      'Share today\'s logged macros with your coach'),
+                  onTap: () async {
+                    Navigator.of(ctx).pop();
+                    try {
+                      await widget.api.shareFoodSummary(
+                        receiverId: active.peerId,
+                        gymId: active.gymId.isEmpty ? null : active.gymId,
+                      );
+                      await _loadMessages(active);
+                    } catch (e) {
+                      if (!mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text('Share failed: $e')),
+                      );
+                    }
+                  },
+                ),
+                ListTile(
+                  key: const Key('attach-checkin'),
+                  leading: const Icon(Icons.fact_check_outlined,
+                      color: ForgeColors.warning),
+                  title: const Text('Submit Weekly Check-In'),
+                  subtitle:
+                      const Text('Weight, adherence, energy & sleep report'),
+                  onTap: () {
+                    Navigator.of(ctx).pop();
+                    _openCheckInModal();
+                  },
+                ),
+              ],
+              ListTile(
+                key: const Key('attach-doc-note'),
+                leading: const Icon(Icons.description_outlined),
+                title: const Text('Upload Coaching Note Document (.txt)'),
+                subtitle:
+                    const Text('Stores encrypted coaching attachment via server'),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  _openTextDocAttachmentDialog();
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.mic_none),
+                title: const Text('Voice & Video Form Clips'),
+                subtitle: const Text(
+                  'Requires physical device microphone/camera capture.',
+                  style: TextStyle(fontSize: 12),
+                ),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                        'Live mic & camera recording requires a physical iOS/Android device.',
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _pickAndSendExerciseCard() async {
+    List<Map<String, dynamic>> exercises = const [];
+    try {
+      exercises = await widget.api.fetchExercises();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not load exercises: $e')),
+      );
+      return;
+    }
+    if (!mounted) return;
+    final picked = await showModalBottomSheet<Map<String, dynamic>>(
+      context: context,
+      builder: (ctx) => ListView.builder(
+        itemCount: exercises.length > 40 ? 40 : exercises.length,
+        itemBuilder: (_, idx) {
+          final ex = exercises[idx];
+          return ListTile(
+            title: Text(ex['name']?.toString() ?? 'Exercise'),
+            subtitle: Text(
+                '${ex['primaryMuscle'] ?? ''} · ${ex['equipment'] ?? ''}'),
+            trailing: const Icon(Icons.send_outlined),
+            onTap: () => Navigator.of(ctx).pop(ex),
+          );
+        },
+      ),
+    );
+    if (picked == null) return;
+    final name = picked['name']?.toString() ?? 'Exercise Demo';
+    final muscle = picked['primaryMuscle']?.toString() ?? '';
+    await _sendMessage(
+      type: 'VIDEO_CARD',
+      customBody: 'Exercise Form Reference: $name ($muscle)',
+      metadataJson: jsonEncode({
+        'exerciseId': picked['id'],
+        'exerciseName': name,
+        'primaryMuscle': muscle,
+      }),
+    );
+  }
+
+  Future<void> _openTextDocAttachmentDialog() async {
+    final active = _activeThread;
+    if (active == null) return;
+    final doc = await showDialog<Map<String, String>>(
+      context: context,
+      builder: (_) => const _TextDocDialog(),
+    );
+    if (doc == null) return;
+    try {
+      await widget.api.uploadSpaceAttachment(
+        receiverId: active.peerId,
+        gymId: active.gymId.isEmpty ? null : active.gymId,
+        kind: 'DOCUMENT',
+        filename: doc['filename']!,
+        mimeType: 'text/plain',
+        contentBase64: base64Encode(utf8.encode(doc['content']!)),
+        caption: doc['filename']!,
+        replyToMessageId: _replyTo?['id']?.toString(),
+      );
+      if (!mounted) return;
+      setState(() => _replyTo = null);
+      await _loadMessages(active);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Attachment upload failed: $e')),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 560),
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(18, 12, 18, 24),
-          children: [
-            const Text(
-              'Inbox',
-              style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800),
+    final cs = Theme.of(context).colorScheme;
+    final active = _activeThread;
+    final threadOutbox = active == null
+        ? const <Map<String, dynamic>>[]
+        : _pendingOutbox
+            .where((o) => o['peerId']?.toString() == active.peerId)
+            .toList();
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 12, 14, 8),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'FORGE Connect',
+                        style: TextStyle(
+                            fontSize: 23, fontWeight: FontWeight.w800),
+                      ),
+                      Text(
+                        active == null
+                            ? 'Private Coaching Channel'
+                            : '${active.peerName} · ${active.gymName}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                            fontSize: 12.5,
+                            color: cs.onSurfaceVariant,
+                            fontWeight: FontWeight.w600),
+                      ),
+                    ],
+                  ),
+                ),
+                if (active != null) ...[
+                  if (_socketConnected)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 7, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: ForgeColors.success.withValues(alpha: 0.16),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: const Text(
+                        'LIVE',
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w800,
+                          color: ForgeColors.success,
+                        ),
+                      ),
+                    ),
+                  if (!_isTrainer)
+                    IconButton(
+                      key: const Key('space-checkin-btn'),
+                      tooltip: 'Weekly Check-In',
+                      onPressed: _openCheckInModal,
+                      icon: const Icon(Icons.fact_check_outlined),
+                    ),
+                  IconButton(
+                    key: const Key('space-search-btn'),
+                    tooltip: 'Search Thread',
+                    onPressed: _openSearchDialog,
+                    icon: Icon(
+                      _searchQuery != null ? Icons.search_off : Icons.search,
+                    ),
+                  ),
+                ],
+                IconButton(
+                  tooltip: 'Refresh Threads',
+                  onPressed: _loadThreads,
+                  icon: const Icon(Icons.refresh),
+                ),
+              ],
             ),
-            const SizedBox(height: 6),
-            const Text(
-              'Individual-User Pilot Mode',
-              style: TextStyle(
-                fontSize: 13,
-                color: ForgeColors.textSecondary,
-                fontWeight: FontWeight.w600,
+          ),
+
+          if (_threads.length > 1)
+            SizedBox(
+              height: 44,
+              child: ListView.separated(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                scrollDirection: Axis.horizontal,
+                itemCount: _threads.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 8),
+                itemBuilder: (_, idx) {
+                  final t = _threads[idx];
+                  final selected = active?.peerId == t.peerId;
+                  return ChoiceChip(
+                    selected: selected,
+                    label: Text(
+                      t.unreadCount > 0
+                          ? '${t.peerName} (${t.unreadCount})'
+                          : t.peerName,
+                    ),
+                    onSelected: (_) {
+                      setState(() {
+                        _activeThread = t;
+                        _searchQuery = null;
+                        _replyTo = null;
+                      });
+                      _loadMessages(t);
+                    },
+                  );
+                },
               ),
             ),
-            const SizedBox(height: 16),
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(18),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+
+          if (_searchQuery != null)
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: BoxDecoration(
+                color: cs.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Filter: "$_searchQuery" (${_messages.length} results)',
+                      style: const TextStyle(fontSize: 12.5),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () {
+                      setState(() => _searchQuery = null);
+                      if (active != null) _loadMessages(active);
+                    },
+                    child: const Text('Clear'),
+                  ),
+                ],
+              ),
+            ),
+
+          const Divider(height: 1),
+
+          Expanded(
+            child: _loadingThreads
+                ? const Center(child: CircularProgressIndicator())
+                : active == null
+                    ? ListView(
+                        padding: const EdgeInsets.all(18),
+                        children: [
+                          Card(
+                            child: Padding(
+                              padding: const EdgeInsets.all(18),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Row(
+                                    children: [
+                                      Icon(Icons.forum_outlined,
+                                          color: ForgeColors.crimson),
+                                      SizedBox(width: 10),
+                                      Expanded(
+                                        child: Text(
+                                          'No Active Coaching Thread Yet',
+                                          style: TextStyle(
+                                              fontSize: 16,
+                                              fontWeight: FontWeight.w800),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 10),
+                                  Text(
+                                    _error != null
+                                        ? 'Coaching workspace status: $_error'
+                                        : _isTrainer
+                                            ? 'Once clients are assigned to you at a FORGE partner gym, private coaching threads appear here automatically.'
+                                            : 'Join a FORGE partner gym and pair with a personal trainer to unlock 1-on-1 workout cards, nutrition sharing, and check-ins.',
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      height: 1.45,
+                                      color: cs.onSurfaceVariant,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 14),
+                                  SizedBox(
+                                    width: double.infinity,
+                                    child: FilledButton.icon(
+                                      onPressed: () {
+                                        Navigator.of(context).push(
+                                          MaterialPageRoute(
+                                            builder: (_) =>
+                                                FindGymScreen(api: widget.api),
+                                          ),
+                                        );
+                                      },
+                                      icon: const Icon(
+                                          Icons.location_on_outlined),
+                                      label: const Text('Browse Gym Directory'),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      )
+                    : _loadingMessages && _messages.isEmpty
+                        ? const Center(child: CircularProgressIndicator())
+                        : RefreshIndicator(
+                            onRefresh: () async {
+                              await _flushPendingOutbox();
+                              await _loadMessages(active);
+                            },
+                            child: ListView(
+                              controller: _threadScrollCtrl,
+                              padding: const EdgeInsets.fromLTRB(
+                                  14, 12, 14, 16),
+                              children: [
+                                if (_hasMoreEarlier)
+                                  Center(
+                                    child: TextButton(
+                                      key: const Key('space-load-earlier-btn'),
+                                      onPressed: _loadingEarlier
+                                          ? null
+                                          : _loadEarlierMessages,
+                                      child: Text(_loadingEarlier
+                                          ? 'Loading...'
+                                          : 'Load earlier messages'),
+                                    ),
+                                  ),
+                                if (_messages.isEmpty && threadOutbox.isEmpty)
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                        vertical: 32),
+                                    child: Center(
+                                      child: Text(
+                                        'Start your private coaching conversation with ${active.peerName}.',
+                                        textAlign: TextAlign.center,
+                                        style: TextStyle(
+                                            color: cs.onSurfaceVariant,
+                                            fontSize: 13.5),
+                                      ),
+                                    ),
+                                  )
+                                else ...[
+                                  ..._messages.map((msg) {
+                                    final isMine =
+                                        msg['senderId']?.toString() == _selfId ||
+                                            (_selfId.isEmpty &&
+                                                msg['senderId']?.toString() !=
+                                                    active.peerId);
+                                    final replyId =
+                                        msg['replyToMessageId']?.toString();
+                                    String? replyPreview;
+                                    if (replyId != null) {
+                                      for (final m in _messages) {
+                                        if (m['id']?.toString() == replyId) {
+                                          replyPreview = m['body']?.toString();
+                                          break;
+                                        }
+                                      }
+                                    }
+                                    return _MessageBubble(
+                                      msg: msg,
+                                      isMine: isMine,
+                                      replyPreview: replyPreview,
+                                      onLongPress: () =>
+                                          _openMessageActions(msg),
+                                    );
+                                  }),
+                                  ...threadOutbox.map((queued) {
+                                    return Align(
+                                      alignment: Alignment.centerRight,
+                                      child: Container(
+                                        constraints: const BoxConstraints(
+                                            maxWidth: 300),
+                                        margin:
+                                            const EdgeInsets.only(bottom: 8),
+                                        padding: const EdgeInsets.all(12),
+                                        decoration: BoxDecoration(
+                                          color: ForgeColors.crimson
+                                              .withValues(alpha: 0.22),
+                                          borderRadius:
+                                              BorderRadius.circular(14),
+                                          border: Border.all(
+                                            color: ForgeColors.warning
+                                                .withValues(alpha: 0.6),
+                                          ),
+                                        ),
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            if (queued['replySnippet'] !=
+                                                null) ...[
+                                              Text(
+                                                'Replying to: ${queued['replySnippet']}',
+                                                maxLines: 1,
+                                                overflow:
+                                                    TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                    fontSize: 11,
+                                                    color: cs.onSurfaceVariant),
+                                              ),
+                                              const SizedBox(height: 4),
+                                            ],
+                                            Text(
+                                              queued['body']?.toString() ?? '',
+                                              style:
+                                                  const TextStyle(fontSize: 14),
+                                            ),
+                                            const SizedBox(height: 6),
+                                            Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                const Icon(Icons.schedule,
+                                                    size: 13,
+                                                    color: ForgeColors.warning),
+                                                const SizedBox(width: 4),
+                                                const Text(
+                                                  'Queued offline',
+                                                  style: TextStyle(
+                                                      fontSize: 11,
+                                                      color:
+                                                          ForgeColors.warning),
+                                                ),
+                                                const SizedBox(width: 8),
+                                                TextButton(
+                                                  key: Key(
+                                                      'retry-${queued['localId']}'),
+                                                  onPressed:
+                                                      _flushPendingOutbox,
+                                                  style: TextButton.styleFrom(
+                                                    padding:
+                                                        const EdgeInsets.symmetric(
+                                                            horizontal: 8),
+                                                    minimumSize:
+                                                        const Size(0, 26),
+                                                  ),
+                                                  child: const Text('Retry'),
+                                                ),
+                                              ],
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    );
+                                  }),
+                                ],
+                              ],
+                            ),
+                          ),
+          ),
+
+          if (active != null) ...[
+            if (_replyTo != null)
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                color: cs.surfaceContainerHighest,
+                child: Row(
                   children: [
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color: ForgeColors.limeSoft,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: const Icon(
-                            Icons.lock_outline,
-                            color: ForgeColors.charcoal,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        const Expanded(
-                          child: Text(
-                            'Coaching & Gym Workspaces Deferred',
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    const Text(
-                      'No messages yet. Personal trainer conversations, form-review sharing, and gym owner tools are intentionally disabled on client and server until Stage 9 (after the solo-user pilot completes verification).',
-                      style: TextStyle(
-                        fontSize: 13,
-                        height: 1.45,
-                        color: ForgeColors.textSecondary,
+                    const Icon(Icons.reply,
+                        size: 16, color: ForgeColors.crimson),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _replyTo!['body']?.toString() ?? '',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 12.5),
                       ),
                     ),
-                    const SizedBox(height: 16),
-                    SizedBox(
-                      width: double.infinity,
-                      child: FilledButton.icon(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: ForgeColors.lime,
-                          foregroundColor: ForgeColors.onAccent,
-                        ),
-                        onPressed: () {
-                          Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (_) => FindGymScreen(api: api),
-                            ),
-                          );
-                        },
-                        icon: const Icon(Icons.location_on_outlined),
-                        label: const Text(
-                          'Browse Chennai Gyms',
-                          style: TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                      ),
+                    IconButton(
+                      icon: const Icon(Icons.close, size: 16),
+                      onPressed: () => setState(() => _replyTo = null),
                     ),
                   ],
                 ),
+              ),
+            Container(
+              padding: const EdgeInsets.fromLTRB(8, 8, 10, 10),
+              decoration: BoxDecoration(
+                color: cs.surface,
+                border: Border(top: BorderSide(color: cs.outlineVariant)),
+              ),
+              child: Row(
+                children: [
+                  IconButton(
+                    key: const Key('space-attach-btn'),
+                    tooltip: 'Share card or attachment',
+                    onPressed: _openAttachmentSheet,
+                    icon: const Icon(Icons.add_circle_outline,
+                        color: ForgeColors.crimson),
+                  ),
+                  Expanded(
+                    child: TextField(
+                      key: const Key('space-composer-input'),
+                      controller: _composerCtrl,
+                      minLines: 1,
+                      maxLines: 4,
+                      textInputAction: TextInputAction.send,
+                      onSubmitted: (_) => _sendMessage(),
+                      decoration: const InputDecoration(
+                        hintText: 'Message your coach...',
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  FilledButton(
+                    key: const Key('space-send-btn'),
+                    onPressed: _sending ? null : () => _sendMessage(),
+                    style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 12),
+                      minimumSize: const Size(44, 44),
+                    ),
+                    child: const Icon(Icons.send, size: 18),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _MessageBubble extends StatelessWidget {
+  const _MessageBubble({
+    required this.msg,
+    required this.isMine,
+    required this.onLongPress,
+    this.replyPreview,
+  });
+
+  final Map<String, dynamic> msg;
+  final bool isMine;
+  final String? replyPreview;
+  final VoidCallback onLongPress;
+
+  List<String> _parseReactions() {
+    final raw = msg['reactionsJson']?.toString();
+    if (raw == null || raw.isEmpty) return const [];
+    try {
+      final list = jsonDecode(raw) as List;
+      return list
+          .whereType<Map>()
+          .map((e) => e['emoji']?.toString() ?? '')
+          .where((e) => e.isNotEmpty)
+          .toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final type = msg['type']?.toString() ?? 'TEXT';
+    final isCard = type != 'TEXT';
+    final reactions = _parseReactions();
+    final readAt = msg['readAt'];
+    final created = msg['createdAt']?.toString() ?? '';
+    final timeDisplay = created.length >= 16 ? created.substring(11, 16) : '';
+
+    return Align(
+      alignment: isMine ? Alignment.centerRight : Alignment.centerLeft,
+      child: GestureDetector(
+        onLongPress: onLongPress,
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 300),
+          margin: const EdgeInsets.only(bottom: 10),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: isMine
+                ? ForgeColors.crimsonDeep.withValues(alpha: 0.92)
+                : cs.surfaceContainerHighest,
+            borderRadius: BorderRadius.circular(14),
+            border: isCard
+                ? Border.all(
+                    color: ForgeColors.crimson.withValues(alpha: 0.65),
+                    width: 1.2,
+                  )
+                : null,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (isCard) ...[
+                Container(
+                  margin: const EdgeInsets.only(bottom: 6),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: ForgeColors.crimson.withValues(alpha: 0.2),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    type.replaceAll('_', ' '),
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w800,
+                      color: isMine ? Colors.white : ForgeColors.crimson,
+                    ),
+                  ),
+                ),
+              ],
+              if (replyPreview != null) ...[
+                Container(
+                  margin: const EdgeInsets.only(bottom: 6),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.18),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    replyPreview!,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: isMine ? Colors.white70 : cs.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ],
+              Text(
+                msg['body']?.toString() ?? '',
+                style: TextStyle(
+                  fontSize: 14,
+                  height: 1.35,
+                  color: isMine ? Colors.white : cs.onSurface,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (reactions.isNotEmpty) ...[
+                    Text(reactions.join(' '), style: const TextStyle(fontSize: 13)),
+                    const SizedBox(width: 8),
+                  ],
+                  Text(
+                    timeDisplay,
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      color: isMine ? Colors.white70 : cs.onSurfaceVariant,
+                    ),
+                  ),
+                  if (isMine) ...[
+                    const SizedBox(width: 4),
+                    Icon(
+                      readAt != null ? Icons.done_all : Icons.done,
+                      size: 14,
+                      color: readAt != null
+                          ? ForgeColors.crimsonGlow
+                          : Colors.white70,
+                    ),
+                  ],
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ClientCheckInModal extends StatefulWidget {
+  const _ClientCheckInModal();
+
+  @override
+  State<_ClientCheckInModal> createState() => _ClientCheckInModalState();
+}
+
+class _ClientCheckInModalState extends State<_ClientCheckInModal> {
+  final _weightCtrl = TextEditingController();
+  final _sleepCtrl = TextEditingController(text: '7.5');
+  final _notesCtrl = TextEditingController();
+  int _adherence = 8;
+  int _energy = 8;
+
+  @override
+  void dispose() {
+    _weightCtrl.dispose();
+    _sleepCtrl.dispose();
+    _notesCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Submit Weekly Check-In'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              key: const Key('checkin-weight-input'),
+              controller: _weightCtrl,
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
+              decoration:
+                  const InputDecoration(labelText: 'Body Weight (kg, optional)'),
+            ),
+            const SizedBox(height: 8),
+            DropdownButtonFormField<int>(
+              isExpanded: true,
+              initialValue: _adherence,
+              decoration:
+                  const InputDecoration(labelText: 'Adherence Score (1–10)'),
+              items: List.generate(10, (i) => i + 1)
+                  .map((v) => DropdownMenuItem(value: v, child: Text('$v / 10')))
+                  .toList(),
+              onChanged: (v) {
+                if (v != null) setState(() => _adherence = v);
+              },
+            ),
+            const SizedBox(height: 8),
+            DropdownButtonFormField<int>(
+              isExpanded: true,
+              initialValue: _energy,
+              decoration:
+                  const InputDecoration(labelText: 'Energy & Recovery (1–10)'),
+              items: List.generate(10, (i) => i + 1)
+                  .map((v) => DropdownMenuItem(value: v, child: Text('$v / 10')))
+                  .toList(),
+              onChanged: (v) {
+                if (v != null) setState(() => _energy = v);
+              },
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _sleepCtrl,
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(labelText: 'Avg Sleep (hours)'),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              key: const Key('checkin-notes-input'),
+              controller: _notesCtrl,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                labelText: 'Notes / Wins / Soreness',
               ),
             ),
           ],
         ),
       ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          key: const Key('checkin-submit-btn'),
+          onPressed: () {
+            Navigator.of(context).pop({
+              'weightKg': double.tryParse(_weightCtrl.text.trim()),
+              'adherence': _adherence,
+              'energy': _energy,
+              'sleep': double.tryParse(_sleepCtrl.text.trim()),
+              'notes': _notesCtrl.text.trim(),
+            });
+          },
+          child: const Text('Submit'),
+        ),
+      ],
+    );
+  }
+}
+
+class _ThreadSearchDialog extends StatefulWidget {
+  const _ThreadSearchDialog({required this.initialQuery});
+
+  final String initialQuery;
+
+  @override
+  State<_ThreadSearchDialog> createState() => _ThreadSearchDialogState();
+}
+
+class _ThreadSearchDialogState extends State<_ThreadSearchDialog> {
+  late final TextEditingController _ctrl =
+      TextEditingController(text: widget.initialQuery);
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Search Messages'),
+      content: TextField(
+        controller: _ctrl,
+        decoration: const InputDecoration(
+          hintText: 'Keyword (e.g. Deload, squats, carbs)...',
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(_ctrl.text),
+          child: const Text('Search'),
+        ),
+      ],
+    );
+  }
+}
+
+class _TextDocDialog extends StatefulWidget {
+  const _TextDocDialog();
+
+  @override
+  State<_TextDocDialog> createState() => _TextDocDialogState();
+}
+
+class _TextDocDialogState extends State<_TextDocDialog> {
+  final _nameCtrl = TextEditingController(text: 'coaching-note.txt');
+  final _contentCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _contentCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Attach Coaching Note'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: _nameCtrl,
+              decoration: const InputDecoration(labelText: 'Filename (.txt)'),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _contentCtrl,
+              maxLines: 4,
+              decoration: const InputDecoration(labelText: 'Document content'),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () {
+            final content = _contentCtrl.text.trim();
+            if (content.isEmpty) return;
+            Navigator.of(context).pop({
+              'filename': _nameCtrl.text.trim().isEmpty
+                  ? 'coaching-note.txt'
+                  : _nameCtrl.text.trim(),
+              'content': content,
+            });
+          },
+          child: const Text('Upload'),
+        ),
+      ],
     );
   }
 }

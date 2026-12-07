@@ -1919,7 +1919,8 @@ class ForgeApiClient {
   Future<List<Map<String, dynamic>>> fetchSpaceMessages({
     required String peerId,
     String? gymId,
-    String? cursor,
+    String? before,
+    String? since,
     String? search,
     int? limit,
   }) async {
@@ -1927,7 +1928,8 @@ class ForgeApiClient {
       queryParameters: {
         'peerId': peerId,
         if (gymId != null && gymId.isNotEmpty) 'gymId': gymId,
-        if (cursor != null && cursor.isNotEmpty) 'cursor': cursor,
+        if (before != null && before.isNotEmpty) 'before': before,
+        if (since != null && since.isNotEmpty) 'since': since,
         if (search != null && search.isNotEmpty) 'search': search,
         if (limit != null) 'limit': '$limit',
       },
@@ -1936,6 +1938,37 @@ class ForgeApiClient {
       () async => _http.get(uri, headers: await _headers(authenticated: true)),
     );
     return _asList(data);
+  }
+
+  Future<Map<String, dynamic>> fetchSpaceUnreadCount() async {
+    final data = await _send(
+      () async => _http.get(
+        Uri.parse('$baseUrl/space/unread-count'),
+        headers: await _headers(authenticated: true),
+      ),
+    );
+    return _asMap(data);
+  }
+
+  Future<Map<String, dynamic>> shareFoodSummary({
+    required String receiverId,
+    String? gymId,
+    String? loggedDate,
+    String? note,
+  }) async {
+    final data = await _send(
+      () async => _http.post(
+        Uri.parse('$baseUrl/space/share-food-summary'),
+        headers: await _headers(authenticated: true),
+        body: jsonEncode({
+          'receiverId': receiverId,
+          'gymId': ?gymId,
+          'loggedDate': ?loggedDate,
+          if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+        }),
+      ),
+    );
+    return _asMap(data);
   }
 
   Future<Map<String, dynamic>> sendSpaceMessage({

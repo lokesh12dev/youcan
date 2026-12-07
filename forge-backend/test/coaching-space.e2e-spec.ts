@@ -166,6 +166,23 @@ describe('Private coaching workspace', () => {
     expect(searchHits.body.length).toBeGreaterThanOrEqual(1);
     expect(searchHits.body.every((m: { body: string }) => m.body.includes('Deload'))).toBe(true);
 
+    // Cursor pagination (`limit` & `before`)
+    const pageLatest = await request(`${path}&limit=2`, member.token);
+    expect(pageLatest.status).toBe(200);
+    expect(pageLatest.body.length).toBe(2);
+    const oldestInLatest = pageLatest.body[0].createdAt as string;
+    const pageEarlier = await request(
+      `${path}&limit=2&before=${encodeURIComponent(oldestInLatest)}`,
+      member.token,
+    );
+    expect(pageEarlier.status).toBe(200);
+    expect(pageEarlier.body.length).toBeGreaterThanOrEqual(1);
+    expect(
+      pageEarlier.body.every(
+        (m: { createdAt: string }) => new Date(m.createdAt).getTime() < new Date(oldestInLatest).getTime(),
+      ),
+    ).toBe(true);
+
     // Private TrainerClientNote isolation & CRUD
     const otherTrainer = await createAccount('TRAINER');
     expect(

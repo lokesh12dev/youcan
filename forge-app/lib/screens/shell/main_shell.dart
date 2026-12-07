@@ -53,7 +53,11 @@ class _MainShellState extends State<MainShell> {
         sync: widget.sync,
         session: widget.session,
       ),
-      SpaceTab(api: widget.api),
+      SpaceTab(
+        api: widget.api,
+        session: widget.session,
+        vault: widget.vault,
+      ),
       SettingsTab(
         session: widget.session,
         api: widget.api,

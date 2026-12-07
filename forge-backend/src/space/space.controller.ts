@@ -196,6 +196,8 @@ export class SpaceController {
     @CurrentUser() user: AuthenticatedUser,
     @Query('peerId') peerId: string,
     @Query('since') since?: string,
+    @Query('before') before?: string,
+    @Query('limit') limitRaw?: string,
     @Query('gymId') gymId?: string,
     @Query('search') search?: string,
   ) {
@@ -206,6 +208,15 @@ export class SpaceController {
     if (after && Number.isNaN(after.getTime())) {
       throw new BadRequestException('since must be a valid date.');
     }
+    const beforeDate = before ? new Date(before) : undefined;
+    if (beforeDate && Number.isNaN(beforeDate.getTime())) {
+      throw new BadRequestException('before must be a valid date.');
+    }
+    const parsedLimit = limitRaw ? Number.parseInt(limitRaw, 10) : 150;
+    const take = Number.isFinite(parsedLimit)
+      ? Math.min(Math.max(parsedLimit, 1), 150)
+      : 150;
+
     const membership = await findCoachingMembership(
       this.prisma,
       user.userId,
@@ -216,29 +227,41 @@ export class SpaceController {
       throw new ForbiddenException('No matching active coaching assignment.');
     }
     const q = search?.trim();
+    const where = {
+      gymId: membership.gymId,
+      OR: [
+        { senderId: user.userId, receiverId: peerId },
+        { senderId: peerId, receiverId: user.userId },
+      ],
+      ...(after ? { createdAt: { gt: after } } : {}),
+      ...(beforeDate ? { createdAt: { lt: beforeDate } } : {}),
+      ...(q
+        ? {
+            AND: [
+              {
+                OR: [
+                  { body: { contains: q, mode: 'insensitive' as const } },
+                  { metadataJson: { contains: q, mode: 'insensitive' as const } },
+                ],
+              },
+            ],
+          }
+        : {}),
+    };
+
+    if (beforeDate || limitRaw) {
+      const desc = await this.prisma.spaceMessage.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        take,
+      });
+      return desc.reverse();
+    }
+
     return this.prisma.spaceMessage.findMany({
-      where: {
-        gymId: membership.gymId,
-        OR: [
-          { senderId: user.userId, receiverId: peerId },
-          { senderId: peerId, receiverId: user.userId },
-        ],
-        ...(after ? { createdAt: { gt: after } } : {}),
-        ...(q
-          ? {
-              AND: [
-                {
-                  OR: [
-                    { body: { contains: q, mode: 'insensitive' } },
-                    { metadataJson: { contains: q, mode: 'insensitive' } },
-                  ],
-                },
-              ],
-            }
-          : {}),
-      },
+      where,
       orderBy: { createdAt: 'asc' },
-      take: 150,
+      take,
     });
   }
 

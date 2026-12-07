@@ -321,10 +321,24 @@ class OfflineVault {
     await _onboardingBox!.put(_customFoodsKey(userId), jsonEncode(items));
   }
 
+  String _spaceOutboxKey(String userId) => '${userId}_space_outbox';
+
+  List<Map<String, dynamic>> loadSpaceOutbox(String userId) =>
+      _readJsonList(_outboxBox, _spaceOutboxKey(userId));
+
+  Future<void> saveSpaceOutbox(
+    String userId,
+    List<Map<String, dynamic>> items,
+  ) async {
+    if (!isOpen) return;
+    await _outboxBox!.put(_spaceOutboxKey(userId), jsonEncode(items));
+  }
+
   Future<void> wipeUserData(String userId) async {
     if (!isOpen) return;
     await clearSession();
     await _outboxBox!.delete(_outboxKey(userId));
+    await _outboxBox!.delete(_spaceOutboxKey(userId));
     await _workoutBox!.delete(_workoutsKey(userId));
     await _planBox!.delete(_plansKey(userId));
     await _draftBox!.delete(_draftKey(userId));

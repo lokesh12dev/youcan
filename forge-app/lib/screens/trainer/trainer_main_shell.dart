@@ -28,9 +28,15 @@ class TrainerMainShell extends StatefulWidget {
 
 class _TrainerMainShellState extends State<TrainerMainShell> {
   int _index = 0;
+  String? _inboxPeerId;
+  String? _inboxGymId;
 
   void _openInbox({String? peerId, String? gymId}) {
-    setState(() => _index = 3);
+    setState(() {
+      if (peerId != null) _inboxPeerId = peerId;
+      if (gymId != null) _inboxGymId = gymId;
+      _index = 3;
+    });
   }
 
   @override
@@ -49,7 +55,12 @@ class _TrainerMainShellState extends State<TrainerMainShell> {
         onOpenInbox: _openInbox,
       ),
       TrainerProgramStudioScreen(api: widget.api),
-      SpaceTab(api: widget.api),
+      SpaceTab(
+        api: widget.api,
+        session: widget.session,
+        initialPeerId: _inboxPeerId,
+        initialGymId: _inboxGymId,
+      ),
       _TrainerMoreTab(
         session: widget.session,
         api: widget.api,

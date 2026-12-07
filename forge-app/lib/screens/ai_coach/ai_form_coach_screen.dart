@@ -123,6 +123,44 @@ class _AiFormCoachScreenState extends State<AiFormCoachScreen> {
     }
   }
 
+  Future<void> _shareFormSummary(int reps, int score) async {
+    try {
+      final coaches = await widget.api.fetchMemberCoaches();
+      if (!mounted) return;
+      if (coaches.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('No assigned coach yet — summary stays saved in your progress.'),
+          ),
+        );
+        return;
+      }
+      final coach = coaches.first;
+      final peerId = coach['trainerId']?.toString() ?? '';
+      final gymId = coach['gymId']?.toString();
+      if (peerId.isEmpty) return;
+
+      await widget.api.sendSpaceMessage(
+        receiverId: peerId,
+        gymId: gymId,
+        type: 'FORM_CLIP',
+        body: 'AI Form Check (${_exercise.label}): $reps reps · Score $score/100'
+            '${_analyzer.faultCounts.isNotEmpty ? ' · Faults: ${_analyzer.faultCounts.keys.join(', ')}' : ''}',
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Shared form summary with ${coach['trainerName'] ?? 'your coach'}.'),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Share failed: $e')),
+      );
+    }
+  }
+
   Future<void> _finishAndSaveSet() async {
     _streamTimer?.cancel();
     setState(() => _isRunning = false);
@@ -142,9 +180,10 @@ class _AiFormCoachScreenState extends State<AiFormCoachScreen> {
     }
 
     if (!mounted) return;
+    final cs = Theme.of(context).colorScheme;
     showModalBottomSheet(
       context: context,
-      backgroundColor: ForgeColors.surface,
+      backgroundColor: cs.surface,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (ctx) => Padding(
         padding: const EdgeInsets.all(20),
@@ -174,17 +213,28 @@ class _AiFormCoachScreenState extends State<AiFormCoachScreen> {
                   : 'Synthetic demo session saved to your account.',
               style: TextStyle(
                 fontSize: 12,
-                color: saveError != null ? ForgeColors.danger : ForgeColors.textSecondary,
+                color: saveError != null ? ForgeColors.danger : cs.onSurfaceVariant,
               ),
             ),
             const SizedBox(height: 14),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton(
-                style: FilledButton.styleFrom(backgroundColor: ForgeColors.charcoal, foregroundColor: Colors.white),
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('Close', style: TextStyle(fontWeight: FontWeight.w800)),
-              ),
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    _shareFormSummary(reps, score);
+                  },
+                  icon: const Icon(Icons.send_outlined),
+                  label: const Text('Share to Coach'),
+                ),
+                FilledButton(
+                  style: FilledButton.styleFrom(backgroundColor: ForgeColors.crimson, foregroundColor: Colors.white),
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Close', style: TextStyle(fontWeight: FontWeight.w800)),
+                ),
+              ],
             ),
           ],
         ),
@@ -308,8 +358,8 @@ class _AiFormCoachScreenState extends State<AiFormCoachScreen> {
                 Expanded(
                   child: FilledButton(
                     style: FilledButton.styleFrom(
-                      backgroundColor: _isRunning ? ForgeColors.danger : ForgeColors.lime,
-                      foregroundColor: _isRunning ? Colors.white : ForgeColors.charcoal,
+                      backgroundColor: _isRunning ? ForgeColors.danger : ForgeColors.crimson,
+                      foregroundColor: Colors.white,
                       padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
                     ),
                     onPressed: _toggleStream,
@@ -400,7 +450,7 @@ class _HudBadge extends StatelessWidget {
       child: Column(
         children: [
           Text(label, style: const TextStyle(color: Colors.white60, fontSize: 10, fontWeight: FontWeight.w700)),
-          Text(value, style: const TextStyle(color: ForgeColors.lime, fontSize: 18, fontWeight: FontWeight.w800)),
+          Text(value, style: const TextStyle(color: ForgeColors.crimsonGlow, fontSize: 18, fontWeight: FontWeight.w800)),
         ],
       ),
     );
