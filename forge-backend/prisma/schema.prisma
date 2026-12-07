@@ -891,6 +891,11 @@ model User {
   windowPolicyAudits     MessagingWindowEvent[]  @relation("WindowPolicyActor")
   docAccessRequestsIssued DocumentAccessRequest[] @relation("DocAccessIssuer")
   webHandoffCodes        WebHandoffCode[]
+  trainerNotesAuthored   TrainerClientNote[] @relation("TrainerNoteAuthor")
+  trainerNotesAboutMe    TrainerClientNote[] @relation("TrainerNoteSubject")
+  clientCheckInsSubmitted ClientCheckIn[]    @relation("ClientCheckInAuthor")
+  clientCheckInsAssigned ClientCheckIn[]     @relation("TrainerCheckInReviewer")
+  trainerProgramTemplates TrainerProgramTemplate[] @relation("TrainerTemplateOwner")
 }
 
 model WebHandoffCode {
@@ -6351,6 +6356,62 @@ model TrainerProfile {
   updatedAt           DateTime @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model TrainerClientNote {
+  id        String   @id @default(cuid())
+  trainerId String
+  clientId  String
+  title     String?
+  body      String
+  category  String   @default("COACHING") // COACHING | INJURY | NUTRITION | ADHERENCE | MILESTONE
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  trainer User @relation("TrainerNoteAuthor", fields: [trainerId], references: [id], onDelete: Cascade)
+  client  User @relation("TrainerNoteSubject", fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([trainerId, clientId, createdAt])
+}
+
+model ClientCheckIn {
+  id              String    @id @default(cuid())
+  clientId        String
+  trainerId       String
+  gymId           String
+  weekStartDate   String
+  weightKg        Float?
+  adherenceScore  Int?
+  energyScore     Int?
+  sleepHours      Float?
+  notes           String?
+  trainerFeedback String?
+  status          String    @default("PENDING") // PENDING | REVIEWED
+  reviewedAt      DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  client  User @relation("ClientCheckInAuthor", fields: [clientId], references: [id], onDelete: Cascade)
+  trainer User @relation("TrainerCheckInReviewer", fields: [trainerId], references: [id], onDelete: Cascade)
+
+  @@index([trainerId, status, createdAt])
+  @@index([clientId, createdAt])
+}
+
+model TrainerProgramTemplate {
+  id                String   @id @default(cuid())
+  trainerId         String
+  name              String
+  splitType         String
+  scheduledWeekdays String   @default("[]")
+  notes             String?
+  exercisesJson     String
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  trainer User @relation("TrainerTemplateOwner", fields: [trainerId], references: [id], onDelete: Cascade)
+
+  @@index([trainerId, updatedAt])
 }
 
 model LeaveRequest {

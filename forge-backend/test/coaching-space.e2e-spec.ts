@@ -9,9 +9,14 @@ describe('Private coaching workspace', () => {
   let prisma: PrismaService;
   let baseUrl: string;
 
-  async function request(path: string, token?: string, body?: object) {
+  async function request(
+    path: string,
+    token?: string,
+    body?: object,
+    method?: 'GET' | 'POST' | 'PATCH' | 'DELETE' | 'PUT',
+  ) {
     const response = await fetch(`${baseUrl}${path}`, {
-      method: body ? 'POST' : 'GET',
+      method: method ?? (body ? 'POST' : 'GET'),
       headers: {
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
         ...(body ? { 'Content-Type': 'application/json' } : {}),
@@ -160,6 +165,118 @@ describe('Private coaching workspace', () => {
     expect(searchHits.status).toBe(200);
     expect(searchHits.body.length).toBeGreaterThanOrEqual(1);
     expect(searchHits.body.every((m: { body: string }) => m.body.includes('Deload'))).toBe(true);
+
+    // Private TrainerClientNote isolation & CRUD
+    const otherTrainer = await createAccount('TRAINER');
+    expect(
+      (await request(`/space/trainer/clients/${member.id}/notes`, member.token)).status,
+    ).toBe(403);
+    expect(
+      (
+        await request(`/space/trainer/clients/${member.id}/notes`, member.token, {
+          body: 'Should fail',
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (await request(`/space/trainer/clients/${member.id}/notes`, otherTrainer.token)).status,
+    ).toBe(403);
+
+    const createdNote = await request(
+      `/space/trainer/clients/${member.id}/notes`,
+      trainer.token,
+      {
+        title: 'Knee cue',
+        body: 'Watch depth on split squats; add 2s tempo pause.',
+        category: 'INJURY',
+      },
+    );
+    expect(createdNote.status).toBe(201);
+    expect(createdNote.body.trainerId).toBe(trainer.id);
+
+    const noteList = await request(
+      `/space/trainer/clients/${member.id}/notes`,
+      trainer.token,
+    );
+    expect(noteList.status).toBe(200);
+    expect(noteList.body).toEqual([
+      expect.objectContaining({ id: createdNote.body.id, category: 'INJURY' }),
+    ]);
+
+    expect(
+      (
+        await request(
+          `/space/trainer/clients/${member.id}/notes/${createdNote.body.id}`,
+          otherTrainer.token,
+          undefined,
+          'DELETE',
+        )
+      ).status,
+    ).toBe(403);
+
+    // Client Check-In -> Trainer Dashboard & Review flow
+    const checkInRes = await request('/space/member/check-ins', member.token, {
+      trainerId: trainer.id,
+      gymId: gym.id,
+      weightKg: 71.4,
+      adherenceScore: 9,
+      energyScore: 8,
+      sleepHours: 7.5,
+      notes: 'Hit all 4 sessions this week.',
+    });
+    expect(checkInRes.status).toBe(201);
+    expect(checkInRes.body.checkIn.status).toBe('PENDING');
+
+    const dashboardRes = await request('/space/trainer/dashboard', trainer.token);
+    expect(dashboardRes.status).toBe(200);
+    expect(dashboardRes.body.pendingCheckInsCount).toBeGreaterThanOrEqual(1);
+
+    expect(
+      (
+        await request(
+          `/space/trainer/check-ins/${checkInRes.body.checkIn.id}/review`,
+          otherTrainer.token,
+          { feedback: 'Hijack attempt' },
+          'PATCH',
+        )
+      ).status,
+    ).toBe(403);
+
+    const reviewRes = await request(
+      `/space/trainer/check-ins/${checkInRes.body.checkIn.id}/review`,
+      trainer.token,
+      { feedback: 'Great adherence! Keep protein steady at 145g.' },
+      'PATCH',
+    );
+    expect(reviewRes.status).toBe(200);
+    expect(reviewRes.body.checkIn.status).toBe('REVIEWED');
+
+    const memberCheckIns = await request('/space/member/check-ins', member.token);
+    expect(memberCheckIns.status).toBe(200);
+    expect(memberCheckIns.body[0].trainerFeedback).toContain('Keep protein steady');
+
+    // Program Templates + Program Assignment + Client 360 Overview
+    const tplRes = await request('/space/trainer/program-templates', trainer.token, {
+      name: 'Upper Hypertrophy Base',
+      splitType: 'Upper / Lower',
+      scheduledWeekdays: ['MON', 'THU'],
+      notes: 'Focus on progressive overload',
+      exercises: [
+        { exerciseName: 'Barbell Bench Press', targetSets: 4, targetReps: 8, restSeconds: 120 },
+      ],
+    });
+    expect(tplRes.status).toBe(201);
+    const tplList = await request('/space/trainer/program-templates', trainer.token);
+    expect(tplList.status).toBe(200);
+    expect(tplList.body.length).toBeGreaterThanOrEqual(1);
+
+    const delNote = await request(
+      `/space/trainer/clients/${member.id}/notes/${createdNote.body.id}`,
+      trainer.token,
+      undefined,
+      'DELETE',
+    );
+    expect(delNote.status).toBe(200);
 
     await prisma.gymMembership.update({
       where: { id: membership.id }, data: { expiresAt: new Date(0) },

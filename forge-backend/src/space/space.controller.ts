@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Delete,
   ForbiddenException,
   Get,
   Headers,
@@ -33,8 +34,12 @@ import {
 import { SpaceGateway } from './space.gateway';
 import {
   AssignNutritionTargetsDto,
+  CreateProgramTemplateDto,
   CreateTrainerAppointmentDto,
+  CreateTrainerNoteDto,
   CreateTrainerProgramDto,
+  ReviewCheckInDto,
+  SubmitCheckInDto,
   TrainerProfileUpdateDto,
   TrainerWorkspaceService,
   UpdateAppointmentStatusDto,
@@ -695,5 +700,93 @@ export class SpaceController {
     @Body() dto: UpdateAppointmentStatusDto,
   ) {
     return this.trainerWorkspace.updateAppointmentStatus(user, id, dto);
+  }
+
+  @Roles('TRAINER')
+  @Get('trainer/clients/:clientId/notes')
+  listTrainerClientNotes(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('clientId') clientId: string,
+  ) {
+    return this.trainerWorkspace.listClientNotes(user, clientId);
+  }
+
+  @Roles('TRAINER')
+  @Post('trainer/clients/:clientId/notes')
+  createTrainerClientNote(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('clientId') clientId: string,
+    @Body() dto: CreateTrainerNoteDto,
+  ) {
+    return this.trainerWorkspace.createClientNote(user, clientId, dto);
+  }
+
+  @Roles('TRAINER')
+  @Delete('trainer/clients/:clientId/notes/:noteId')
+  deleteTrainerClientNote(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('clientId') clientId: string,
+    @Param('noteId') noteId: string,
+  ) {
+    return this.trainerWorkspace.deleteClientNote(user, clientId, noteId);
+  }
+
+  @Roles('CLIENT')
+  @Post('member/check-ins')
+  submitMemberCheckIn(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: SubmitCheckInDto,
+  ) {
+    return this.trainerWorkspace.submitMemberCheckIn(user, dto);
+  }
+
+  @Roles('CLIENT')
+  @Get('member/check-ins')
+  listMemberCheckIns(@CurrentUser() user: AuthenticatedUser) {
+    return this.trainerWorkspace.listMemberCheckIns(user);
+  }
+
+  @Roles('TRAINER', 'OWNER')
+  @Get('trainer/check-ins')
+  listTrainerCheckIns(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('clientId') clientId?: string,
+    @Query('status') status?: string,
+  ) {
+    return this.trainerWorkspace.listTrainerCheckIns(user, clientId, status);
+  }
+
+  @Roles('TRAINER', 'OWNER')
+  @Patch('trainer/check-ins/:id/review')
+  reviewCheckIn(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() dto: ReviewCheckInDto,
+  ) {
+    return this.trainerWorkspace.reviewCheckIn(user, id, dto);
+  }
+
+  @Roles('TRAINER', 'OWNER')
+  @Get('trainer/program-templates')
+  listProgramTemplates(@CurrentUser() user: AuthenticatedUser) {
+    return this.trainerWorkspace.listProgramTemplates(user);
+  }
+
+  @Roles('TRAINER', 'OWNER')
+  @Post('trainer/program-templates')
+  createProgramTemplate(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: CreateProgramTemplateDto,
+  ) {
+    return this.trainerWorkspace.createProgramTemplate(user, dto);
+  }
+
+  @Roles('TRAINER', 'OWNER')
+  @Delete('trainer/program-templates/:id')
+  deleteProgramTemplate(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+  ) {
+    return this.trainerWorkspace.deleteProgramTemplate(user, id);
   }
 }

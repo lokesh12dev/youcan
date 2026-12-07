@@ -1297,6 +1297,10 @@ class ForgeApiClient {
   Map<String, dynamic> _asMap(dynamic data) =>
       data is Map ? Map<String, dynamic>.from(data) : <String, dynamic>{};
 
+  List<Map<String, dynamic>> _asList(dynamic data) => data is List
+      ? data.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList()
+      : <Map<String, dynamic>>[];
+
   Future<Map<String, dynamic>> fetchCrmBoard(
     String orgId, {
     String? branchId,
@@ -1533,6 +1537,482 @@ class ForgeApiClient {
     String? branchId,
   }) async {
     final data = await _orgGet(orgId, 'communication/queue', {'branchId': branchId});
+    return _asMap(data);
+  }
+
+  // ── Trainer Command Center & Client Check-ins ───────────────────────────────
+
+  Future<Map<String, dynamic>> fetchTrainerDashboard() async {
+    final data = await _send(
+      () async => _http.get(
+        Uri.parse('$baseUrl/space/trainer/dashboard'),
+        headers: await _headers(authenticated: true),
+      ),
+    );
+    return _asMap(data);
+  }
+
+  Future<List<Map<String, dynamic>>> fetchTrainerRoster() async {
+    final data = await _send(
+      () async => _http.get(
+        Uri.parse('$baseUrl/space/trainer/roster'),
+        headers: await _headers(authenticated: true),
+      ),
+    );
+    return _asList(data);
+  }
+
+  Future<Map<String, dynamic>> fetchTrainerClientOverview(String clientId) async {
+    final data = await _send(
+      () async => _http.get(
+        Uri.parse('$baseUrl/space/trainer/clients/$clientId/overview'),
+        headers: await _headers(authenticated: true),
+      ),
+    );
+    return _asMap(data);
+  }
+
+  Future<Map<String, dynamic>> fetchTrainerClientInsights(String clientId) async {
+    final data = await _send(
+      () async => _http.get(
+        Uri.parse('$baseUrl/intelligence/trainer/clients/$clientId/insights'),
+        headers: await _headers(authenticated: true),
+      ),
+    );
+    return _asMap(data);
+  }
+
+  Future<Map<String, dynamic>> createTrainerProgram({
+    required String clientId,
+    required String name,
+    required String splitType,
+    List<String>? scheduledWeekdays,
+    String? notes,
+    required List<Map<String, dynamic>> exercises,
+  }) async {
+    final data = await _send(
+      () async => _http.post(
+        Uri.parse('$baseUrl/space/trainer/programs'),
+        headers: await _headers(authenticated: true),
+        body: jsonEncode({
+          'clientId': clientId,
+          'name': name,
+          'splitType': splitType,
+          'scheduledWeekdays': ?scheduledWeekdays,
+          if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
+          'exercises': exercises,
+        }),
+      ),
+    );
+    return _asMap(data);
+  }
+
+  Future<List<Map<String, dynamic>>> fetchTrainerProgramTemplates() async {
+    final data = await _send(
+      () async => _http.get(
+        Uri.parse('$baseUrl/space/trainer/program-templates'),
+        headers: await _headers(authenticated: true),
+      ),
+    );
+    return _asList(data);
+  }
+
+  Future<Map<String, dynamic>> createTrainerProgramTemplate({
+    required String name,
+    required String splitType,
+    List<String>? scheduledWeekdays,
+    String? notes,
+    required List<Map<String, dynamic>> exercises,
+  }) async {
+    final data = await _send(
+      () async => _http.post(
+        Uri.parse('$baseUrl/space/trainer/program-templates'),
+        headers: await _headers(authenticated: true),
+        body: jsonEncode({
+          'name': name,
+          'splitType': splitType,
+          'scheduledWeekdays': ?scheduledWeekdays,
+          if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
+          'exercises': exercises,
+        }),
+      ),
+    );
+    return _asMap(data);
+  }
+
+  Future<void> deleteTrainerProgramTemplate(String id) async {
+    await _send(
+      () async => _http.delete(
+        Uri.parse('$baseUrl/space/trainer/program-templates/$id'),
+        headers: await _headers(authenticated: true),
+      ),
+    );
+  }
+
+  Future<Map<String, dynamic>> draftTrainerProgramWithCopilot({
+    required String clientId,
+    required String goal,
+    required int daysPerWeek,
+    String? equipmentAvailable,
+    String? injuryOrLimitationNotes,
+  }) async {
+    final data = await _send(
+      () async => _http.post(
+        Uri.parse('$baseUrl/intelligence/trainer/program-draft'),
+        headers: await _headers(authenticated: true),
+        body: jsonEncode({
+          'clientId': clientId,
+          'goal': goal,
+          'daysPerWeek': daysPerWeek,
+          if (equipmentAvailable != null && equipmentAvailable.trim().isNotEmpty)
+            'equipmentAvailable': equipmentAvailable.trim(),
+          if (injuryOrLimitationNotes != null &&
+              injuryOrLimitationNotes.trim().isNotEmpty)
+            'injuryOrLimitationNotes': injuryOrLimitationNotes.trim(),
+        }),
+      ),
+    );
+    return _asMap(data);
+  }
+
+  Future<Map<String, dynamic>> assignTrainerNutritionTargets({
+    required String clientId,
+    required int dailyCalories,
+    required int proteinGrams,
+    required int carbsGrams,
+    required int fatsGrams,
+    int? waterMl,
+    String? coachingNote,
+  }) async {
+    final data = await _send(
+      () async => _http.post(
+        Uri.parse('$baseUrl/space/trainer/nutrition-targets'),
+        headers: await _headers(authenticated: true),
+        body: jsonEncode({
+          'clientId': clientId,
+          'dailyCalories': dailyCalories,
+          'proteinGrams': proteinGrams,
+          'carbsGrams': carbsGrams,
+          'fatsGrams': fatsGrams,
+          'waterMl': ?waterMl,
+          if (coachingNote != null && coachingNote.trim().isNotEmpty)
+            'coachingNote': coachingNote.trim(),
+        }),
+      ),
+    );
+    return _asMap(data);
+  }
+
+  Future<List<Map<String, dynamic>>> fetchTrainerClientNotes(
+      String clientId) async {
+    final data = await _send(
+      () async => _http.get(
+        Uri.parse('$baseUrl/space/trainer/clients/$clientId/notes'),
+        headers: await _headers(authenticated: true),
+      ),
+    );
+    return _asList(data);
+  }
+
+  Future<Map<String, dynamic>> createTrainerClientNote(
+    String clientId, {
+    String? title,
+    required String body,
+    String category = 'COACHING',
+  }) async {
+    final data = await _send(
+      () async => _http.post(
+        Uri.parse('$baseUrl/space/trainer/clients/$clientId/notes'),
+        headers: await _headers(authenticated: true),
+        body: jsonEncode({
+          if (title != null && title.trim().isNotEmpty) 'title': title.trim(),
+          'body': body.trim(),
+          'category': category,
+        }),
+      ),
+    );
+    return _asMap(data);
+  }
+
+  Future<void> deleteTrainerClientNote(String clientId, String noteId) async {
+    await _send(
+      () async => _http.delete(
+        Uri.parse('$baseUrl/space/trainer/clients/$clientId/notes/$noteId'),
+        headers: await _headers(authenticated: true),
+      ),
+    );
+  }
+
+  Future<List<Map<String, dynamic>>> fetchTrainerCheckIns({
+    String? clientId,
+    String? status,
+  }) async {
+    final uri = Uri.parse('$baseUrl/space/trainer/check-ins').replace(
+      queryParameters: {
+        if (clientId != null && clientId.isNotEmpty) 'clientId': clientId,
+        if (status != null && status.isNotEmpty) 'status': status,
+      },
+    );
+    final data = await _send(
+      () async => _http.get(uri, headers: await _headers(authenticated: true)),
+    );
+    return _asList(data);
+  }
+
+  Future<Map<String, dynamic>> reviewTrainerCheckIn(
+    String checkInId, {
+    required String feedback,
+  }) async {
+    final data = await _send(
+      () async => _http.patch(
+        Uri.parse('$baseUrl/space/trainer/check-ins/$checkInId/review'),
+        headers: await _headers(authenticated: true),
+        body: jsonEncode({'feedback': feedback.trim()}),
+      ),
+    );
+    return _asMap(data);
+  }
+
+  Future<Map<String, dynamic>> submitMemberCheckIn({
+    String? trainerId,
+    String? gymId,
+    String? weekStartDate,
+    double? weightKg,
+    int? adherenceScore,
+    int? energyScore,
+    double? sleepHours,
+    String? notes,
+  }) async {
+    final data = await _send(
+      () async => _http.post(
+        Uri.parse('$baseUrl/space/member/check-ins'),
+        headers: await _headers(authenticated: true),
+        body: jsonEncode({
+          'trainerId': ?trainerId,
+          'gymId': ?gymId,
+          'weekStartDate': ?weekStartDate,
+          'weightKg': ?weightKg,
+          'adherenceScore': ?adherenceScore,
+          'energyScore': ?energyScore,
+          'sleepHours': ?sleepHours,
+          if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
+        }),
+      ),
+    );
+    return _asMap(data);
+  }
+
+  Future<List<Map<String, dynamic>>> fetchMemberCheckIns() async {
+    final data = await _send(
+      () async => _http.get(
+        Uri.parse('$baseUrl/space/member/check-ins'),
+        headers: await _headers(authenticated: true),
+      ),
+    );
+    return _asList(data);
+  }
+
+  Future<List<Map<String, dynamic>>> fetchTrainerAppointments() async {
+    final data = await _send(
+      () async => _http.get(
+        Uri.parse('$baseUrl/space/trainer/appointments'),
+        headers: await _headers(authenticated: true),
+      ),
+    );
+    return _asList(data);
+  }
+
+  Future<Map<String, dynamic>> bookTrainerAppointment({
+    String? clientId,
+    String? customerId,
+    String? organizationId,
+    String? branchId,
+    String? packageContractId,
+    required DateTime scheduledStartAt,
+    required DateTime scheduledEndAt,
+    String? notes,
+  }) async {
+    final data = await _send(
+      () async => _http.post(
+        Uri.parse('$baseUrl/space/trainer/appointments'),
+        headers: await _headers(authenticated: true),
+        body: jsonEncode({
+          'clientId': ?clientId,
+          'customerId': ?customerId,
+          'organizationId': ?organizationId,
+          'branchId': ?branchId,
+          'packageContractId': ?packageContractId,
+          'scheduledStartAt': scheduledStartAt.toUtc().toIso8601String(),
+          'scheduledEndAt': scheduledEndAt.toUtc().toIso8601String(),
+          if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
+        }),
+      ),
+    );
+    return _asMap(data);
+  }
+
+  Future<Map<String, dynamic>> updateTrainerAppointmentStatus(
+    String appointmentId, {
+    required String status,
+    String? reason,
+  }) async {
+    final data = await _send(
+      () async => _http.patch(
+        Uri.parse('$baseUrl/space/trainer/appointments/$appointmentId/status'),
+        headers: await _headers(authenticated: true),
+        body: jsonEncode({
+          'status': status,
+          if (reason != null && reason.trim().isNotEmpty) 'reason': reason.trim(),
+        }),
+      ),
+    );
+    return _asMap(data);
+  }
+
+  Future<Map<String, dynamic>> fetchTrainerProfile() async {
+    final data = await _send(
+      () async => _http.get(
+        Uri.parse('$baseUrl/space/trainer/profile'),
+        headers: await _headers(authenticated: true),
+      ),
+    );
+    return _asMap(data);
+  }
+
+  Future<Map<String, dynamic>> updateTrainerProfile({
+    String? bio,
+    int? experienceYears,
+    List<String>? qualifications,
+    List<String>? specializations,
+    List<String>? languages,
+    String? availabilityJson,
+  }) async {
+    final data = await _send(
+      () async => _http.put(
+        Uri.parse('$baseUrl/space/trainer/profile'),
+        headers: await _headers(authenticated: true),
+        body: jsonEncode({
+          'bio': ?bio,
+          'experienceYears': ?experienceYears,
+          'qualifications': ?qualifications,
+          'specializations': ?specializations,
+          'languages': ?languages,
+          'availabilityJson': ?availabilityJson,
+        }),
+      ),
+    );
+    return _asMap(data);
+  }
+
+  // ── FORGE Connect (/space Messaging & Attachments) ──────────────────────────
+
+  Future<List<Map<String, dynamic>>> fetchMemberCoaches() async {
+    final data = await _send(
+      () async => _http.get(
+        Uri.parse('$baseUrl/space/member/coaches'),
+        headers: await _headers(authenticated: true),
+      ),
+    );
+    return _asList(data);
+  }
+
+  Future<List<Map<String, dynamic>>> fetchSpaceMessages({
+    required String peerId,
+    String? gymId,
+    String? cursor,
+    String? search,
+    int? limit,
+  }) async {
+    final uri = Uri.parse('$baseUrl/space/messages').replace(
+      queryParameters: {
+        'peerId': peerId,
+        if (gymId != null && gymId.isNotEmpty) 'gymId': gymId,
+        if (cursor != null && cursor.isNotEmpty) 'cursor': cursor,
+        if (search != null && search.isNotEmpty) 'search': search,
+        if (limit != null) 'limit': '$limit',
+      },
+    );
+    final data = await _send(
+      () async => _http.get(uri, headers: await _headers(authenticated: true)),
+    );
+    return _asList(data);
+  }
+
+  Future<Map<String, dynamic>> sendSpaceMessage({
+    required String receiverId,
+    String? gymId,
+    String type = 'TEXT',
+    required String body,
+    String? metadataJson,
+    String? replyToMessageId,
+  }) async {
+    final data = await _send(
+      () async => _http.post(
+        Uri.parse('$baseUrl/space/messages'),
+        headers: await _headers(authenticated: true),
+        body: jsonEncode({
+          'receiverId': receiverId,
+          if (gymId != null && gymId.isNotEmpty) 'gymId': gymId,
+          'type': type,
+          'body': body,
+          'metadataJson': ?metadataJson,
+          'replyToMessageId': ?replyToMessageId,
+        }),
+      ),
+    );
+    return _asMap(data);
+  }
+
+  Future<Map<String, dynamic>> markSpaceMessageRead(String messageId) async {
+    final data = await _send(
+      () async => _http.post(
+        Uri.parse('$baseUrl/space/messages/$messageId/read'),
+        headers: await _headers(authenticated: true),
+      ),
+    );
+    return _asMap(data);
+  }
+
+  Future<Map<String, dynamic>> reactSpaceMessage(
+      String messageId, String emoji) async {
+    final data = await _send(
+      () async => _http.post(
+        Uri.parse('$baseUrl/space/messages/$messageId/react'),
+        headers: await _headers(authenticated: true),
+        body: jsonEncode({'emoji': emoji}),
+      ),
+    );
+    return _asMap(data);
+  }
+
+  Future<Map<String, dynamic>> uploadSpaceAttachment({
+    required String receiverId,
+    String? gymId,
+    required String kind,
+    required String filename,
+    required String mimeType,
+    required String contentBase64,
+    String? caption,
+    int? durationSec,
+    String? replyToMessageId,
+  }) async {
+    final data = await _send(
+      () async => _http.post(
+        Uri.parse('$baseUrl/space/attachments'),
+        headers: await _headers(authenticated: true),
+        body: jsonEncode({
+          'receiverId': receiverId,
+          if (gymId != null && gymId.isNotEmpty) 'gymId': gymId,
+          'kind': kind,
+          'filename': filename,
+          'mimeType': mimeType,
+          'contentBase64': contentBase64,
+          if (caption != null && caption.trim().isNotEmpty) 'caption': caption.trim(),
+          'durationSec': ?durationSec,
+          'replyToMessageId': ?replyToMessageId,
+        }),
+      ),
+    );
     return _asMap(data);
   }
 }
