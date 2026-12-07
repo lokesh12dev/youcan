@@ -268,7 +268,10 @@ class _PocketFinanceOpsViewState extends State<PocketFinanceOpsView> {
                   items: _customers
                       .map((c) => DropdownMenuItem(
                             value: c['id'].toString(),
-                            child: Text('${c['fullName']} (${c['customerCode']})'),
+                            child: Text(
+                              '${c['fullName']} (${c['customerCode']})',
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ))
                       .toList(),
                   onChanged: (v) {
@@ -372,7 +375,10 @@ class _PocketFinanceOpsViewState extends State<PocketFinanceOpsView> {
                 isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Client'),
                 items: _customers
-                    .map((c) => DropdownMenuItem(value: c['id'].toString(), child: Text('${c['fullName']}')))
+                    .map((c) => DropdownMenuItem(
+                          value: c['id'].toString(),
+                          child: Text('${c['fullName']}', overflow: TextOverflow.ellipsis),
+                        ))
                     .toList(),
                 onChanged: (v) {
                   if (v != null) custId = v;
@@ -384,7 +390,10 @@ class _PocketFinanceOpsViewState extends State<PocketFinanceOpsView> {
                 isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Deposit Into'),
                 items: accounts
-                    .map((a) => DropdownMenuItem(value: a['id'].toString(), child: Text('${a['name']}')))
+                    .map((a) => DropdownMenuItem(
+                          value: a['id'].toString(),
+                          child: Text('${a['name']}', overflow: TextOverflow.ellipsis),
+                        ))
                     .toList(),
                 onChanged: (v) {
                   if (v != null) bankId = v;
@@ -393,6 +402,7 @@ class _PocketFinanceOpsViewState extends State<PocketFinanceOpsView> {
               const SizedBox(height: 8),
               DropdownButtonFormField<String>(
                 initialValue: method,
+                isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Method'),
                 items: const [
                   DropdownMenuItem(value: 'UPI', child: Text('UPI')),
@@ -411,10 +421,19 @@ class _PocketFinanceOpsViewState extends State<PocketFinanceOpsView> {
                   isExpanded: true,
                   decoration: const InputDecoration(labelText: 'Apply To Invoice (Optional)'),
                   items: [
-                    const DropdownMenuItem<String?>(value: null, child: Text('Hold as Customer Advance (2120)')),
+                    const DropdownMenuItem<String?>(
+                      value: null,
+                      child: Text(
+                        'Hold as Customer Advance (2120)',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
                     ...openInvs.map((inv) => DropdownMenuItem<String?>(
                           value: inv['id'].toString(),
-                          child: Text('${inv['invoiceNumber']} (${ForgeBigIntMoney.formatDto(inv['outstanding'])})'),
+                          child: Text(
+                            '${inv['invoiceNumber']} (${ForgeBigIntMoney.formatDto(inv['outstanding'])})',
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         )),
                   ],
                   onChanged: (v) => invId = v,
@@ -501,7 +520,10 @@ class _PocketFinanceOpsViewState extends State<PocketFinanceOpsView> {
                   isExpanded: true,
                   decoration: const InputDecoration(labelText: 'Category'),
                   items: allowedCats
-                      .map((c) => DropdownMenuItem(value: c['id'].toString(), child: Text('${c['name']}')))
+                      .map((c) => DropdownMenuItem(
+                            value: c['id'].toString(),
+                            child: Text('${c['name']}', overflow: TextOverflow.ellipsis),
+                          ))
                       .toList(),
                   onChanged: (v) {
                     if (v != null) catId = v;
@@ -523,7 +545,10 @@ class _PocketFinanceOpsViewState extends State<PocketFinanceOpsView> {
                   isExpanded: true,
                   decoration: const InputDecoration(labelText: 'Paid From Account'),
                   items: accounts
-                      .map((a) => DropdownMenuItem(value: a['id'].toString(), child: Text('${a['name']}')))
+                      .map((a) => DropdownMenuItem(
+                            value: a['id'].toString(),
+                            child: Text('${a['name']}', overflow: TextOverflow.ellipsis),
+                          ))
                       .toList(),
                   onChanged: (v) {
                     if (v != null) bankId = v;
@@ -572,7 +597,14 @@ class _PocketFinanceOpsViewState extends State<PocketFinanceOpsView> {
                       },
                     ),
                     const SizedBox(width: 8),
-                    Expanded(child: Text(attachmentLabel, style: const TextStyle(fontSize: 11), overflow: TextOverflow.ellipsis)),
+                    Expanded(
+                      child: Text(
+                        attachmentLabel,
+                        style: const TextStyle(fontSize: 11),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
                   ],
                 ),
               ],

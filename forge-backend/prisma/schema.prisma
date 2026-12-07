@@ -912,13 +912,14 @@ model OtpCode {
   id        String   @id @default(cuid())
   target    String
   channel   String   // EMAIL | SMS | WHATSAPP
+  purpose   String   @default("SIGNIN") // SIGNIN | PASSWORD_RESET
   codeHash  String
   attempts  Int      @default(0)
   expiresAt DateTime
   consumed  Boolean  @default(false)
   createdAt DateTime @default(now())
 
-  @@index([target, channel, createdAt])
+  @@index([target, channel, purpose, createdAt])
 }
 
 model Gym {

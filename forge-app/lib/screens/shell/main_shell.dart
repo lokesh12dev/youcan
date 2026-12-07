@@ -3,7 +3,6 @@ import '../../core/storage/offline_vault.dart';
 import '../../core/storage/sync_service.dart';
 import '../../models/user_role.dart';
 import '../../services/api_client.dart';
-import '../../theme/forge_theme.dart';
 import '../exercises/exercises_tab.dart';
 import '../home/home_tab.dart';
 import '../learn/learn_tab.dart';
@@ -19,6 +18,7 @@ class MainShell extends StatefulWidget {
     required this.sync,
     required this.onSessionUpdated,
     required this.onLogout,
+    this.onThemeChanged,
   });
 
   final ForgeSession session;
@@ -27,6 +27,7 @@ class MainShell extends StatefulWidget {
   final SyncService sync;
   final Future<void> Function(ForgeSession updated) onSessionUpdated;
   final Future<void> Function({bool deleteAccount}) onLogout;
+  final ValueChanged<String>? onThemeChanged;
 
   @override
   State<MainShell> createState() => _MainShellState();
@@ -37,6 +38,7 @@ class _MainShellState extends State<MainShell> {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     final pages = [
       HomeTab(
         session: widget.session,
@@ -58,6 +60,7 @@ class _MainShellState extends State<MainShell> {
         vault: widget.vault,
         sync: widget.sync,
         onSessionUpdated: widget.onSessionUpdated,
+        onThemeChanged: widget.onThemeChanged,
         onLogout: widget.onLogout,
       ),
     ];
@@ -71,8 +74,7 @@ class _MainShellState extends State<MainShell> {
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _index,
-        backgroundColor: ForgeColors.surface,
-        indicatorColor: ForgeColors.lime,
+        backgroundColor: cs.surface,
         onDestinationSelected: (i) => setState(() => _index = i),
         destinations: const [
           NavigationDestination(
@@ -81,8 +83,9 @@ class _MainShellState extends State<MainShell> {
             label: 'Home',
           ),
           NavigationDestination(
-            icon: Icon(Icons.fitness_center),
-            label: 'Exercises',
+            icon: Icon(Icons.fitness_center_outlined),
+            selectedIcon: Icon(Icons.fitness_center),
+            label: 'Train',
           ),
           NavigationDestination(
             icon: Icon(Icons.play_lesson_outlined),
@@ -95,9 +98,9 @@ class _MainShellState extends State<MainShell> {
             label: 'Inbox',
           ),
           NavigationDestination(
-            icon: Icon(Icons.settings_outlined),
-            selectedIcon: Icon(Icons.settings),
-            label: 'Settings',
+            icon: Icon(Icons.person_outline),
+            selectedIcon: Icon(Icons.person),
+            label: 'Profile',
           ),
         ],
       ),

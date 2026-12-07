@@ -10,17 +10,17 @@ class ForgeVisual {
   ForgeVisual._();
 
   // ---------------------------------------------------------------- canvas
-  /// Near-black canvas measured across refs 01/02/05/08/09/13 (#0A0A0B–#131216).
-  static const Color canvas = Color(0xFF141414);
-  static const Color canvasRaised = Color(0xFF18181B);
-  static const Color surface = Color(0xFF1C1C1C);
-  static const Color surfaceHigh = Color(0xFF262626);
-  static const Color hairline = Color(0xFF2E2E32);
+  /// V4 Obsidian canvas tokens (#0B0B0D -> #141416 -> #1C1C20 -> #2A2A30).
+  static const Color canvas = Color(0xFF0B0B0D);
+  static const Color canvasRaised = Color(0xFF101013);
+  static const Color surface = Color(0xFF141416);
+  static const Color surfaceHigh = Color(0xFF1C1C20);
+  static const Color hairline = Color(0xFF2A2A30);
 
   // --------------------------------------------------------------- brand
-  /// FORGE Signature Crimson Obsidian accent (#9C2019).
-  static const Color lime = Color(0xFF9C2019);
-  static const Color limeDeep = Color(0xFFAD2720);
+  /// FORGE Signature Crimson Obsidian accents (#E53945 / #9C2019).
+  static const Color lime = Color(0xFFE53945);
+  static const Color limeDeep = Color(0xFF9C2019);
   static const Color limeMuted = Color(0xFF45120F);
 
   // ------------------------------------------------ reference palettes

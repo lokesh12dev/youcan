@@ -3,13 +3,13 @@ import 'package:flutter/services.dart';
 
 import 'auth_header.dart';
 
-const _canvas = Color(0xFF141414);
-const _surface = Color(0xFF1C1C1C);
+const _canvas = Color(0xFF0B0B0D);
+const _surface = Color(0xFF141416);
 const _ink = Color(0xFFF5F5F7);
-const _muted = Color(0xFFA1A1AA);
-const _border = Color(0xFF2E2E32);
+const _muted = Color(0xFFA4A4AE);
+const _border = Color(0xFF2A2A30);
 const _lime = Color(0xFF9C2019);
-const _accentInk = Color(0xFFFF6D64);
+const _accentInk = Color(0xFFE53945);
 const _onAccent = Color(0xFFFFFFFF);
 
 class AuthView extends StatelessWidget {
@@ -30,9 +30,12 @@ class AuthView extends StatelessWidget {
     required this.onRecovery,
     required this.onProvider,
     required this.onSubmit,
+    this.showAppleProvider = false,
+    this.showGoogleProvider = false,
   });
 
   final bool signUp, keepSignedIn, submitting, obscurePassword;
+  final bool showAppleProvider, showGoogleProvider;
   final String? error;
   final TextEditingController name, identifier, password, invite;
   final ValueChanged<bool> onModeChanged, onKeepSignedInChanged;
@@ -66,40 +69,39 @@ class AuthView extends StatelessWidget {
                       const SizedBox(height: 12),
                     ],
                     _fields(),
-                    if (!signUp) ...[
+                    if (!signUp)
                       Align(
                         alignment: Alignment.centerRight,
                         child: TextButton(
                           onPressed: submitting ? null : onRecovery,
                           style: TextButton.styleFrom(foregroundColor: _ink),
                           child: const Text(
-                            'Forgot password?',
+                            'Forgot password or Email OTP?',
                             style: TextStyle(
                               decoration: TextDecoration.underline,
                             ),
                           ),
                         ),
                       ),
-                      CheckboxListTile(
-                        value: keepSignedIn,
-                        onChanged: submitting
-                            ? null
-                            : (value) => onKeepSignedInChanged(value ?? false),
-                        controlAffinity: ListTileControlAffinity.leading,
-                        contentPadding: EdgeInsets.zero,
-                        visualDensity: VisualDensity.compact,
-                        activeColor: _lime,
-                        checkColor: _onAccent,
-                        checkboxShape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(5),
-                        ),
-                        title: const Text(
-                          'Keep me signed in',
-                          style: TextStyle(color: _ink, fontSize: 14),
-                        ),
+                    CheckboxListTile(
+                      value: keepSignedIn,
+                      onChanged: submitting
+                          ? null
+                          : (value) => onKeepSignedInChanged(value ?? false),
+                      controlAffinity: ListTileControlAffinity.leading,
+                      contentPadding: EdgeInsets.zero,
+                      visualDensity: VisualDensity.compact,
+                      activeColor: _lime,
+                      checkColor: _onAccent,
+                      checkboxShape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(5),
                       ),
-                    ],
-                    SizedBox(height: signUp ? 16 : 12),
+                      title: const Text(
+                        'Keep me signed in',
+                        style: TextStyle(color: _ink, fontSize: 14),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
                     FilledButton(
                       key: const Key('auth-submit-btn'),
                       onPressed: submitting ? null : onSubmit,
@@ -130,14 +132,20 @@ class AuthView extends StatelessWidget {
                                 semanticsLabel: 'Submitting account details',
                               ),
                             )
-                          : Text(signUp ? 'Create account' : 'Log In'),
+                          : Text(signUp ? 'Create Account' : 'Sign In to FORGE'),
                     ),
-                    const SizedBox(height: 20),
-                    const _ProviderDivider(),
-                    const SizedBox(height: 13),
-                    _providerButton('Apple', 'apple'),
-                    const SizedBox(height: 9),
-                    _providerButton('Google', 'google'),
+                    if (showAppleProvider || showGoogleProvider) ...[
+                      const SizedBox(height: 20),
+                      const _ProviderDivider(),
+                      if (showAppleProvider) ...[
+                        const SizedBox(height: 13),
+                        _providerButton('Apple', 'apple'),
+                      ],
+                      if (showGoogleProvider) ...[
+                        const SizedBox(height: 9),
+                        _providerButton('Google', 'google'),
+                      ],
+                    ],
                     const SizedBox(height: 12),
                     TextButton(
                       onPressed: submitting

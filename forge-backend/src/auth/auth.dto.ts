@@ -74,6 +74,10 @@ export class RequestOtpDto {
 
   @IsIn(['EMAIL', 'SMS', 'WHATSAPP'])
   channel: 'EMAIL' | 'SMS' | 'WHATSAPP';
+
+  @IsOptional()
+  @IsIn(['SIGNIN', 'PASSWORD_RESET'])
+  purpose?: 'SIGNIN' | 'PASSWORD_RESET';
 }
 
 export class VerifyOtpDto {
@@ -94,6 +98,26 @@ export class VerifyOtpDto {
   @IsString()
   @MaxLength(80)
   name?: string;
+}
+
+export class ResetPasswordOtpDto {
+  @IsString()
+  @MinLength(3)
+  @MaxLength(128)
+  target: string;
+
+  @IsIn(['EMAIL', 'SMS', 'WHATSAPP'])
+  channel: 'EMAIL' | 'SMS' | 'WHATSAPP';
+
+  @IsString()
+  @MinLength(6)
+  @MaxLength(6)
+  code: string;
+
+  @IsString()
+  @MinLength(8)
+  @MaxLength(128)
+  newPassword: string;
 }
 
 export class UpdateProfileDto {

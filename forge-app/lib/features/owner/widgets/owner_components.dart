@@ -102,7 +102,10 @@ class OwnerKpiTile extends StatelessWidget {
                 const SizedBox(width: 6),
                 Flexible(
                   flex: 0,
-                  child: OwnerStatusPill(label: badgeLabel, tone: tone),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 92),
+                    child: OwnerStatusPill(label: badgeLabel, tone: tone),
+                  ),
                 ),
               ],
             ),

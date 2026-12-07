@@ -17,6 +17,7 @@ class SettingsTab extends StatefulWidget {
     required this.sync,
     required this.onSessionUpdated,
     required this.onLogout,
+    this.onThemeChanged,
   });
 
   final ForgeSession session;
@@ -25,6 +26,7 @@ class SettingsTab extends StatefulWidget {
   final SyncService sync;
   final Future<void> Function(ForgeSession updated) onSessionUpdated;
   final Future<void> Function({bool deleteAccount}) onLogout;
+  final ValueChanged<String>? onThemeChanged;
 
   @override
   State<SettingsTab> createState() => _SettingsTabState();
@@ -118,6 +120,8 @@ class _SettingsTabState extends State<SettingsTab> {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final activeTheme = widget.session.preferredTheme == 'LIGHT' ? 'LIGHT' : 'DARK';
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 560),
@@ -125,14 +129,14 @@ class _SettingsTabState extends State<SettingsTab> {
           padding: const EdgeInsets.fromLTRB(18, 12, 18, 24),
           children: [
             const Text(
-              'Settings',
+              'Profile',
               style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800),
             ),
             const SizedBox(height: 14),
             Card(
               child: ListTile(
                 leading: const CircleAvatar(
-                  backgroundColor: ForgeColors.lime,
+                  backgroundColor: ForgeColors.crimsonDeep,
                   child: Icon(Icons.person, color: ForgeColors.onAccent),
                 ),
                 title: Text(
@@ -140,7 +144,7 @@ class _SettingsTabState extends State<SettingsTab> {
                   style: const TextStyle(fontWeight: FontWeight.w800),
                 ),
                 subtitle: Text(
-                  '${widget.session.email ?? widget.session.phone ?? widget.session.userId}\nRole: Individual Member (Pilot)',
+                  '${widget.session.email ?? widget.session.phone ?? widget.session.userId}\n${widget.session.role.label}',
                 ),
                 isThreeLine: true,
               ),
@@ -149,7 +153,7 @@ class _SettingsTabState extends State<SettingsTab> {
             Card(
               child: ListTile(
                 key: const Key('settings-profile-btn'),
-                leading: const Icon(Icons.badge_outlined, color: ForgeColors.charcoal),
+                leading: Icon(Icons.badge_outlined, color: cs.onSurfaceVariant),
                 title: const Text(
                   'Training Profile',
                   style: TextStyle(fontWeight: FontWeight.w800),
@@ -174,13 +178,13 @@ class _SettingsTabState extends State<SettingsTab> {
             Card(
               child: ListTile(
                 key: const Key('settings-member-portal-btn'),
-                leading: const Icon(Icons.qr_code_2, color: ForgeColors.charcoal),
+                leading: Icon(Icons.qr_code_2, color: cs.onSurfaceVariant),
                 title: const Text(
-                  'Gym Membership Portal & Card',
+                  'Gym Membership Portal & Pass',
                   style: TextStyle(fontWeight: FontWeight.w800),
                 ),
                 subtitle: const Text(
-                  'Digital QR entry card, active plans, PT sessions & invoices',
+                  'Digital QR entry pass, active plans, PT sessions & receipts',
                 ),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () {
@@ -193,6 +197,45 @@ class _SettingsTabState extends State<SettingsTab> {
               ),
             ),
             const SizedBox(height: 10),
+            if (widget.onThemeChanged != null) ...[
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Appearance',
+                        style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+                      ),
+                      const SizedBox(height: 8),
+                      SegmentedButton<String>(
+                        segments: const [
+                          ButtonSegment(value: 'DARK', label: Text('Obsidian Dark')),
+                          ButtonSegment(value: 'LIGHT', label: Text('Light')),
+                        ],
+                        selected: {activeTheme},
+                        onSelectionChanged: _busy
+                            ? null
+                            : (s) async {
+                                final next = s.first;
+                                widget.onThemeChanged!(next);
+                                try {
+                                  await widget.sync.queuePreferenceUpdate(
+                                    widget.session.userId,
+                                    {'preferredTheme': next},
+                                  );
+                                } on ApiException {
+                                  // Theme switch stays applied locally until sync.
+                                }
+                              },
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+            ],
             Card(
               child: SwitchListTile(
                 key: const Key('settings-hide-phone-switch'),
@@ -201,7 +244,7 @@ class _SettingsTabState extends State<SettingsTab> {
                   style: TextStyle(fontWeight: FontWeight.w700),
                 ),
                 subtitle: const Text(
-                  'Synced to account & encrypted local vault',
+                  'Synced to your account & encrypted local vault',
                 ),
                 value: widget.session.hidePhoneNumber,
                 onChanged: _busy ? null : _togglePrivacy,
@@ -237,16 +280,16 @@ class _SettingsTabState extends State<SettingsTab> {
             Card(
               child: ListTile(
                 key: const Key('settings-training-setup-btn'),
-                leading: const Icon(
+                leading: Icon(
                   Icons.tune_rounded,
-                  color: ForgeColors.charcoal,
+                  color: cs.onSurfaceVariant,
                 ),
                 title: const Text(
                   'Training Setup',
                   style: TextStyle(fontWeight: FontWeight.w800),
                 ),
                 subtitle: const Text(
-                  'Goal, equipment and schedule — saved on this device only',
+                  'Fitness goal, equipment & weekly schedule',
                 ),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: _busy ? null : _openTrainingSetup,
@@ -258,7 +301,7 @@ class _SettingsTabState extends State<SettingsTab> {
                 children: [
                   ListTile(
                     key: const Key('settings-signout-btn'),
-                    leading: const Icon(Icons.logout, color: ForgeColors.charcoal),
+                    leading: Icon(Icons.logout, color: cs.onSurfaceVariant),
                     title: const Text(
                       'Sign Out',
                       style: TextStyle(fontWeight: FontWeight.w700),

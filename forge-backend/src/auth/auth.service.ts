@@ -18,6 +18,7 @@ import {
   LoginDto,
   RegisterDto,
   RequestOtpDto,
+  ResetPasswordOtpDto,
   UpdateProfileDto,
   VerifyOtpDto,
 } from './auth.dto';
@@ -286,16 +287,30 @@ export class AuthService {
       throw new BadRequestException('Valid email address required for Email OTP.');
     }
 
+    const purpose = dto.purpose ?? 'SIGNIN';
     const code = crypto.randomInt(100000, 1000000).toString();
     const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
 
-    await this.prisma.otpCode.create({
-      data: {
-        target,
-        channel: dto.channel,
-        codeHash: this.hashOtp(code),
-        expiresAt,
-      },
+    await this.prisma.$transaction(async (tx) => {
+      await tx.otpCode.updateMany({
+        where: {
+          target,
+          channel: dto.channel,
+          purpose,
+          consumed: false,
+        },
+        data: { consumed: true },
+      });
+
+      await tx.otpCode.create({
+        data: {
+          target,
+          channel: dto.channel,
+          purpose,
+          codeHash: this.hashOtp(code),
+          expiresAt,
+        },
+      });
     });
 
     const exposeDevPreview =
@@ -304,29 +319,35 @@ export class AuthService {
         process.env.ALLOW_DEV_OTP_PREVIEW === 'true');
 
     if (exposeDevPreview) {
-      this.logger.log(`[OTP:${dto.channel}] Issued test/dev OTP for ${target}`);
+      this.logger.log(`[OTP:${dto.channel}:${purpose}] Issued test/dev OTP for ${target}`);
     }
 
     return {
       sent: true,
       channel: dto.channel,
+      purpose,
       expiresInSeconds: 300,
       devOtpPreview: exposeDevPreview ? code : undefined,
     };
   }
 
-  async verifyOtp(dto: VerifyOtpDto) {
-    if (dto.channel === 'WHATSAPP' || dto.channel === 'SMS') {
-      throw new BadRequestException(
-        `${dto.channel} OTP is disabled. Use Email OTP.`,
-      );
+  private async consumeValidOtp(
+    rawTarget: string,
+    channel: 'EMAIL' | 'SMS' | 'WHATSAPP',
+    purpose: 'SIGNIN' | 'PASSWORD_RESET',
+    code: string,
+    db: Parameters<Parameters<PrismaService['$transaction']>[0]>[0] | PrismaService = this.prisma,
+  ): Promise<string> {
+    if (channel === 'WHATSAPP' || channel === 'SMS') {
+      throw new BadRequestException(`${channel} OTP is disabled. Use Email OTP.`);
     }
 
-    const target = dto.target.trim().toLowerCase();
-    const record = await this.prisma.otpCode.findFirst({
+    const target = rawTarget.trim().toLowerCase();
+    const record = await db.otpCode.findFirst({
       where: {
         target,
-        channel: dto.channel,
+        channel,
+        purpose,
         consumed: false,
         expiresAt: { gt: new Date() },
       },
@@ -337,8 +358,13 @@ export class AuthService {
       throw new UnauthorizedException('Invalid or expired OTP.');
     }
 
-    const providedHash = this.hashOtp(dto.code.trim());
-    if (providedHash !== record.codeHash) {
+    const providedBuf = Buffer.from(this.hashOtp(code.trim()), 'utf8');
+    const expectedBuf = Buffer.from(record.codeHash, 'utf8');
+    const matches =
+      providedBuf.length === expectedBuf.length &&
+      crypto.timingSafeEqual(providedBuf, expectedBuf);
+
+    if (!matches) {
       const nextAttempts = record.attempts + 1;
       await this.prisma.otpCode.update({
         where: { id: record.id },
@@ -350,23 +376,78 @@ export class AuthService {
       throw new UnauthorizedException('Invalid or expired OTP.');
     }
 
-    await this.prisma.otpCode.update({
-      where: { id: record.id },
+    const claimed = await db.otpCode.updateMany({
+      where: {
+        id: record.id,
+        consumed: false,
+        purpose,
+      },
       data: { consumed: true },
     });
 
-    let user = await this.prisma.user.findUnique({ where: { email: target } });
-    if (!user) {
-      user = await this.prisma.user.create({
-        data: {
-          name: dto.name?.trim() || 'Forge Member',
-          email: target,
-          role: 'CLIENT',
-        },
-      });
+    if (claimed.count !== 1) {
+      throw new UnauthorizedException('Invalid or expired OTP.');
     }
 
+    return target;
+  }
+
+  async verifyOtp(dto: VerifyOtpDto) {
+    const user = await this.prisma.$transaction(async (tx) => {
+      const target = await this.consumeValidOtp(
+        dto.target,
+        dto.channel,
+        'SIGNIN',
+        dto.code,
+        tx,
+      );
+
+      let found = await tx.user.findUnique({ where: { email: target } });
+      if (!found) {
+        found = await tx.user.create({
+          data: {
+            name: dto.name?.trim() || 'Forge Member',
+            email: target,
+            role: 'CLIENT',
+          },
+        });
+      }
+      return found;
+    });
+
     return this.signTokens(user);
+  }
+
+  async resetPasswordWithOtp(dto: ResetPasswordOtpDto) {
+    if (Buffer.byteLength(dto.newPassword, 'utf8') > 72) {
+      throw new BadRequestException('Password must be 72 UTF-8 bytes or fewer.');
+    }
+    const passwordHash = await bcrypt.hash(dto.newPassword, 10);
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const target = await this.consumeValidOtp(
+        dto.target,
+        dto.channel,
+        'PASSWORD_RESET',
+        dto.code,
+        tx,
+      );
+
+      const existing = await tx.user.findUnique({ where: { email: target } });
+      if (!existing) {
+        throw new UnauthorizedException('Invalid or expired OTP.');
+      }
+
+      return tx.user.update({
+        where: { id: existing.id },
+        data: {
+          passwordHash,
+          tokenVersion: { increment: 1 },
+        },
+      });
+    });
+
+    return this.signTokens(updated);
   }
 
   async getMe(userId: string) {

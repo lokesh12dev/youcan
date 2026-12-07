@@ -2,8 +2,10 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
+import '../../core/config/app_config.dart';
 import '../../models/user_role.dart';
 import '../../services/api_client.dart';
+import '../../theme/forge_theme.dart';
 import 'auth_view.dart';
 
 class AuthScreen extends StatefulWidget {
@@ -41,7 +43,7 @@ class _AuthScreenState extends State<AuthScreen> {
   final _phonePattern = RegExp(r'^\+?[0-9 ()-]{7,24}$');
 
   bool _signUp = false;
-  bool _keepSignedIn = false;
+  bool _keepSignedIn = true;
   bool _submitting = false;
   bool _obscurePassword = true;
   String? _error;
@@ -138,7 +140,7 @@ class _AuthScreenState extends State<AuthScreen> {
       }
 
       if (!mounted) return;
-      final saveSession = !_signUp && _keepSignedIn;
+      final saveSession = _keepSignedIn;
       final session = ForgeSession.fromJson(user);
       if (_signUp && widget.onSignedUp != null) {
         await widget.onSignedUp!(session);
@@ -195,19 +197,27 @@ class _AuthScreenState extends State<AuthScreen> {
       );
   }
 
-  void _showRecovery() {
+  Future<void> _showRecovery() async {
     FocusScope.of(context).unfocus();
-    showDialog<void>(
+    final initialEmail = _emailPattern.hasMatch(_identifier.text.trim())
+        ? _identifier.text.trim()
+        : '';
+
+    await showModalBottomSheet<void>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Forgot password?'),
-        content: const Text('Password reset is currently unavailable.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Back to login'),
-          ),
-        ],
+      isScrollControlled: true,
+      backgroundColor: ForgeColors.darkSurface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (_) => _OtpRecoverySheet(
+        api: widget.api,
+        initialEmail: initialEmail,
+        emailPattern: _emailPattern,
+        onVerified: (session, token) async {
+          if (!mounted) return;
+          await widget.onAuthenticated(session, token, _keepSignedIn);
+        },
       ),
     );
   }
@@ -224,6 +234,8 @@ class _AuthScreenState extends State<AuthScreen> {
       identifier: _identifier,
       password: _password,
       invite: _invite,
+      showAppleProvider: AppConfig.enableAppleAuth,
+      showGoogleProvider: AppConfig.enableGoogleAuth,
       onModeChanged: _selectMode,
       onKeepSignedInChanged: (value) => setState(() => _keepSignedIn = value),
       onTogglePassword: () =>
@@ -231,6 +243,264 @@ class _AuthScreenState extends State<AuthScreen> {
       onRecovery: _showRecovery,
       onProvider: _previewProvider,
       onSubmit: _submit,
+    );
+  }
+}
+
+class _OtpRecoverySheet extends StatefulWidget {
+  const _OtpRecoverySheet({
+    required this.api,
+    required this.initialEmail,
+    required this.emailPattern,
+    required this.onVerified,
+  });
+
+  final ForgeApiClient api;
+  final String initialEmail;
+  final RegExp emailPattern;
+  final Future<void> Function(ForgeSession session, String token) onVerified;
+
+  @override
+  State<_OtpRecoverySheet> createState() => _OtpRecoverySheetState();
+}
+
+class _OtpRecoverySheetState extends State<_OtpRecoverySheet> {
+  late final TextEditingController _emailCtrl =
+      TextEditingController(text: widget.initialEmail);
+  final _codeCtrl = TextEditingController();
+  final _passCtrl = TextEditingController();
+  bool _resetMode = true;
+  bool _codeSent = false;
+  bool _busy = false;
+  String? _sheetError;
+  String? _statusMsg;
+
+  @override
+  void dispose() {
+    _emailCtrl.dispose();
+    _codeCtrl.dispose();
+    _passCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _requestCode() async {
+    final target = _emailCtrl.text.trim();
+    if (!widget.emailPattern.hasMatch(target)) {
+      setState(() => _sheetError = 'Enter a valid email address.');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _sheetError = null;
+      _statusMsg = null;
+    });
+    try {
+      final preview = await widget.api.requestOtp(
+        target: target,
+        purpose: _resetMode ? 'PASSWORD_RESET' : 'SIGNIN',
+      );
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _codeSent = true;
+        _statusMsg = preview != null
+            ? 'Verification code sent (Dev preview: $preview).'
+            : 'A 6-digit verification code has been issued for your email.';
+      });
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _sheetError = e.statusCode == 429
+            ? 'Too many code requests. Wait a moment and retry.'
+            : e.message;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _sheetError = 'Unable to reach FORGE server right now.';
+      });
+    }
+  }
+
+  Future<void> _submitRecovery() async {
+    final target = _emailCtrl.text.trim();
+    final code = _codeCtrl.text.trim();
+    final nextPass = _passCtrl.text;
+    if (!widget.emailPattern.hasMatch(target)) {
+      setState(() => _sheetError = 'Enter a valid email address.');
+      return;
+    }
+    if (!RegExp(r'^\d{6}$').hasMatch(code)) {
+      setState(() => _sheetError = 'Enter the 6-digit code.');
+      return;
+    }
+    if (_resetMode) {
+      if (nextPass.runes.length < 8) {
+        setState(() => _sheetError = 'Use at least 8 characters for your new password.');
+        return;
+      }
+      if (utf8.encode(nextPass).length > 72) {
+        setState(() => _sheetError = 'Use a password under 72 UTF-8 bytes.');
+        return;
+      }
+    }
+    setState(() {
+      _busy = true;
+      _sheetError = null;
+    });
+    try {
+      final response = _resetMode
+          ? await widget.api.resetPasswordWithOtp(
+              target: target,
+              code: code,
+              newPassword: nextPass,
+            )
+          : await widget.api.verifyOtp(target: target, code: code);
+      final user = response['user'];
+      final token = response['accessToken'];
+      if (token is! String ||
+          token.trim().isEmpty ||
+          user is! Map<String, dynamic>) {
+        throw const FormatException('Invalid recovery response');
+      }
+      if (!mounted) return;
+      Navigator.of(context).pop();
+      await widget.onVerified(ForgeSession.fromJson(user), token);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _sheetError = e.message;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _sheetError = 'Could not verify OTP. Try again.';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(20, 18, 20, 20 + bottomInset),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'Account Recovery & Email Code',
+                    style: TextStyle(
+                      color: ForgeColors.darkTextPrimary,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  onPressed: _busy ? null : () => Navigator.of(context).pop(),
+                  icon: const Icon(Icons.close, color: ForgeColors.darkTextSecondary),
+                ),
+              ],
+            ),
+            const Text(
+              'Request a 6-digit Email OTP bound to your chosen recovery action.',
+              style: TextStyle(color: ForgeColors.darkTextSecondary, fontSize: 13),
+            ),
+            const SizedBox(height: 12),
+            SegmentedButton<bool>(
+              segments: const [
+                ButtonSegment<bool>(
+                  value: true,
+                  label: Text('Reset Password'),
+                ),
+                ButtonSegment<bool>(
+                  value: false,
+                  label: Text('Sign In with Code'),
+                ),
+              ],
+              selected: {_resetMode},
+              onSelectionChanged: _busy
+                  ? null
+                  : (selection) {
+                      setState(() {
+                        _resetMode = selection.first;
+                        _codeSent = false;
+                        _sheetError = null;
+                        _statusMsg = null;
+                      });
+                    },
+            ),
+            const SizedBox(height: 12),
+            if (_sheetError != null) ...[
+              Text(_sheetError!, style: const TextStyle(color: Color(0xFFFFB4AB), fontSize: 13)),
+              const SizedBox(height: 8),
+            ],
+            if (_statusMsg != null) ...[
+              Text(_statusMsg!, style: const TextStyle(color: ForgeColors.success, fontSize: 13)),
+              const SizedBox(height: 8),
+            ],
+            TextField(
+              key: const Key('otp-email-field'),
+              controller: _emailCtrl,
+              enabled: !_busy,
+              keyboardType: TextInputType.emailAddress,
+              style: const TextStyle(color: ForgeColors.darkTextPrimary),
+              decoration: const InputDecoration(labelText: 'Email address'),
+            ),
+            const SizedBox(height: 10),
+            FilledButton(
+              key: const Key('otp-request-btn'),
+              onPressed: _busy ? null : _requestCode,
+              child: Text(_codeSent ? 'Resend Verification Code' : 'Send Verification Code'),
+            ),
+            if (_codeSent) ...[
+              const SizedBox(height: 14),
+              TextField(
+                key: const Key('otp-code-field'),
+                controller: _codeCtrl,
+                enabled: !_busy,
+                keyboardType: TextInputType.number,
+                maxLength: 6,
+                style: const TextStyle(color: ForgeColors.darkTextPrimary),
+                decoration: const InputDecoration(
+                  labelText: '6-digit verification code',
+                  counterText: '',
+                ),
+              ),
+              if (_resetMode) ...[
+                const SizedBox(height: 10),
+                TextField(
+                  key: const Key('otp-new-password-field'),
+                  controller: _passCtrl,
+                  enabled: !_busy,
+                  obscureText: true,
+                  style: const TextStyle(color: ForgeColors.darkTextPrimary),
+                  decoration: const InputDecoration(
+                    labelText: 'New password (8+ characters)',
+                  ),
+                ),
+              ],
+              const SizedBox(height: 12),
+              FilledButton(
+                key: const Key('otp-reset-submit-btn'),
+                onPressed: _busy ? null : _submitRecovery,
+                child: Text(
+                  _resetMode ? 'Reset Password & Sign In' : 'Verify & Sign In',
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 }

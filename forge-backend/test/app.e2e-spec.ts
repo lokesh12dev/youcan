@@ -353,15 +353,59 @@ describe('Forge Fitness Backend Stage 1 Security & Ownership (e2e)', () => {
     expect(okVerify.status).toBe(201);
     expect(okVerify.body.user.role).toBe('CLIENT');
 
-    // Hit 5 succeeds, Hit 6 triggers @RateLimit(5, 60) -> 429
-    const fifthOk = await api('POST', '/auth/otp/request', {
+    // Password reset via Email OTP updates password & revokes old tokenVersion
+    const resetOtpReq = await api<{ devOtpPreview: string }>('POST', '/auth/otp/request', {
+      body: { target: 'otp.client@forge.test', channel: 'EMAIL', purpose: 'PASSWORD_RESET' },
+    });
+    expect(resetOtpReq.status).toBe(201);
+
+    // Purpose isolation: SIGNIN verify endpoint cannot consume a PASSWORD_RESET OTP
+    const crossPurposeVerify = await api('POST', '/auth/otp/verify', {
       body: {
-        target: 'rl5@forge.test',
+        target: 'otp.client@forge.test',
         channel: 'EMAIL',
+        code: resetOtpReq.body.devOtpPreview,
       },
     });
-    expect(fifthOk.status).toBe(201);
+    expect(crossPurposeVerify.status).toBe(401);
 
+    const badReset = await api('POST', '/auth/otp/reset-password', {
+      body: {
+        target: 'otp.client@forge.test',
+        channel: 'EMAIL',
+        code: '999999',
+        newPassword: 'ResetPassword123!',
+      },
+    });
+    expect(badReset.status).toBe(401);
+
+    const okReset = await api<{ accessToken: string }>('POST', '/auth/otp/reset-password', {
+      body: {
+        target: 'otp.client@forge.test',
+        channel: 'EMAIL',
+        code: resetOtpReq.body.devOtpPreview,
+        newPassword: 'ResetPassword123!',
+      },
+    });
+    expect(okReset.status).toBe(201);
+    expect(okReset.body.accessToken).toBeTruthy();
+
+    // OTP cannot be replayed after successful password reset
+    const replayReset = await api('POST', '/auth/otp/reset-password', {
+      body: {
+        target: 'otp.client@forge.test',
+        channel: 'EMAIL',
+        code: resetOtpReq.body.devOtpPreview,
+        newPassword: 'AnotherPassword123!',
+      },
+    });
+    expect(replayReset.status).toBe(401);
+
+    // Old token revoked after password reset
+    const oldTokenCheck = await api('GET', '/auth/me', { token: okVerify.body.accessToken });
+    expect(oldTokenCheck.status).toBe(401);
+
+    // Hit 5 rate-limit test
     const throttled = await api('POST', '/auth/otp/request', {
       body: {
         target: 'rl-blocked@forge.test',

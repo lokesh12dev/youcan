@@ -316,8 +316,7 @@ void main() {
         findsOneWidget,
       );
 
-      // 2. Valid sign-in enters 5-tab MainShell (Keep me signed in checked)
-      await _tapSettled(tester, find.text('Keep me signed in'));
+      // 2. Valid sign-in enters 5-tab MainShell (Keep me signed in defaults checked)
       await tester.enterText(
         find.byKey(const Key('auth-password-field')),
         'StrongPassword123!',
@@ -346,7 +345,7 @@ void main() {
       expect(find.byKey(const Key('home-log-workout-btn')), findsOneWidget);
 
       // Verify exact 5 navigation tabs & zero role-switcher controls
-      for (final label in ['Home', 'Exercises', 'Learn', 'Inbox', 'Settings']) {
+      for (final label in ['Home', 'Train', 'Learn', 'Inbox', 'Profile']) {
         expect(find.text(label), findsOneWidget);
       }
       expect(find.text('Space'), findsNothing);
@@ -518,8 +517,8 @@ void main() {
       expect(find.text('Breakfast · Offline Idli'), findsNothing);
       _assertNoError(tester, 'HomeTab');
 
-      // 4. Tab 2: Exercises -> type search (to verify IndexedStack preservation) & feedback
-      await _tapSettled(tester, find.text('Exercises'));
+      // 4. Tab 2: Train -> type search (to verify IndexedStack preservation) & feedback
+      await _tapSettled(tester, find.text('Train'));
       expect(find.text('Exercises (1)'), findsOneWidget);
       expect(find.text('High-to-Low Cable Woodchop'), findsOneWidget);
 
@@ -552,8 +551,8 @@ void main() {
       expect(find.textContaining('Body & Calorie Calculators'), findsOneWidget);
       _assertNoError(tester, 'LearnTab');
 
-      // 6. Switch back to Exercises & verify IndexedStack kept 'Cable' search input!
-      await _tapSettled(tester, find.text('Exercises'));
+      // 6. Switch back to Train & verify IndexedStack kept 'Cable' search input!
+      await _tapSettled(tester, find.text('Train'));
       expect(find.text('Cable'), findsOneWidget);
 
       // Open honest Form Simulator screen & Finish
@@ -588,21 +587,27 @@ void main() {
       await tester.pumpAndSettle();
       _assertNoError(tester, 'FindGymScreen');
 
-      // 8. Tab 5: Settings -> privacy toggle, units switcher + Sign Out revokes token & wipes session
-      await _tapSettled(tester, find.text('Settings'));
-      expect(find.textContaining('Individual Member (Pilot)'), findsOneWidget);
-      await _tapAsync(
-        tester,
-        find.byKey(const Key('settings-hide-phone-switch')),
-      );
+      // 8. Tab 5: Profile -> privacy toggle, units switcher + Sign Out revokes token & wipes session
+      await _tapSettled(tester, find.text('Profile'));
+      expect(find.textContaining('Member / Client'), findsOneWidget);
+      final hidePhoneSwitch = find.byKey(const Key('settings-hide-phone-switch'));
+      await tester.ensureVisible(hidePhoneSwitch);
+      await tester.pumpAndSettle();
+      await _tapAsync(tester, hidePhoneSwitch);
       expect(hidePhoneNumber, isFalse);
 
-      await _tapAsync(tester, find.text('Imperial (lb)'));
+      final imperialChip = find.text('Imperial (lb)');
+      await tester.ensureVisible(imperialChip);
+      await tester.pumpAndSettle();
+      await _tapAsync(tester, imperialChip);
       expect(preferredUnits, 'IMPERIAL');
 
+      final signoutBtn = find.byKey(const Key('settings-signout-btn'));
+      await tester.ensureVisible(signoutBtn);
+      await tester.pumpAndSettle();
       await _tapAsync(
         tester,
-        find.byKey(const Key('settings-signout-btn')),
+        signoutBtn,
         waitWhile: () => find.byType(AuthScreen).evaluate().isEmpty,
       );
 

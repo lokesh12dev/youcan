@@ -12,6 +12,7 @@ import 'models/onboarding_profile.dart';
 import 'models/user_role.dart';
 import 'screens/auth/auth_screen.dart';
 import 'screens/shell/main_shell.dart';
+import 'screens/trainer/trainer_main_shell.dart';
 import 'services/api_client.dart';
 import 'theme/forge_theme.dart';
 import 'visual/screens/onboarding/onboarding_flow.dart';
@@ -60,12 +61,11 @@ class _ForgeFitnessAppState extends State<ForgeFitnessApp> {
 
   ThemeMode get _themeMode {
     switch (_session?.preferredTheme) {
-      case 'DARK':
-        return ThemeMode.dark;
       case 'LIGHT':
         return ThemeMode.light;
+      case 'DARK':
       default:
-        return ThemeMode.light;
+        return ThemeMode.dark;
     }
   }
 
@@ -229,9 +229,15 @@ class _ForgeFitnessAppState extends State<ForgeFitnessApp> {
 
   @override
   Widget build(BuildContext context) {
+    final phase2Enabled =
+        widget.enableOwnerOverride ?? AppConfig.enablePhase2Workspaces;
     final showPocketOwner = _session != null &&
         _ownerFeatureEnabled &&
         _session!.role == UserRole.owner &&
+        !_preferMemberMode;
+    final showTrainerWorkspace = _session != null &&
+        phase2Enabled &&
+        _session!.role == UserRole.trainer &&
         !_preferMemberMode;
     final showOnboarding = _session != null &&
         _session!.role == UserRole.client &&
@@ -244,9 +250,23 @@ class _ForgeFitnessAppState extends State<ForgeFitnessApp> {
       darkTheme: buildForgeDarkTheme(),
       themeMode: _themeMode,
       home: _initializing
-          ? const Scaffold(
-              backgroundColor: ForgeColors.background,
-              body: Center(child: CircularProgressIndicator()),
+          ? Scaffold(
+              backgroundColor: ForgeColors.darkBackground,
+              body: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Image.asset(
+                      'assets/auth/forge-mark.png',
+                      width: 64,
+                      height: 48,
+                      excludeFromSemantics: true,
+                    ),
+                    const SizedBox(height: 18),
+                    const CircularProgressIndicator(color: ForgeColors.crimson),
+                  ],
+                ),
+              ),
             )
           : _session == null
           ? AuthScreen(
@@ -272,11 +292,20 @@ class _ForgeFitnessAppState extends State<ForgeFitnessApp> {
                   setState(() => _preferMemberMode = true),
               onThemeChanged: _updateThemePref,
             )
+          : showTrainerWorkspace
+          ? TrainerMainShell(
+              session: _session!,
+              api: _api,
+              onLogout: ({bool deleteAccount = false}) =>
+                  _handleLogout(deleteAccount: deleteAccount),
+              onThemeChanged: _updateThemePref,
+            )
           : MainShell(
               session: _session!,
               api: _api,
               vault: _vault,
               sync: _sync,
+              onThemeChanged: _updateThemePref,
               onSessionUpdated: (updated) async {
                 if (_temporaryAccessToken == null) {
                   await _vault.saveSession(updated);

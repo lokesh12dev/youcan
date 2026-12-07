@@ -294,7 +294,7 @@ void main() {
       await _signInOwner(tester);
 
       expect(find.text('Home'), findsOneWidget);
-      expect(find.text('Exercises'), findsOneWidget);
+      expect(find.text('Train'), findsOneWidget);
       expect(ownerContextHit, isFalse);
 
       // 2. Test Pocket Owner enabled (enableOwnerOverride: true)
@@ -359,7 +359,7 @@ void main() {
         }
       });
       await tester.pumpAndSettle();
-      expect(find.text('Exercises'), findsOneWidget);
+      expect(find.text('Train'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );

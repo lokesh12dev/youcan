@@ -29,21 +29,40 @@ Future<void> _tap(WidgetTester tester, Finder finder) async {
 }
 
 void main() {
-  testWidgets('login fits a phone and provider previews never call auth', (
+  testWidgets('login fits compact phone, hides unconfigured OAuth, and runs Email OTP recovery', (
     tester,
   ) async {
-    await tester.binding.setSurfaceSize(const Size(390, 844));
+    await tester.binding.setSurfaceSize(const Size(375, 812));
     addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    var otpRequested = false;
+    var passwordResetCalled = false;
+    var authed = false;
+    final api = ForgeApiClient(
+      baseUrl: 'https://forge.example/api/v1',
+      httpClient: MockClient((request) async {
+        if (request.url.path == '/api/v1/auth/otp/request') {
+          otpRequested = true;
+          return http.Response(
+            jsonEncode({'sent': true, 'channel': 'EMAIL', 'devOtpPreview': '123456'}),
+            201,
+          );
+        }
+        if (request.url.path == '/api/v1/auth/otp/reset-password') {
+          passwordResetCalled = true;
+          return _authResponse();
+        }
+        fail('Unexpected call to ${request.url.path}');
+      }),
+    );
 
     await tester.pumpWidget(
       MaterialApp(
         home: AuthScreen(
-          api: ForgeApiClient(
-            httpClient: MockClient((_) async {
-              fail('A preview must not call the API');
-            }),
-          ),
-          onAuthenticated: (_, _, _) async => fail('Unexpected session'),
+          api: api,
+          onAuthenticated: (_, _, _) async {
+            authed = true;
+          },
         ),
       ),
     );
@@ -52,26 +71,25 @@ void main() {
     expect(find.text('FORGE FITNESS'), findsOneWidget);
     expect(find.text('Welcome back'), findsOneWidget);
     expect(_submit.hitTestable(), findsOneWidget);
+    // Unconfigured Apple/Google OAuth buttons must remain hidden from normal users
+    expect(find.text('Continue with Apple'), findsNothing);
+    expect(find.text('Continue with Google'), findsNothing);
+
     expect(tester.widget<TextField>(_password).obscureText, isTrue);
     await _tap(tester, find.byTooltip('Show password'));
     expect(tester.widget<TextField>(_password).obscureText, isFalse);
 
-    for (final provider in ['Apple', 'Google']) {
-      await _tap(tester, find.text('Continue with $provider'));
-      expect(
-        find.textContaining('$provider sign-in is a preview'),
-        findsOneWidget,
-      );
-    }
-    await _tap(tester, find.text('Forgot password?'));
-    expect(
-      find.text('Password reset is currently unavailable.'),
-      findsOneWidget,
-    );
-    await _tap(tester, find.text('Back to login'));
-    await _tap(tester, find.text('Sign Up'));
-    await tester.ensureVisible(_submit);
-    expect(_submit.hitTestable(), findsOneWidget);
+    await _tap(tester, find.text('Forgot password or Email OTP?'));
+    await tester.enterText(find.byKey(const Key('otp-email-field')), 'member@forge.example');
+    await _tap(tester, find.byKey(const Key('otp-request-btn')));
+    expect(otpRequested, isTrue);
+
+    await tester.enterText(find.byKey(const Key('otp-code-field')), '123456');
+    await tester.enterText(find.byKey(const Key('otp-new-password-field')), 'NewStrongPass123!');
+    await _tap(tester, find.byKey(const Key('otp-reset-submit-btn')));
+    expect(passwordResetCalled, isTrue);
+    expect(authed, isTrue);
+
     expect(tester.takeException(), isNull);
   });
 
@@ -197,7 +215,7 @@ void main() {
       expect(find.textContaining('An account already exists'), findsOneWidget);
       expect(keepSignedIn, isNull);
       await _tap(tester, _submit);
-      expect(keepSignedIn, isFalse);
+      expect(keepSignedIn, isTrue);
     },
   );
 
@@ -245,7 +263,7 @@ void main() {
       await launch();
       await tester.enterText(_identifier, 'member@forge.example');
       await tester.enterText(_password, 'A valid password');
-      if (keep) await _tap(tester, find.text('Keep me signed in'));
+      if (!keep) await _tap(tester, find.text('Keep me signed in'));
       await tester.ensureVisible(_submit);
       await tester.runAsync(() async {
         await tester.tap(_submit);
@@ -275,4 +293,141 @@ void main() {
       });
     });
   }
+
+  testWidgets('trainer login routes directly to TrainerMainShell, never client MainShell', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    final dir = Directory.systemTemp.createTempSync('forge-trainer-route-test');
+    addTearDown(() async {
+      await Hive.close();
+      if (dir.existsSync()) dir.deleteSync(recursive: true);
+    });
+    final tokenStore = SecureTokenStore(InMemorySecretDriver());
+    final client = MockClient((request) async {
+      if (request.url.path.endsWith('/auth/login')) {
+        return http.Response(
+          jsonEncode({
+            'user': {'id': 'trainer-1', 'name': 'Coach Arun', 'role': 'TRAINER'},
+            'accessToken': 'trainer-jwt',
+          }),
+          201,
+        );
+      }
+      return http.Response('[]', 200);
+    });
+
+    await tester.runAsync(() async {
+      await tester.pumpWidget(
+        ForgeFitnessApp(
+          httpClient: client,
+          apiBaseUrl: 'https://forge.example/api/v1',
+          storagePath: dir.path,
+          tokenStore: tokenStore,
+          enableOwnerOverride: true,
+        ),
+      );
+      for (var i = 0; i < 60 && find.byType(CircularProgressIndicator).evaluate().isNotEmpty; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        await tester.pump();
+      }
+    });
+    await tester.pumpAndSettle();
+
+    await tester.enterText(_identifier, 'trainer@forge.example');
+    await tester.enterText(_password, 'TrainerPass123!');
+    await tester.ensureVisible(_submit);
+    await tester.runAsync(() async {
+      await tester.tap(_submit);
+      for (var i = 0; i < 60 && find.byType(AuthScreen).evaluate().isNotEmpty; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        await tester.pump();
+      }
+    });
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+
+    expect(find.text('Coach Command'), findsOneWidget);
+    expect(find.text('Today'), findsOneWidget);
+    expect(find.text('Clients'), findsOneWidget);
+    expect(find.text('Programs'), findsOneWidget);
+    expect(find.text('Home'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('forgot password flow sends PASSWORD_RESET OTP and updates password', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    final dir = Directory.systemTemp.createTempSync('forge-otp-reset-test');
+    addTearDown(() async {
+      await Hive.close();
+      if (dir.existsSync()) dir.deleteSync(recursive: true);
+    });
+    String? seenPurpose;
+    final tokenStore = SecureTokenStore(InMemorySecretDriver());
+    final client = MockClient((request) async {
+      if (request.url.path.endsWith('/auth/otp/request')) {
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        seenPurpose = body['purpose'] as String?;
+        return http.Response(jsonEncode({'sent': true, 'devOtpPreview': '123456'}), 201);
+      }
+      if (request.url.path.endsWith('/auth/otp/reset-password')) {
+        return _authResponse();
+      }
+      if (request.url.path.endsWith('/auth/me')) {
+        return http.Response(jsonEncode(_user), 200);
+      }
+      return http.Response('[]', 200);
+    });
+
+    await tester.runAsync(() async {
+      await tester.pumpWidget(
+        ForgeFitnessApp(
+          httpClient: client,
+          apiBaseUrl: 'https://forge.example/api/v1',
+          storagePath: dir.path,
+          tokenStore: tokenStore,
+        ),
+      );
+      for (var i = 0; i < 60 && find.byType(CircularProgressIndicator).evaluate().isNotEmpty; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        await tester.pump();
+      }
+    });
+    await tester.pumpAndSettle();
+
+    await _tap(tester, find.text('Forgot password or Email OTP?'));
+    await tester.enterText(find.byKey(const Key('otp-email-field')), 'member@forge.example');
+    await tester.runAsync(() async {
+      await tester.tap(find.byKey(const Key('otp-request-btn')));
+      for (var i = 0; i < 40 && find.byKey(const Key('otp-code-field')).evaluate().isEmpty; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        await tester.pump();
+      }
+    });
+    await tester.pumpAndSettle();
+    expect(seenPurpose, 'PASSWORD_RESET');
+
+    await tester.enterText(find.byKey(const Key('otp-code-field')), '123456');
+    await tester.enterText(find.byKey(const Key('otp-new-password-field')), 'NewSecurePass123!');
+    await tester.ensureVisible(find.byKey(const Key('otp-reset-submit-btn')));
+    await tester.runAsync(() async {
+      await tester.tap(find.byKey(const Key('otp-reset-submit-btn')));
+      for (var i = 0; i < 60 && find.byType(AuthScreen).evaluate().isNotEmpty; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        await tester.pump();
+      }
+    });
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(find.byType(AuthScreen), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 }

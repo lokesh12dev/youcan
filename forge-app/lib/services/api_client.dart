@@ -157,13 +157,18 @@ class ForgeApiClient {
   Future<String?> requestOtp({
     required String target,
     String channel = 'EMAIL',
+    String purpose = 'SIGNIN',
   }) async {
     final headers = await _headers();
     final data = await _send(
       () => _http.post(
         Uri.parse('$baseUrl/auth/otp/request'),
         headers: headers,
-        body: jsonEncode({'target': target, 'channel': channel}),
+        body: jsonEncode({
+          'target': target,
+          'channel': channel,
+          'purpose': purpose,
+        }),
       ),
       notifyOn401: false,
     );
@@ -186,6 +191,29 @@ class ForgeApiClient {
           'channel': channel,
           'code': code,
           if (name != null && name.isNotEmpty) 'name': name,
+        }),
+      ),
+      notifyOn401: false,
+    );
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> resetPasswordWithOtp({
+    required String target,
+    required String code,
+    required String newPassword,
+    String channel = 'EMAIL',
+  }) async {
+    final headers = await _headers();
+    final data = await _send(
+      () => _http.post(
+        Uri.parse('$baseUrl/auth/otp/reset-password'),
+        headers: headers,
+        body: jsonEncode({
+          'target': target,
+          'channel': channel,
+          'code': code,
+          'newPassword': newPassword,
         }),
       ),
       notifyOn401: false,

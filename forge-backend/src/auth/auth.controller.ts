@@ -6,6 +6,7 @@ import {
   LoginDto,
   RegisterDto,
   RequestOtpDto,
+  ResetPasswordOtpDto,
   UpdateProfileDto,
   VerifyOtpDto,
 } from './auth.dto';
@@ -50,6 +51,13 @@ export class AuthController {
   @Post('otp/verify')
   verifyOtp(@Body() dto: VerifyOtpDto) {
     return this.authService.verifyOtp(dto);
+  }
+
+  @Public()
+  @RateLimit(5, 60)
+  @Post('otp/reset-password')
+  resetPasswordWithOtp(@Body() dto: ResetPasswordOtpDto) {
+    return this.authService.resetPasswordWithOtp(dto);
   }
 
   @Get('me')

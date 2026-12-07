@@ -20,6 +20,17 @@ class AppConfig {
     defaultValue: false,
   );
 
+  /// External OAuth sign-in flags remain hidden unless configured.
+  static const bool enableGoogleAuth = bool.fromEnvironment(
+    'FORGE_ENABLE_GOOGLE_AUTH',
+    defaultValue: false,
+  );
+
+  static const bool enableAppleAuth = bool.fromEnvironment(
+    'FORGE_ENABLE_APPLE_AUTH',
+    defaultValue: false,
+  );
+
   /// Base origin (scheme + host + port) without `/api/v1`.
   static String get apiOrigin {
     if (_envApiUrl.isNotEmpty) {
