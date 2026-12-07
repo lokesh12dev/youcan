@@ -234,18 +234,21 @@ class ForgeApiClient {
     bool? hidePhoneNumber,
     String? preferredUnits,
     String? preferredTheme,
+    Map<String, dynamic>? extra,
   }) async {
     final headers = await _headers(authenticated: true);
+    final payload = <String, dynamic>{
+      ...?extra,
+      'name': ?name,
+      'hidePhoneNumber': ?hidePhoneNumber,
+      'preferredUnits': ?preferredUnits,
+      'preferredTheme': ?preferredTheme,
+    };
     final data = await _send(
       () => _http.patch(
         Uri.parse('$baseUrl/auth/me'),
         headers: headers,
-        body: jsonEncode({
-          'name': ?name,
-          'hidePhoneNumber': ?hidePhoneNumber,
-          'preferredUnits': ?preferredUnits,
-          'preferredTheme': ?preferredTheme,
-        }),
+        body: jsonEncode(payload),
       ),
     );
     return Map<String, dynamic>.from(data as Map);

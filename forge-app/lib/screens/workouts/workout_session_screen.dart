@@ -204,7 +204,10 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
     await _persistDraft();
   }
 
-  Future<void> _openAddExerciseSheet() async {
+  Future<({String name, String? id})?> _pickExerciseFromCatalog({
+    String sheetTitle = 'Add Exercise',
+  }) async {
+    final cs = Theme.of(context).colorScheme;
     final customCtrl = TextEditingController();
     var catalog = <Map<String, dynamic>>[];
     try {
@@ -213,7 +216,7 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
       // Offline: continue with recent/custom exercises cleanly
     }
 
-    if (!mounted) return;
+    if (!mounted) return null;
     final recentNames = <String>{
       ..._prMap.values.map((e) => e.exerciseName),
       'Barbell Bench Press',
@@ -227,10 +230,10 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
       'Plank',
     }.toList();
 
-    final picked = await showModalBottomSheet<({String name, String? id})>(
+    return showModalBottomSheet<({String name, String? id})>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: ForgeColors.surface,
+      backgroundColor: cs.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
@@ -263,10 +266,13 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
-                      'Add Exercise',
-                      style:
-                          TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+                    Text(
+                      sheetTitle,
+                      style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w800,
+                        color: cs.onSurface,
+                      ),
                     ),
                     const SizedBox(height: 10),
                     TextField(
@@ -289,7 +295,7 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
                         child: FilledButton.icon(
                           key: const Key('workout-add-custom-exercise-btn'),
                           style: FilledButton.styleFrom(
-                            backgroundColor: ForgeColors.lime,
+                            backgroundColor: ForgeColors.crimsonDeep,
                             foregroundColor: ForgeColors.onAccent,
                           ),
                           onPressed: () => Navigator.pop(ctx, (
@@ -297,7 +303,7 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
                             id: null,
                           )),
                           icon: const Icon(Icons.add),
-                          label: Text('Add "${customCtrl.text.trim()}"'),
+                          label: Text('Use "${customCtrl.text.trim()}"'),
                         ),
                       ),
                     ],
@@ -307,14 +313,14 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
                         controller: scrollCtrl,
                         children: [
                           if (filteredRecent.isNotEmpty) ...[
-                            const Padding(
-                              padding: EdgeInsets.symmetric(vertical: 4),
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 4),
                               child: Text(
                                 'QUICK & RECENT',
                                 style: TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w800,
-                                  color: ForgeColors.textSecondary,
+                                  color: cs.onSurfaceVariant,
                                 ),
                               ),
                             ),
@@ -322,11 +328,11 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
                               (name) => ListTile(
                                 dense: true,
                                 contentPadding: EdgeInsets.zero,
-                                leading: const CircleAvatar(
+                                leading: CircleAvatar(
                                   radius: 16,
-                                  backgroundColor: ForgeColors.limeSoft,
-                                  child: Icon(Icons.fitness_center,
-                                      size: 16, color: ForgeColors.charcoal),
+                                  backgroundColor: ForgeColors.crimsonDeep.withValues(alpha: 0.16),
+                                  child: const Icon(Icons.fitness_center,
+                                      size: 16, color: ForgeColors.crimson),
                                 ),
                                 title: Text(
                                   name,
@@ -340,14 +346,14 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
                             ),
                           ],
                           if (filteredCatalog.isNotEmpty) ...[
-                            const Padding(
-                              padding: EdgeInsets.only(top: 10, bottom: 4),
+                            Padding(
+                              padding: const EdgeInsets.only(top: 10, bottom: 4),
                               child: Text(
                                 'CATALOG LIBRARY',
                                 style: TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w800,
-                                  color: ForgeColors.textSecondary,
+                                  color: cs.onSurfaceVariant,
                                 ),
                               ),
                             ),
@@ -384,7 +390,10 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
         );
       },
     );
+  }
 
+  Future<void> _openAddExerciseSheet() async {
+    final picked = await _pickExerciseFromCatalog(sheetTitle: 'Add Exercise');
     if (picked == null) return;
     final pr = _prMap[picked.name.trim().toLowerCase()];
     final defaultWeight = pr != null && pr.lastSets.isNotEmpty
@@ -414,6 +423,159 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
       _workout.recomputeMetrics();
     });
     await _persistDraft();
+  }
+
+  Future<void> _swapExercise(int exIdx) async {
+    final picked = await _pickExerciseFromCatalog(sheetTitle: 'Swap Exercise');
+    if (picked == null || !mounted) return;
+    setState(() {
+      _workout.exercises[exIdx].exerciseId = picked.id;
+      _workout.exercises[exIdx].exerciseName = picked.name;
+      _workout.recomputeMetrics();
+    });
+    await _persistDraft();
+  }
+
+  void _cycleSupersetGroup(int exIdx) {
+    const groups = <String?>[null, 'A', 'B', 'C'];
+    final current = _workout.exercises[exIdx].supersetGroup;
+    final next = groups[(groups.indexOf(current) + 1) % groups.length];
+    setState(() => _workout.exercises[exIdx].supersetGroup = next);
+    _persistDraft();
+  }
+
+  void _moveExercise(int exIdx, int delta) {
+    final targetIdx = exIdx + delta;
+    if (targetIdx < 0 || targetIdx >= _workout.exercises.length) return;
+    setState(() {
+      final item = _workout.exercises.removeAt(exIdx);
+      _workout.exercises.insert(targetIdx, item);
+    });
+    _persistDraft();
+  }
+
+  void _duplicateLastSet(WorkoutExerciseItem ex) {
+    if (ex.sets.isEmpty) {
+      _addSet(ex);
+      return;
+    }
+    setState(() {
+      final last = ex.sets.last;
+      ex.sets.add(
+        WorkoutSetItem(
+          setNumber: ex.sets.length + 1,
+          setType: last.setType,
+          weightKg: last.weightKg,
+          reps: last.reps,
+          completed: false,
+        ),
+      );
+      _workout.recomputeMetrics();
+    });
+    _persistDraft();
+  }
+
+  Future<void> _showPlateCalculatorSheet() async {
+    final isImperial = widget.session.preferredUnits == 'IMPERIAL';
+    final unit = isImperial ? 'lb' : 'kg';
+    final barWeight = isImperial ? 45.0 : 20.0;
+    final ctrl = TextEditingController(text: isImperial ? '135' : '60');
+    final availablePlates = isImperial
+        ? const <double>[45, 25, 10, 5, 2.5]
+        : const <double>[20, 15, 10, 5, 2.5, 1.25];
+
+    List<(double plate, int count)> computePerSide(double total) {
+      var remain = math.max(0.0, (total - barWeight) / 2.0);
+      final out = <(double, int)>[];
+      for (final p in availablePlates) {
+        final count = (remain + 1e-6) ~/ p;
+        if (count > 0) {
+          out.add((p, count));
+          remain -= count * p;
+        }
+      }
+      return out;
+    }
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Theme.of(context).colorScheme.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) {
+          final target = double.tryParse(ctrl.text.trim()) ?? barWeight;
+          final plates = computePerSide(target);
+          return SafeArea(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                20,
+                18,
+                20,
+                MediaQuery.of(ctx).viewInsets.bottom + 20,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Barbell Plate Calculator',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                      color: Theme.of(ctx).colorScheme.onSurface,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Assumes standard $barWeight $unit Olympic barbell.',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: Theme.of(ctx).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    key: const Key('plate-calc-target-field'),
+                    controller: ctrl,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    decoration: InputDecoration(
+                      labelText: 'Target total weight ($unit)',
+                      border: const OutlineInputBorder(),
+                    ),
+                    onChanged: (_) => setS(() {}),
+                  ),
+                  const SizedBox(height: 14),
+                  if (target <= barWeight)
+                    const Text('Empty bar only (0 plates per side).')
+                  else if (plates.isEmpty)
+                    Text('Add fractional change plates above $barWeight $unit.')
+                  else
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: plates
+                          .map(
+                            (e) => Chip(
+                              backgroundColor: ForgeColors.crimsonDeep.withValues(alpha: 0.16),
+                              label: Text(
+                                '${e.$2}× ${e.$1} $unit / side',
+                                style: const TextStyle(fontWeight: FontWeight.w800),
+                              ),
+                            ),
+                          )
+                          .toList(),
+                    ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    ctrl.dispose();
   }
 
   void _addSet(WorkoutExerciseItem ex) {
@@ -663,12 +825,18 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
             style: const TextStyle(fontWeight: FontWeight.w800),
           ),
           actions: [
+            IconButton(
+              key: const Key('workout-plate-calc-btn'),
+              tooltip: 'Plate calculator',
+              onPressed: _showPlateCalculatorSheet,
+              icon: const Icon(Icons.calculate_outlined),
+            ),
             Padding(
               padding: const EdgeInsets.only(right: 12),
               child: FilledButton(
                 key: const Key('workout-finish-btn'),
                 style: FilledButton.styleFrom(
-                  backgroundColor: ForgeColors.lime,
+                  backgroundColor: ForgeColors.crimsonDeep,
                   foregroundColor: ForgeColors.onAccent,
                 ),
                 onPressed: _saving ? null : _finishWorkout,
@@ -780,13 +948,13 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
                           return ChoiceChip(
                             label: Text(cat.label),
                             selected: selected,
-                            selectedColor: ForgeColors.lime,
+                            selectedColor: ForgeColors.crimsonDeep,
                             labelStyle: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
                               color: selected
                                   ? ForgeColors.onAccent
-                                  : ForgeColors.charcoal,
+                                  : Theme.of(context).colorScheme.onSurface,
                             ),
                             onSelected: (_) {
                               setState(() => _workout.category = cat);
@@ -894,6 +1062,26 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
                       children: [
                         Row(
                           children: [
+                            if (ex.supersetGroup != null)
+                              Container(
+                                margin: const EdgeInsets.only(right: 8),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 7,
+                                  vertical: 3,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: ForgeColors.crimsonDeep,
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Text(
+                                  'SS ${ex.supersetGroup}',
+                                  style: const TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w800,
+                                    color: ForgeColors.onAccent,
+                                  ),
+                                ),
+                              ),
                             Expanded(
                               child: Text(
                                 ex.exerciseName,
@@ -910,16 +1098,64 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
                                 icon: const Icon(Icons.timer, size: 16),
                                 label: Text('${ex.restSeconds}s'),
                               ),
-                            IconButton(
-                              tooltip: 'Remove exercise',
-                              icon: const Icon(Icons.delete_outline, size: 20),
-                              onPressed: () {
-                                setState(() {
-                                  _workout.exercises.removeAt(exIdx);
-                                  _workout.recomputeMetrics();
-                                });
-                                _persistDraft();
+                            PopupMenuButton<String>(
+                              key: Key('workout-ex-menu-$exIdx'),
+                              tooltip: 'Exercise options',
+                              icon: const Icon(Icons.more_vert, size: 20),
+                              onSelected: (value) {
+                                switch (value) {
+                                  case 'swap':
+                                    _swapExercise(exIdx);
+                                    break;
+                                  case 'superset':
+                                    _cycleSupersetGroup(exIdx);
+                                    break;
+                                  case 'up':
+                                    _moveExercise(exIdx, -1);
+                                    break;
+                                  case 'down':
+                                    _moveExercise(exIdx, 1);
+                                    break;
+                                  case 'delete':
+                                    setState(() {
+                                      _workout.exercises.removeAt(exIdx);
+                                      _workout.recomputeMetrics();
+                                    });
+                                    _persistDraft();
+                                    break;
+                                }
                               },
+                              itemBuilder: (_) => [
+                                const PopupMenuItem(
+                                  value: 'swap',
+                                  child: Text('Swap exercise'),
+                                ),
+                                PopupMenuItem(
+                                  value: 'superset',
+                                  child: Text(
+                                    ex.supersetGroup == null
+                                        ? 'Tag superset (A/B/C)'
+                                        : 'Cycle superset (SS ${ex.supersetGroup})',
+                                  ),
+                                ),
+                                if (exIdx > 0)
+                                  const PopupMenuItem(
+                                    value: 'up',
+                                    child: Text('Move up'),
+                                  ),
+                                if (exIdx < _workout.exercises.length - 1)
+                                  const PopupMenuItem(
+                                    value: 'down',
+                                    child: Text('Move down'),
+                                  ),
+                                const PopupMenuItem(
+                                  value: 'delete',
+                                  child: Text(
+                                    'Remove exercise',
+                                    style: TextStyle(color: ForgeColors.danger),
+                                  ),
+                                ),
+                              ],
                             ),
                           ],
                         ),
@@ -931,7 +1167,7 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
                               vertical: 8,
                             ),
                             decoration: BoxDecoration(
-                              color: ForgeColors.limeSoft,
+                              color: ForgeColors.crimsonDeep.withValues(alpha: 0.14),
                               borderRadius: BorderRadius.circular(12),
                             ),
                             child: Row(
@@ -991,17 +1227,28 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
                                     alignment: Alignment.center,
                                     decoration: BoxDecoration(
                                       color: s.setType == SetType.warmup
-                                          ? const Color(0xFFFEF3C7)
-                                          : ForgeColors.surfaceMuted,
+                                          ? const Color(0xFF3F3014)
+                                          : s.setType == SetType.failure
+                                              ? ForgeColors.crimsonDeep
+                                              : Theme.of(context)
+                                                  .colorScheme
+                                                  .surfaceContainerHighest,
                                       borderRadius: BorderRadius.circular(8),
                                     ),
                                     child: Text(
                                       s.setType.badge.isEmpty
                                           ? '${s.setNumber}'
                                           : s.setType.badge,
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontWeight: FontWeight.w800,
                                         fontSize: 12,
+                                        color: s.setType == SetType.warmup
+                                            ? const Color(0xFFFDE68A)
+                                            : s.setType == SetType.failure
+                                                ? ForgeColors.onAccent
+                                                : Theme.of(context)
+                                                    .colorScheme
+                                                    .onSurface,
                                       ),
                                     ),
                                   ),
@@ -1107,13 +1354,21 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
                             ),
                           );
                         }),
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: TextButton.icon(
-                            onPressed: () => _addSet(ex),
-                            icon: const Icon(Icons.add, size: 18),
-                            label: const Text('Add Set'),
-                          ),
+                        Wrap(
+                          spacing: 8,
+                          children: [
+                            TextButton.icon(
+                              onPressed: () => _addSet(ex),
+                              icon: const Icon(Icons.add, size: 18),
+                              label: const Text('Add Set'),
+                            ),
+                            TextButton.icon(
+                              key: Key('workout-dup-set-$exIdx'),
+                              onPressed: () => _duplicateLastSet(ex),
+                              icon: const Icon(Icons.copy_all_outlined, size: 17),
+                              label: const Text('Duplicate Last'),
+                            ),
+                          ],
                         ),
                       ],
                     ),

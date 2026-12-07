@@ -104,15 +104,11 @@ void main() {
 
       expect(find.textContaining('What are you training for?'), findsOneWidget);
       await _tapKeyAsync(tester, 'onboarding-goal-MUSCLE_BUILDING');
-      await _tapKeyAsync(tester, 'onboarding-continue-btn');
-
       await _tapKeyAsync(tester, 'onboarding-experience-INTERMEDIATE');
       await _tapKeyAsync(tester, 'onboarding-continue-btn');
 
       await _tapKeyAsync(tester, 'onboarding-equipment-GYM');
       await _tapKeyAsync(tester, 'onboarding-equipment-DUMBBELLS');
-      await _tapKeyAsync(tester, 'onboarding-continue-btn');
-
       await _tapKeyAsync(tester, 'onboarding-days-4');
       await _tapKeyAsync(tester, 'onboarding-weekday-1');
       await _tapKeyAsync(tester, 'onboarding-weekday-3');
@@ -127,15 +123,13 @@ void main() {
       await _tapKeyAsync(tester, 'onboarding-continue-btn');
 
       await _tapKeyAsync(tester, 'onboarding-avatar-avt_08_02');
-      await _tapKeyAsync(tester, 'onboarding-continue-btn');
-
       expect(find.text('Ready to build?'), findsOneWidget);
       await tester.enterText(
         find.byKey(const Key('onboarding-name-field')),
         'Arjun Rao',
       );
 
-      // Finish button writes to vault and queues prefs.
+      // Finish button writes to vault and syncs full onboarding profile.
       await _tapKeyAsync(
         tester,
         'onboarding-finish-btn',
@@ -146,6 +140,15 @@ void main() {
       expect(patchedBody, {
         'name': 'Arjun Rao',
         'preferredUnits': 'METRIC',
+        'onboardingGoal': 'MUSCLE_BUILDING',
+        'onboardingExperience': 'INTERMEDIATE',
+        'onboardingEquipment': ['GYM', 'DUMBBELLS'],
+        'onboardingDaysPerWeek': 4,
+        'onboardingWeekdays': [1, 3],
+        'heightCm': 178.0,
+        'weightKg': 74.0,
+        'artworkAvatarId': 'avt_08_02',
+        'onboardingCompleted': true,
       });
 
       final saved = vault.loadOnboarding(session.userId);
@@ -248,13 +251,10 @@ void main() {
         await tester.pumpAndSettle();
 
         await _tapKeyAsync(tester, 'onboarding-goal-FAT_LOSS');
-        await _tapKeyAsync(tester, 'onboarding-continue-btn');
         await _tapKeyAsync(tester, 'onboarding-experience-BEGINNER');
         await _tapKeyAsync(tester, 'onboarding-continue-btn');
         await _tapKeyAsync(tester, 'onboarding-equipment-BODYWEIGHT');
-        await _tapKeyAsync(tester, 'onboarding-continue-btn');
         await _tapKeyAsync(tester, 'onboarding-days-3');
-        await _tapKeyAsync(tester, 'onboarding-continue-btn');
         await _tapKeyAsync(tester, 'onboarding-continue-btn');
         await _tapKeyAsync(tester, 'onboarding-continue-btn');
         await tester.enterText(
@@ -275,6 +275,11 @@ void main() {
         expect(outbox.first['payload'], {
           'name': 'Offline Member',
           'preferredUnits': 'METRIC',
+          'onboardingGoal': 'FAT_LOSS',
+          'onboardingExperience': 'BEGINNER',
+          'onboardingEquipment': ['BODYWEIGHT'],
+          'onboardingDaysPerWeek': 3,
+          'onboardingCompleted': true,
         });
         expect(vault.loadOnboarding(session.userId)!['completed'], isTrue);
 
@@ -287,6 +292,11 @@ void main() {
         expect(replayed, {
           'name': 'Offline Member',
           'preferredUnits': 'METRIC',
+          'onboardingGoal': 'FAT_LOSS',
+          'onboardingExperience': 'BEGINNER',
+          'onboardingEquipment': ['BODYWEIGHT'],
+          'onboardingDaysPerWeek': 3,
+          'onboardingCompleted': true,
         });
         expect(vault.loadOutbox(session.userId), isEmpty);
       },
@@ -324,16 +334,13 @@ void main() {
         expect(tester.takeException(), isNull);
 
         await _tapKeyAsync(tester, 'onboarding-goal-STRENGTH');
-        await _tapKeyAsync(tester, 'onboarding-continue-btn');
         await _tapKeyAsync(tester, 'onboarding-experience-ADVANCED');
         await _tapKeyAsync(tester, 'onboarding-continue-btn');
         await _tapKeyAsync(tester, 'onboarding-equipment-HOME');
-        await _tapKeyAsync(tester, 'onboarding-continue-btn');
         await _tapKeyAsync(tester, 'onboarding-days-5');
         await _tapKeyAsync(tester, 'onboarding-continue-btn');
         await _tapKeyAsync(tester, 'onboarding-continue-btn');
         await _tapKeyAsync(tester, 'onboarding-avatar-initials');
-        await _tapKeyAsync(tester, 'onboarding-continue-btn');
 
         expect(find.text('Ready to build?'), findsOneWidget);
         expect(tester.takeException(), isNull);

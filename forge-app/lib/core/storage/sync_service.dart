@@ -604,6 +604,7 @@ class SyncService {
             hidePhoneNumber: payload['hidePhoneNumber'] as bool?,
             preferredUnits: payload['preferredUnits']?.toString(),
             preferredTheme: payload['preferredTheme']?.toString(),
+            extra: _extractExtraPrefs(payload),
           );
           synced++;
         }
@@ -630,6 +631,20 @@ class SyncService {
     );
   }
 
+  Map<String, dynamic>? _extractExtraPrefs(Map<String, dynamic> prefs) {
+    final extra = <String, dynamic>{};
+    for (final entry in prefs.entries) {
+      if (entry.key == 'name' ||
+          entry.key == 'hidePhoneNumber' ||
+          entry.key == 'preferredUnits' ||
+          entry.key == 'preferredTheme') {
+        continue;
+      }
+      extra[entry.key] = entry.value;
+    }
+    return extra.isEmpty ? null : extra;
+  }
+
   Future<void> queuePreferenceUpdate(
     String userId,
     Map<String, dynamic> prefs,
@@ -640,6 +655,7 @@ class SyncService {
         hidePhoneNumber: prefs['hidePhoneNumber'] as bool?,
         preferredUnits: prefs['preferredUnits']?.toString(),
         preferredTheme: prefs['preferredTheme']?.toString(),
+        extra: _extractExtraPrefs(prefs),
       );
     } on ApiException catch (e) {
       if (!e.isNetworkError) rethrow;

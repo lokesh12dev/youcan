@@ -42,7 +42,7 @@ export const WORKOUT_STATUSES = [
   'REST',
 ] as const;
 
-export const SET_TYPES = ['WARMUP', 'WORKING', 'DROP'] as const;
+export const SET_TYPES = ['WARMUP', 'WORKING', 'DROP', 'FAILURE'] as const;
 
 export class PlanExerciseInputDto {
   @IsOptional()

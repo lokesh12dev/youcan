@@ -43,6 +43,7 @@ class _HomeTabState extends State<HomeTab> {
   List<WorkoutSessionRecord> _workouts = [];
   List<WorkoutPlanRecord> _plans = [];
   WorkoutSessionRecord? _activeDraft;
+  int _waterMl = 0;
 
   bool _loading = true;
   int _pendingSyncCount = 0;
@@ -56,8 +57,12 @@ class _HomeTabState extends State<HomeTab> {
     final today = WorkoutAnalytics.dateOnly(DateTime.now());
     _selectedDate = today;
     _weekStart = WorkoutAnalytics.startOfWeekMonday(today);
-    _clockTimer = Timer.periodic(const Duration(seconds: 30), (_) {
-      if (mounted) setState(() => _now = DateTime.now());
+    _clockTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      final now = DateTime.now();
+      if (_activeDraft != null || now.minute != _now.minute) {
+        setState(() => _now = now);
+      }
     });
     _loadDashboard();
   }
@@ -84,12 +89,15 @@ class _HomeTabState extends State<HomeTab> {
     final cachedWorkouts =
         widget.sync.loadCachedWorkouts(widget.session.userId);
     final cachedPlans = widget.sync.loadCachedPlans(widget.session.userId);
+    final cachedWater =
+        widget.vault.loadHydrationMl(widget.session.userId, _selectedDateKey);
 
     if (mounted) {
       setState(() {
         _foodLogs = cachedFood;
         _workouts = cachedWorkouts;
         _plans = cachedPlans;
+        _waterMl = cachedWater;
         _pendingSyncCount = widget.sync.pendingCount(widget.session.userId);
       });
     }
@@ -125,6 +133,8 @@ class _HomeTabState extends State<HomeTab> {
       _weekStart = WorkoutAnalytics.startOfWeekMonday(normalized);
       _foodLogs =
           widget.vault.loadFoodLogs(widget.session.userId, _selectedDateKey);
+      _waterMl =
+          widget.vault.loadHydrationMl(widget.session.userId, _selectedDateKey);
     });
     try {
       final res = await widget.sync.refreshFoodLogs(
@@ -151,11 +161,75 @@ class _HomeTabState extends State<HomeTab> {
     await _selectDay(DateTime.now());
   }
 
+  Future<void> _addWater(int deltaMl) async {
+    final next = math.max(0, math.min(10000, _waterMl + deltaMl));
+    setState(() => _waterMl = next);
+    await widget.vault.saveHydrationMl(
+      widget.session.userId,
+      _selectedDateKey,
+      next,
+    );
+  }
+
+  String _formatElapsedClock(DateTime startedAt) {
+    final secs = math.max(0, _now.difference(startedAt).inSeconds);
+    final h = secs ~/ 3600;
+    final m = (secs % 3600) ~/ 60;
+    final s = secs % 60;
+    if (h > 0) {
+      return '${h.toString().padLeft(2, '0')}:${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}';
+    }
+    return '${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}';
+  }
+
+  WorkoutPlanRecord? _scheduledPlanForSelectedDay() {
+    final weekday = _selectedDate.weekday;
+    for (final p in _plans) {
+      if (p.scheduledWeekdays.contains(weekday)) return p;
+    }
+    return _plans.isNotEmpty ? _plans.first : null;
+  }
+
+  Future<void> _startScheduledPlan(WorkoutPlanRecord plan) async {
+    final cid = widget.sync.generateClientId('workout');
+    final session = WorkoutSessionRecord(
+      id: cid,
+      clientId: cid,
+      planId: plan.id,
+      title: plan.name,
+      category: WorkoutCategory.fromApi(plan.splitType),
+      status: WorkoutStatus.inProgress,
+      workoutDate: _selectedDateKey,
+      startedAt: DateTime.now(),
+      durationSeconds: 0,
+      estimatedCaloriesBurned: 0,
+      totalWorkingSets: 0,
+      totalVolumeKg: 0,
+      exercises: plan.exercises
+          .map(
+            (e) => WorkoutExerciseItem(
+              exerciseId: e.exerciseId,
+              exerciseName: e.exerciseName,
+              restSeconds: e.restSeconds,
+              notes: e.notes,
+              sets: List.generate(
+                math.max(1, e.targetSets),
+                (i) => WorkoutSetItem(setNumber: i + 1, reps: e.targetReps),
+              ),
+            ),
+          )
+          .toList(),
+      syncStatus: 'pending',
+    );
+    await _launchWorkoutRunner(initialWorkout: session);
+  }
+
   Future<void> _openStartWorkoutOptions() async {
+    final cs = Theme.of(context).colorScheme;
     final choice = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: ForgeColors.surface,
+      backgroundColor: cs.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
@@ -175,7 +249,7 @@ class _HomeTabState extends State<HomeTab> {
               ListTile(
                 key: const Key('home-start-freestyle-btn'),
                 leading: const CircleAvatar(
-                  backgroundColor: ForgeColors.lime,
+                  backgroundColor: ForgeColors.crimsonDeep,
                   child: Icon(Icons.play_arrow, color: ForgeColors.onAccent),
                 ),
                 title: const Text('Start Freestyle Workout',
@@ -185,10 +259,10 @@ class _HomeTabState extends State<HomeTab> {
               ),
               ListTile(
                 key: const Key('home-start-from-plan-btn'),
-                leading: const CircleAvatar(
-                  backgroundColor: ForgeColors.limeSoft,
-                  child: Icon(Icons.view_agenda_outlined,
-                      color: ForgeColors.charcoal),
+                leading: CircleAvatar(
+                  backgroundColor: ForgeColors.crimsonDeep.withValues(alpha: 0.16),
+                  child: const Icon(Icons.view_agenda_outlined,
+                      color: ForgeColors.crimson),
                 ),
                 title: const Text('Workout Plans & Splits',
                     style: TextStyle(fontWeight: FontWeight.w700)),
@@ -197,9 +271,9 @@ class _HomeTabState extends State<HomeTab> {
               ),
               ListTile(
                 key: const Key('home-mark-rest-btn'),
-                leading: const CircleAvatar(
-                  backgroundColor: ForgeColors.surfaceMuted,
-                  child: Icon(Icons.hotel_outlined, color: ForgeColors.charcoal),
+                leading: CircleAvatar(
+                  backgroundColor: cs.surfaceContainerHighest,
+                  child: Icon(Icons.hotel_outlined, color: cs.onSurface),
                 ),
                 title: const Text('Mark Selected Day as Rest Day',
                     style: TextStyle(fontWeight: FontWeight.w700)),
@@ -207,10 +281,10 @@ class _HomeTabState extends State<HomeTab> {
                 onTap: () => Navigator.pop(ctx, 'rest'),
               ),
               ListTile(
-                leading: const CircleAvatar(
-                  backgroundColor: ForgeColors.surfaceMuted,
+                leading: CircleAvatar(
+                  backgroundColor: cs.surfaceContainerHighest,
                   child: Icon(Icons.emoji_events_outlined,
-                      color: ForgeColors.charcoal),
+                      color: cs.onSurface),
                 ),
                 title: const Text('History & Personal Records',
                     style: TextStyle(fontWeight: FontWeight.w700)),
@@ -470,6 +544,8 @@ class _HomeTabState extends State<HomeTab> {
       today: today,
       allSessions: _workouts,
     );
+    final cs = Theme.of(context).colorScheme;
+    final scheduledPlan = _scheduledPlanForSelectedDay();
     final maxBarMinutes = math.max(
       1,
       weekly.dailyMinutes.fold<int>(0, (m, v) => math.max(m, v)),
@@ -494,31 +570,31 @@ class _HomeTabState extends State<HomeTab> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
+                        Text(
                           'FORGE  FITNESS',
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w700,
                             letterSpacing: 2.0,
-                            color: ForgeColors.textSecondary,
+                            color: cs.onSurfaceVariant,
                           ),
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          'Hi, $firstName. 👋',
+                          'Hi, $firstName.',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 28,
                             fontWeight: FontWeight.w800,
-                            color: ForgeColors.charcoal,
+                            color: cs.onSurface,
                           ),
                         ),
                         const SizedBox(height: 2),
                         Text(
                           _formattedDateTimeLabel(),
-                          style: const TextStyle(
-                            color: ForgeColors.textSecondary,
+                          style: TextStyle(
+                            color: cs.onSurfaceVariant,
                             fontSize: 12,
                           ),
                         ),
@@ -536,99 +612,75 @@ class _HomeTabState extends State<HomeTab> {
                       );
                     },
                     icon: const Icon(Icons.insights_outlined),
-                    color: ForgeColors.charcoal,
+                    color: cs.onSurface,
                   ),
-                  const CircleAvatar(
+                  CircleAvatar(
                     radius: 22,
-                    backgroundColor: ForgeColors.surfaceMuted,
-                    child: Icon(Icons.person, color: ForgeColors.charcoal),
+                    backgroundColor: cs.surfaceContainerHighest,
+                    child: Icon(Icons.person, color: cs.onSurface),
                   ),
                 ],
               ),
-              const SizedBox(height: 10),
-
-              // 2. Motivational Subtitle + "+ Log workout" CTA
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  Expanded(
-                    child: Text(
-                      weekly.motivationalQuote,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontStyle: FontStyle.italic,
-                        color: ForgeColors.textSecondary,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  FilledButton.icon(
-                    key: const Key('home-log-workout-btn'),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: ForgeColors.lime,
-                      foregroundColor: ForgeColors.onAccent,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 10,
-                      ),
-                    ),
-                    onPressed: _openStartWorkoutOptions,
-                    icon: const Icon(Icons.add, size: 18),
-                    label: const Text(
-                      'Log workout',
-                      style: TextStyle(fontWeight: FontWeight.w800),
-                    ),
-                  ),
-                ],
+              const SizedBox(height: 8),
+              Text(
+                weekly.motivationalQuote,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontStyle: FontStyle.italic,
+                  color: cs.onSurfaceVariant,
+                ),
               ),
               const SizedBox(height: 12),
 
-              // 3. Active Session Draft Recovery Banner (Stage 2 crash/restart protection)
+              // 2. Unified Single Dynamic Hero Workout Card
               if (_activeDraft != null)
                 Container(
                   key: const Key('home-resume-draft-banner'),
                   margin: const EdgeInsets.only(bottom: 12),
-                  padding: const EdgeInsets.all(14),
+                  padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
-                    color: ForgeColors.charcoal,
-                    borderRadius: BorderRadius.circular(18),
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [
+                        ForgeColors.crimsonDeep.withValues(alpha: 0.42),
+                        cs.surface,
+                      ],
+                    ),
+                    border: Border.all(
+                      color: ForgeColors.crimson.withValues(alpha: 0.55),
+                    ),
+                    borderRadius: BorderRadius.circular(20),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        'In-progress workout: ${_activeDraft!.title}',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '${_activeDraft!.exercises.length} exercise(s) · ${_activeDraft!.totalWorkingSets} working sets completed',
-                        style: const TextStyle(
-                          color: Colors.white70,
-                          fontSize: 12,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
+                      Row(
                         children: [
-                          FilledButton(
-                            key: const Key('home-resume-draft-btn'),
-                            style: FilledButton.styleFrom(
-                              backgroundColor: ForgeColors.lime,
-                              foregroundColor: ForgeColors.onAccent,
-                            ),
-                            onPressed: () => _launchWorkoutRunner(
-                              initialWorkout: _activeDraft,
-                            ),
-                            child: const Text(
-                              'Resume Workout',
-                              style: TextStyle(fontWeight: FontWeight.w800),
+                          Flexible(
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: ForgeColors.crimsonDeep,
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                'ACTIVE SESSION · ${_formatElapsedClock(_activeDraft!.startedAt)}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: ForgeColors.onAccent,
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 0.6,
+                                ),
+                              ),
                             ),
                           ),
+                          const SizedBox(width: 8),
                           TextButton(
                             onPressed: () async {
                               await widget.vault
@@ -636,9 +688,160 @@ class _HomeTabState extends State<HomeTab> {
                               _loadDraftOnly();
                               if (mounted) setState(() {});
                             },
-                            child: const Text(
+                            child: Text(
                               'Discard',
-                              style: TextStyle(color: Colors.white70),
+                              style: TextStyle(color: cs.onSurfaceVariant),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'In-progress workout: ${_activeDraft!.title}',
+                        style: TextStyle(
+                          color: cs.onSurface,
+                          fontSize: 17,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '${_activeDraft!.exercises.length} exercise(s) · ${_activeDraft!.totalWorkingSets} working sets completed',
+                        style: TextStyle(
+                          color: cs.onSurfaceVariant,
+                          fontSize: 12,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          FilledButton.icon(
+                            key: const Key('home-resume-draft-btn'),
+                            style: FilledButton.styleFrom(
+                              backgroundColor: ForgeColors.crimsonDeep,
+                              foregroundColor: ForgeColors.onAccent,
+                            ),
+                            onPressed: () => _launchWorkoutRunner(
+                              initialWorkout: _activeDraft,
+                            ),
+                            icon: const Icon(Icons.play_arrow, size: 18),
+                            label: const Text(
+                              'Resume Workout',
+                              style: TextStyle(fontWeight: FontWeight.w800),
+                            ),
+                          ),
+                          OutlinedButton(
+                            key: const Key('home-log-workout-btn'),
+                            onPressed: _openStartWorkoutOptions,
+                            child: const Text('Log workout'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                )
+              else
+                Container(
+                  key: const Key('home-hero-workout-card'),
+                  margin: const EdgeInsets.only(bottom: 12),
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [
+                        ForgeColors.crimsonDeep.withValues(alpha: 0.25),
+                        cs.surface,
+                      ],
+                    ),
+                    border: Border.all(
+                      color: cs.outline.withValues(alpha: 0.4),
+                    ),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Text(
+                            scheduledPlan != null
+                                ? 'TODAY\'S SCHEDULED SESSION'
+                                : 'READY TO TRAIN',
+                            style: const TextStyle(
+                              color: ForgeColors.crimson,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 1.0,
+                            ),
+                          ),
+                          const Spacer(),
+                          IconButton(
+                            tooltip: 'More workout options',
+                            visualDensity: VisualDensity.compact,
+                            onPressed: _openStartWorkoutOptions,
+                            icon: Icon(Icons.more_horiz, color: cs.onSurfaceVariant),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        scheduledPlan != null
+                            ? scheduledPlan.name
+                            : 'Start your session on $_selectedDateKey',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
+                          color: cs.onSurface,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        scheduledPlan != null
+                            ? '${scheduledPlan.exercises.length} exercise(s) · ${WorkoutCategory.fromApi(scheduledPlan.splitType).label}'
+                            : 'Choose freestyle logging, a saved split, or mark rest day.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          if (scheduledPlan != null)
+                            FilledButton.icon(
+                              key: const Key('home-start-scheduled-btn'),
+                              style: FilledButton.styleFrom(
+                                backgroundColor: ForgeColors.crimsonDeep,
+                                foregroundColor: ForgeColors.onAccent,
+                              ),
+                              onPressed: () =>
+                                  _startScheduledPlan(scheduledPlan),
+                              icon: const Icon(Icons.play_arrow, size: 18),
+                              label: const Text(
+                                'Start Plan',
+                                style: TextStyle(fontWeight: FontWeight.w800),
+                              ),
+                            ),
+                          FilledButton.icon(
+                            key: const Key('home-log-workout-btn'),
+                            style: FilledButton.styleFrom(
+                              backgroundColor: scheduledPlan == null
+                                  ? ForgeColors.crimsonDeep
+                                  : cs.surfaceContainerHighest,
+                              foregroundColor: scheduledPlan == null
+                                  ? ForgeColors.onAccent
+                                  : cs.onSurface,
+                            ),
+                            onPressed: _openStartWorkoutOptions,
+                            icon: const Icon(Icons.add, size: 18),
+                            label: const Text(
+                              'Log workout',
+                              style: TextStyle(fontWeight: FontWeight.w800),
                             ),
                           ),
                         ],
@@ -647,15 +850,15 @@ class _HomeTabState extends State<HomeTab> {
                   ),
                 ),
 
-              // 4. Offline Vault / Pending Sync Indicator
+              // 3. Offline Vault / Pending Sync Indicator
               if (_pendingSyncCount > 0 || _syncNotice != null) ...[
                 Container(
                   padding:
                       const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                   decoration: BoxDecoration(
                     color: _pendingSyncCount > 0
-                        ? ForgeColors.limeSoft
-                        : ForgeColors.surfaceMuted,
+                        ? ForgeColors.crimsonDeep.withValues(alpha: 0.16)
+                        : cs.surfaceContainerHighest,
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Row(
@@ -665,7 +868,7 @@ class _HomeTabState extends State<HomeTab> {
                             ? Icons.cloud_upload_outlined
                             : Icons.cloud_off,
                         size: 16,
-                        color: ForgeColors.charcoal,
+                        color: cs.onSurface,
                       ),
                       const SizedBox(width: 8),
                       Expanded(
@@ -673,9 +876,10 @@ class _HomeTabState extends State<HomeTab> {
                           _pendingSyncCount > 0
                               ? 'Offline vault active: $_pendingSyncCount change(s) queued for sync.'
                               : 'Offline mode: showing encrypted local data.',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
+                            color: cs.onSurface,
                           ),
                         ),
                       ),
@@ -701,19 +905,19 @@ class _HomeTabState extends State<HomeTab> {
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
+                        Text(
                           'Your week',
                           style: TextStyle(
                             fontSize: 20,
                             fontWeight: FontWeight.w800,
-                            color: ForgeColors.charcoal,
+                            color: cs.onSurface,
                           ),
                         ),
                         Text(
                           weekly.rangeLabel,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12,
-                            color: ForgeColors.textSecondary,
+                            color: cs.onSurfaceVariant,
                           ),
                         ),
                       ],
@@ -737,7 +941,7 @@ class _HomeTabState extends State<HomeTab> {
                               vertical: 5,
                             ),
                             decoration: BoxDecoration(
-                              color: ForgeColors.surfaceMuted,
+                              color: cs.surfaceContainerHighest,
                               borderRadius: BorderRadius.circular(14),
                             ),
                             child: Text(
@@ -795,14 +999,14 @@ class _HomeTabState extends State<HomeTab> {
                           final Color circleFill;
                           final Widget circleChild;
                           if (isCompleted) {
-                            circleFill = ForgeColors.charcoal;
+                            circleFill = ForgeColors.crimsonDeep;
                             circleChild = const Icon(
                               Icons.check,
                               size: 16,
                               color: Colors.white,
                             );
                           } else if (isSelected) {
-                            circleFill = ForgeColors.lime;
+                            circleFill = ForgeColors.crimson;
                             circleChild = Text(
                               letters[idx],
                               style: const TextStyle(
@@ -811,24 +1015,24 @@ class _HomeTabState extends State<HomeTab> {
                               ),
                             );
                           } else if (isRest) {
-                            circleFill = ForgeColors.surfaceMuted;
-                            circleChild = const Text(
+                            circleFill = cs.surfaceContainerHighest;
+                            circleChild = Text(
                               'R',
                               style: TextStyle(
                                 fontWeight: FontWeight.w800,
                                 fontSize: 12,
-                                color: ForgeColors.textSecondary,
+                                color: cs.onSurfaceVariant,
                               ),
                             );
                           } else {
-                            circleFill = ForgeColors.surfaceMuted;
+                            circleFill = cs.surfaceContainerHighest;
                             circleChild = Text(
                               letters[idx],
                               style: TextStyle(
                                 fontWeight: FontWeight.w700,
                                 color: isFuture
-                                    ? ForgeColors.textSecondary.withAlpha(150)
-                                    : ForgeColors.charcoal,
+                                    ? cs.onSurfaceVariant.withValues(alpha: 0.55)
+                                    : cs.onSurface,
                               ),
                             );
                           }
@@ -851,7 +1055,7 @@ class _HomeTabState extends State<HomeTab> {
                                         shape: BoxShape.circle,
                                         border: isSelected
                                             ? Border.all(
-                                                color: ForgeColors.lime,
+                                                color: ForgeColors.crimson,
                                                 width: 2.5,
                                               )
                                             : null,
@@ -868,8 +1072,8 @@ class _HomeTabState extends State<HomeTab> {
                                             ? FontWeight.w800
                                             : FontWeight.w500,
                                         color: isSelected
-                                            ? ForgeColors.charcoal
-                                            : ForgeColors.textSecondary,
+                                            ? cs.onSurface
+                                            : cs.onSurfaceVariant,
                                       ),
                                     ),
                                     Text(
@@ -880,8 +1084,8 @@ class _HomeTabState extends State<HomeTab> {
                                             ? FontWeight.w800
                                             : FontWeight.w500,
                                         color: isSelected
-                                            ? ForgeColors.charcoal
-                                            : ForgeColors.textSecondary,
+                                            ? cs.onSurface
+                                            : cs.onSurfaceVariant,
                                       ),
                                     ),
                                   ],
@@ -931,8 +1135,8 @@ class _HomeTabState extends State<HomeTab> {
                                 decoration: BoxDecoration(
                                   color: daySummary.visualState ==
                                           DayVisualState.completed
-                                      ? ForgeColors.limeSoft
-                                      : ForgeColors.surfaceMuted,
+                                      ? ForgeColors.crimsonDeep.withValues(alpha: 0.16)
+                                      : cs.surfaceContainerHighest,
                                   borderRadius: BorderRadius.circular(14),
                                 ),
                                 child: Row(
@@ -1012,9 +1216,9 @@ class _HomeTabState extends State<HomeTab> {
                                 Text(
                                   '${daySummary.caloriesEaten} kcal logged on $_selectedDateKey',
                                   key: const Key('home-total-kcal-label'),
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 12,
-                                    color: ForgeColors.textSecondary,
+                                    color: cs.onSurfaceVariant,
                                   ),
                                 ),
                               ],
@@ -1023,8 +1227,8 @@ class _HomeTabState extends State<HomeTab> {
                           IconButton.filled(
                             key: const Key('home-add-food-btn'),
                             style: IconButton.styleFrom(
-                              backgroundColor: ForgeColors.surfaceMuted,
-                              foregroundColor: ForgeColors.charcoal,
+                              backgroundColor: cs.surfaceContainerHighest,
+                              foregroundColor: cs.onSurface,
                             ),
                             tooltip: 'Add food',
                             onPressed: _openQuickAddFood,
@@ -1041,13 +1245,13 @@ class _HomeTabState extends State<HomeTab> {
                           ),
                         )
                       else if (_foodLogs.isEmpty)
-                        const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 6),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 6),
                           child: Text(
                             'No meals logged for this date. Tap + to add one offline or online.',
                             style: TextStyle(
                               fontSize: 12,
-                              color: ForgeColors.textSecondary,
+                              color: cs.onSurfaceVariant,
                             ),
                           ),
                         )
@@ -1058,7 +1262,7 @@ class _HomeTabState extends State<HomeTab> {
                             contentPadding: EdgeInsets.zero,
                             leading: CircleAvatar(
                               radius: 16,
-                              backgroundColor: ForgeColors.surfaceMuted,
+                              backgroundColor: cs.surfaceContainerHighest,
                               child: Text(
                                 f['mealType'] == 'Breakfast'
                                     ? 'B'
@@ -1067,10 +1271,10 @@ class _HomeTabState extends State<HomeTab> {
                                         : f['mealType'] == 'Dinner'
                                             ? 'D'
                                             : 'S',
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontWeight: FontWeight.w800,
                                   fontSize: 12,
-                                  color: ForgeColors.charcoal,
+                                  color: cs.onSurface,
                                 ),
                               ),
                             ),
@@ -1100,7 +1304,85 @@ class _HomeTabState extends State<HomeTab> {
               ),
               const SizedBox(height: 12),
 
-              // 7. Weekly Insight Card (real computed comparisons + 7 lime bars)
+              // 7. Hydration Tracker Card (Vault-persisted per date & user)
+              Card(
+                key: const Key('home-hydration-card'),
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(
+                            Icons.water_drop_outlined,
+                            size: 18,
+                            color: ForgeColors.crimson,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Hydration · $_selectedDateKey',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 15,
+                              ),
+                            ),
+                          ),
+                          Text(
+                            '$_waterMl / 2500 ml',
+                            key: const Key('home-water-value'),
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 13,
+                              color: ForgeColors.crimson,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(999),
+                        child: LinearProgressIndicator(
+                          value: (_waterMl / 2500).clamp(0.0, 1.0),
+                          minHeight: 7,
+                          backgroundColor: cs.surfaceContainerHighest,
+                          valueColor: const AlwaysStoppedAnimation<Color>(
+                            ForgeColors.crimson,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        children: [
+                          OutlinedButton.icon(
+                            key: const Key('home-water-add-250'),
+                            onPressed: () => _addWater(250),
+                            icon: const Icon(Icons.add, size: 16),
+                            label: const Text('+250 ml'),
+                          ),
+                          OutlinedButton.icon(
+                            key: const Key('home-water-add-500'),
+                            onPressed: () => _addWater(500),
+                            icon: const Icon(Icons.local_drink_outlined, size: 16),
+                            label: const Text('+500 ml'),
+                          ),
+                          if (_waterMl > 0)
+                            TextButton(
+                              onPressed: () => _addWater(-250),
+                              child: const Text('-250 ml'),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+
+              // 8. Weekly Insight Card (real computed comparisons + crimson bars)
               Card(
                 key: const Key('home-weekly-insight-card'),
                 child: InkWell(
@@ -1183,13 +1465,13 @@ class _HomeTabState extends State<HomeTab> {
                                                 begin: Alignment.topCenter,
                                                 end: Alignment.bottomCenter,
                                                 colors: [
-                                                  ForgeColors.lime,
-                                                  ForgeColors.limeSoft,
+                                                  ForgeColors.crimson,
+                                                  ForgeColors.crimsonDeep,
                                                 ],
                                               )
                                             : null,
                                         color: mins == 0
-                                            ? ForgeColors.surfaceMuted
+                                            ? cs.surfaceContainerHighest
                                             : null,
                                       ),
                                     ),
@@ -1260,11 +1542,12 @@ class _KpiColumn extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     return Expanded(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 18, color: ForgeColors.charcoal),
+          Icon(icon, size: 18, color: cs.onSurface),
           const SizedBox(height: 4),
           FittedBox(
             fit: BoxFit.scaleDown,
@@ -1272,10 +1555,10 @@ class _KpiColumn extends StatelessWidget {
             child: Text(
               value,
               key: valueKey,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 20,
                 fontWeight: FontWeight.w800,
-                color: ForgeColors.charcoal,
+                color: cs.onSurface,
               ),
             ),
           ),
@@ -1283,9 +1566,9 @@ class _KpiColumn extends StatelessWidget {
             label,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 11,
-              color: ForgeColors.textSecondary,
+              color: cs.onSurfaceVariant,
             ),
           ),
         ],

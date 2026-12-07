@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -13,18 +11,15 @@ import '../../tokens/forge_visual_tokens.dart';
 import '../../widgets/forge_components.dart';
 import '../../widgets/forge_icon.dart';
 
-/// Six-step member setup derived from ref_08 ("Choose your avatar", step 1/6)
-/// and the birthday step on the same sheet.
+/// Four-step `<60s` FORGE member setup with real backend sync.
 ///
 /// Persistence rules:
-/// * `name` and `preferredUnits` are real `PATCH /auth/me` fields and are
-///   synced through [SyncService.queuePreferenceUpdate] (queued offline).
-/// * Everything else is stored in the encrypted [OfflineVault] only and is
-///   labelled as device-only throughout the flow. No fake profile fields are
-///   sent to the backend.
-/// * The six bundled portraits are app artwork, never the member's account
-///   photo. Photo upload stays unavailable until the backend contract ships
-///   (see `docs/workstream-b/B2_BACKEND_DEPENDENCIES.md`, D2).
+/// * `name`, `preferredUnits`, `onboardingGoal`, `onboardingExperience`,
+///   `onboardingEquipment`, `onboardingDaysPerWeek`, `onboardingWeekdays`,
+///   `onboardingBirthday`, `heightCm`, `weightKg`, `artworkAvatarId`, and
+///   `onboardingCompleted` are synced via `PATCH /auth/me` through
+///   [SyncService.queuePreferenceUpdate] (with encrypted offline outbox replay).
+/// * The six bundled portraits are app artwork, never account profile photos.
 class OnboardingFlow extends StatefulWidget {
   const OnboardingFlow({
     super.key,
@@ -43,7 +38,7 @@ class OnboardingFlow extends StatefulWidget {
   State<OnboardingFlow> createState() => _OnboardingFlowState();
 }
 
-enum _Step { goal, experience, equipment, schedule, body, avatar, review }
+enum _Step { goalLevel, scheduleEquipment, body, review }
 
 class _GoalOption {
   const _GoalOption(this.value, this.label, this.description, this.icon);
@@ -170,7 +165,7 @@ const _weekdayLabels = <int, String>{
 };
 
 class _OnboardingFlowState extends State<OnboardingFlow> {
-  static const _stepCount = 6;
+  static const _stepCount = 4;
 
   final _nameController = TextEditingController();
   final _heightCmController = TextEditingController();
@@ -178,7 +173,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
   final _feetController = TextEditingController();
   final _inchesController = TextEditingController();
 
-  _Step _step = _Step.goal;
+  _Step _step = _Step.goalLevel;
   String? _goal;
   String? _experience;
   final Set<String> _equipment = {};
@@ -376,12 +371,9 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
   }
 
   bool get _canContinue => switch (_step) {
-        _Step.goal => _goal != null,
-        _Step.experience => _experience != null,
-        _Step.equipment => _equipment.isNotEmpty,
-        _Step.schedule => _daysPerWeek != null,
+        _Step.goalLevel => _goal != null && _experience != null,
+        _Step.scheduleEquipment => _equipment.isNotEmpty && _daysPerWeek != null,
         _Step.body => true,
-        _Step.avatar => true,
         _Step.review => _nameController.text.trim().isNotEmpty,
       };
 
@@ -507,19 +499,36 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
       _error = null;
     });
     final updated = widget.session;
-    final nameChanged = name != updated.userName;
-    final unitsChanged = _units != updated.preferredUnits;
     try {
-      if (nameChanged || unitsChanged) {
-        // Network failures are persisted to the encrypted outbox and replayed
-        // by SyncService. Other API errors keep the member on this screen.
-        await widget.sync.queuePreferenceUpdate(updated.userId, {
-          'name': name,
-          'preferredUnits': _units,
-        });
-        updated.userName = name;
-        updated.preferredUnits = _units;
-      }
+      final sortedDays = _weekdays.toList()..sort();
+      final payload = <String, dynamic>{
+        'name': name,
+        'preferredUnits': _units,
+        if (_goal != null) 'onboardingGoal': _goal,
+        if (_experience != null) 'onboardingExperience': _experience,
+        if (_equipment.isNotEmpty) 'onboardingEquipment': _equipment.toList(),
+        if (_daysPerWeek != null) 'onboardingDaysPerWeek': _daysPerWeek,
+        if (sortedDays.isNotEmpty) 'onboardingWeekdays': sortedDays,
+        if (_birthday != null) 'onboardingBirthday': _dateKey(_birthday!),
+        if (_heightCm != null) 'heightCm': _heightCm,
+        if (_weightKg != null) 'weightKg': _weightKg,
+        if (_artworkAvatarId != null) 'artworkAvatarId': _artworkAvatarId,
+        'onboardingCompleted': true,
+      };
+      // Network failures are persisted to the encrypted outbox and replayed
+      // by SyncService. Other API errors keep the member on this screen.
+      await widget.sync.queuePreferenceUpdate(updated.userId, payload);
+      updated
+        ..userName = name
+        ..preferredUnits = _units
+        ..onboardingGoal = _goal
+        ..onboardingExperience = _experience
+        ..onboardingDaysPerWeek = _daysPerWeek
+        ..onboardingBirthday = _birthday == null ? null : _dateKey(_birthday!)
+        ..heightCm = _heightCm
+        ..weightKg = _weightKg
+        ..artworkAvatarId = _artworkAvatarId
+        ..onboardingCompleted = true;
       final profile = _buildProfile(skipped: false, pending: false);
       await widget.vault.saveOnboarding(updated.userId, profile.toJson());
       if (!mounted) return;
@@ -631,16 +640,14 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
   }
 
   Widget _buildTopBar() {
-    final label = _step == _Step.review
-        ? 'FINAL STEP'
-        : 'STEP ${_step.index + 1} / $_stepCount';
+    final label = 'STEP ${_step.index + 1} / $_stepCount';
     return Padding(
       padding: const EdgeInsets.fromLTRB(6, 6, 6, 0),
       child: Row(
         children: [
           IconButton(
             key: const Key('onboarding-back-btn'),
-            onPressed: _step == _Step.goal || _busy ? null : _back,
+            onPressed: _step == _Step.goalLevel || _busy ? null : _back,
             icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 18),
             color: ForgeVisual.textSecondary,
             disabledColor: Colors.transparent,
@@ -704,12 +711,9 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
 
   Widget _buildStep() {
     return switch (_step) {
-      _Step.goal => _buildGoalStep(),
-      _Step.experience => _buildExperienceStep(),
-      _Step.equipment => _buildEquipmentStep(),
-      _Step.schedule => _buildScheduleStep(),
+      _Step.goalLevel => _buildGoalLevelStep(),
+      _Step.scheduleEquipment => _buildScheduleEquipmentStep(),
       _Step.body => _buildBodyStep(),
-      _Step.avatar => _buildAvatarStep(),
       _Step.review => _buildReviewStep(),
     };
   }
@@ -732,14 +736,14 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     );
   }
 
-  Widget _buildGoalStep() {
+  Widget _buildGoalLevelStep() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _heading(
           'What are you training for?',
-          'Pick the outcome that should shape your weekly plan. '
-              'You can change it later.',
+          'Pick your main outcome and current lifting level so FORGE tailors '
+              'your starter plan in under a minute.',
         ),
         for (final option in _goalOptions) ...[
           _choiceCard(
@@ -752,18 +756,12 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
           ),
           const SizedBox(height: 10),
         ],
-      ],
-    );
-  }
-
-  Widget _buildExperienceStep() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _heading(
-          'How much lifting experience do you have?',
-          'This changes how much volume and technique guidance we show.',
+        const SizedBox(height: 18),
+        Text(
+          'EXPERIENCE LEVEL',
+          style: ForgeVisual.overline.copyWith(color: ForgeVisual.textTertiary),
         ),
+        const SizedBox(height: 10),
         for (var index = 0; index < _experienceOptions.length; index++) ...[
           _choiceCard(
             key: Key(
@@ -784,14 +782,19 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     );
   }
 
-  Widget _buildEquipmentStep() {
+  Widget _buildScheduleEquipmentStep() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _heading(
-          'What equipment can you train with?',
-          'Select everything you can reasonably access. Choose at least one.',
+          'Equipment & weekly rhythm',
+          'Tell FORGE where you train and how many days you can show up consistently.',
         ),
+        Text(
+          'AVAILABLE EQUIPMENT',
+          style: ForgeVisual.overline.copyWith(color: ForgeVisual.textTertiary),
+        ),
+        const SizedBox(height: 10),
         for (final option in _equipmentOptions) ...[
           _choiceCard(
             key: Key('onboarding-equipment-${option.value}'),
@@ -813,19 +816,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
           ),
           const SizedBox(height: 10),
         ],
-      ],
-    );
-  }
-
-  Widget _buildScheduleStep() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _heading(
-          'How often can you train?',
-          'Choose a weekly rhythm you can keep. Consistency matters more than '
-              'the perfect split.',
-        ),
+        const SizedBox(height: 18),
         Text(
           'TRAINING DAYS PER WEEK',
           style: ForgeVisual.overline.copyWith(color: ForgeVisual.textTertiary),
@@ -844,7 +835,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
             );
           }),
         ),
-        const SizedBox(height: 26),
+        const SizedBox(height: 20),
         Text(
           'PREFERRED DAYS (OPTIONAL)',
           style: ForgeVisual.overline.copyWith(color: ForgeVisual.textTertiary),
@@ -883,8 +874,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
       children: [
         _heading(
           'A few body details',
-          'Optional. These stay in this device’s encrypted vault — they are '
-              'not sent to the server.',
+          'Synced securely to your FORGE profile for calorie & strength calculations.',
         ),
         Text(
           'UNITS',
@@ -1020,7 +1010,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
             const SizedBox(width: 6),
             Expanded(
               child: Text(
-                'Birthday, height and weight are saved on this device only.',
+                'Height, weight, and birthday personalize your FORGE targets.',
                 style: ForgeVisual.bodyMuted.copyWith(
                   fontSize: 12,
                   color: ForgeVisual.textTertiary,
@@ -1033,151 +1023,60 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     );
   }
 
-  Widget _buildAvatarStep() {
+  String _recommendedSplitLabel() {
+    final days = _daysPerWeek ?? 3;
+    if (days >= 5) return 'Push · Pull · Legs + Upper/Lower ($days d/wk)';
+    if (days == 4) return 'Upper / Lower Strength & Hypertrophy (4 d/wk)';
+    if (_goal == 'FAT_LOSS') return 'Metabolic Full-Body + Conditioning ($days d/wk)';
+    return 'Full-Body Foundation Split ($days d/wk)';
+  }
+
+  Widget _buildReviewStep() {
     final initials = _initials;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _heading(
-          'Choose your avatar',
-          'Pick FORGE artwork for this device, or keep your initials.',
-        ),
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 22),
-          decoration: BoxDecoration(
-            color: ForgeVisual.surface,
-            borderRadius: BorderRadius.circular(ForgeVisual.rLg),
-            border: Border.all(color: ForgeVisual.hairline),
-          ),
-          child: Wrap(
-            spacing: 16,
-            runSpacing: 16,
-            alignment: WrapAlignment.center,
-            children: [
-              for (final avatar in _avatarOptions)
-                _avatarChoice(
-                  key: Key('onboarding-avatar-${avatar.id}'),
-                  selected: _artworkAvatarId == avatar.id,
-                  onTap: () =>
-                      setState(() => _artworkAvatarId = avatar.id),
-                  child: ForgePhoto(avatar.asset),
-                ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 16),
-        InkWell(
-          key: const Key('onboarding-avatar-initials'),
-          onTap: () => setState(() => _artworkAvatarId = null),
-          borderRadius: BorderRadius.circular(ForgeVisual.rMd),
-          child: Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: ForgeVisual.canvasRaised,
-              borderRadius: BorderRadius.circular(ForgeVisual.rMd),
-              border: Border.all(
-                color: _artworkAvatarId == null
-                    ? ForgeVisual.lime
-                    : ForgeVisual.hairline,
-                width: _artworkAvatarId == null ? 1.5 : 1,
-              ),
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 42,
-                  height: 42,
-                  decoration: const BoxDecoration(
-                    color: ForgeVisual.limeMuted,
-                    shape: BoxShape.circle,
-                  ),
-                  alignment: Alignment.center,
-                  child: Text(
-                    initials,
-                    style: ForgeVisual.label.copyWith(
-                      color: ForgeVisual.lime,
-                      fontSize: 14,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    'Use my initials',
-                    style: ForgeVisual.body.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-                if (_artworkAvatarId == null)
-                  const Icon(
-                    Icons.check_circle_rounded,
-                    color: ForgeVisual.lime,
-                    size: 20,
-                  ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 24),
-        Center(
-          child: Column(
-            children: [
-              GestureDetector(
-                key: const Key('onboarding-photo-btn'),
-                behavior: HitTestBehavior.opaque,
-                onTap: _showPhotoUnavailable,
-                child: CustomPaint(
-                  painter: const _DashedCirclePainter(
-                    color: ForgeVisual.textTertiary,
-                  ),
-                  child: const SizedBox(
-                    width: 74,
-                    height: 74,
-                    child: Icon(
-                      Icons.add_rounded,
-                      color: ForgeVisual.textSecondary,
-                      size: 24,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 10),
-              Text(
-                'Add your own photo',
-                style: ForgeVisual.body.copyWith(
-                  fontWeight: FontWeight.w600,
-                  fontSize: 13.5,
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 16),
-        Text(
-          'These six portraits are bundled FORGE artwork, not your account '
-          'photo. They never leave this device.',
-          textAlign: TextAlign.center,
-          style: ForgeVisual.bodyMuted.copyWith(
-            fontSize: 12,
-            color: ForgeVisual.textTertiary,
-            height: 1.4,
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildReviewStep() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _heading(
           'Ready to build?',
-          'Check your setup. Only your display name and units sync to your '
-              'account today.',
+          'Your FORGE starter blueprint is tailored below and syncs cleanly to your account.',
         ),
+        ForgeCard(
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: ForgeVisual.limeMuted,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Icon(Icons.bolt_rounded, color: ForgeVisual.lime),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'RECOMMENDED SPLIT',
+                      style: ForgeVisual.overline.copyWith(color: ForgeVisual.lime),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      _recommendedSplitLabel(),
+                      style: ForgeVisual.body.copyWith(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13.5,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
         _fieldLabel('Display name'),
         const SizedBox(height: 8),
         TextField(
@@ -1196,7 +1095,49 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
             counterText: '',
           ),
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 14),
+        _fieldLabel('Avatar artwork (optional)'),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 12,
+          runSpacing: 12,
+          children: [
+            for (final avatar in _avatarOptions)
+              _avatarChoice(
+                key: Key('onboarding-avatar-${avatar.id}'),
+                selected: _artworkAvatarId == avatar.id,
+                onTap: () => setState(() => _artworkAvatarId = avatar.id),
+                child: ForgePhoto(avatar.asset),
+              ),
+            InkWell(
+              key: const Key('onboarding-avatar-initials'),
+              onTap: () => setState(() => _artworkAvatarId = null),
+              borderRadius: BorderRadius.circular(ForgeVisual.rMd),
+              child: Container(
+                width: 56,
+                height: 56,
+                decoration: BoxDecoration(
+                  color: ForgeVisual.canvasRaised,
+                  borderRadius: BorderRadius.circular(ForgeVisual.rMd),
+                  border: Border.all(
+                    color: _artworkAvatarId == null
+                        ? ForgeVisual.lime
+                        : ForgeVisual.hairline,
+                  ),
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  initials,
+                  style: ForgeVisual.label.copyWith(
+                    color: ForgeVisual.lime,
+                    fontSize: 14,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 18),
         ForgeCard(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
           child: Column(
@@ -1214,38 +1155,6 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
             ],
           ),
         ),
-        const SizedBox(height: 16),
-        Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: ForgeVisual.surface,
-            borderRadius: BorderRadius.circular(ForgeVisual.rMd),
-            border: Border.all(color: ForgeVisual.hairline),
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Icon(
-                Icons.lock_outline_rounded,
-                size: 16,
-                color: ForgeVisual.textTertiary,
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  'Goal, experience, equipment, schedule and body details are '
-                  'stored in this device’s encrypted vault. They are not sent '
-                  'to the server until the profile sync endpoint ships.',
-                  style: ForgeVisual.bodyMuted.copyWith(
-                    fontSize: 12,
-                    height: 1.45,
-                    color: ForgeVisual.textTertiary,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
         if (_error != null) ...[
           const SizedBox(height: 14),
           ForgeErrorNotice(message: _error!),
@@ -1256,14 +1165,9 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
 
   Widget _buildFooter() {
     final note = switch (_step) {
-      _Step.avatar =>
-        'FORGE artwork only — not your account photo. Photo upload needs '
-            'backend support.',
       _Step.review =>
-        'Display name and units sync to your account. Other answers stay on '
-            'this device.',
-      _ => 'Setup answers stay in this device’s encrypted vault until profile '
-          'sync ships.',
+        'Profile preferences sync to your FORGE account with offline protection.',
+      _ => 'Your setup personalizes FORGE workouts, calorie targets, and coach view.',
     };
     return Container(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
@@ -1607,53 +1511,6 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
         .toUpperCase();
   }
 
-  Future<void> _showPhotoUnavailable() async {
-    FocusScope.of(context).unfocus();
-    await showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: ForgeVisual.surfaceHigh,
-      showDragHandle: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(ForgeVisual.rXl),
-        ),
-      ),
-      builder: (context) {
-        return SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(24, 4, 24, 24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Photo upload not available yet',
-                  style: ForgeVisual.title.copyWith(fontSize: 21),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'The profile endpoint does not accept an avatar yet. To '
-                  'avoid pretending a stock face is you, FORGE artwork stays '
-                  'on this device and your initials are used everywhere else.',
-                  style: ForgeVisual.bodyMuted.copyWith(
-                    fontSize: 13.5,
-                    height: 1.5,
-                  ),
-                ),
-                const SizedBox(height: 18),
-                ForgePrimaryButton(
-                  label: 'Got it',
-                  onPressed: () => Navigator.of(context).pop(),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-
   Widget _summaryRow(String label, String value) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 9),
@@ -1776,38 +1633,4 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
   }
 
   String _nowIso() => DateTime.now().toUtc().toIso8601String();
-}
-
-class _DashedCirclePainter extends CustomPainter {
-  const _DashedCirclePainter({required this.color});
-
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.2;
-    final radius = (size.shortestSide - 2) / 2;
-    final center = size.center(Offset.zero);
-    final circumference = 2 * math.pi * radius;
-    const dash = 5.0;
-    const gap = 5.0;
-    final count = math.max(1, (circumference / (dash + gap)).floor());
-    final sweep = 2 * math.pi / count;
-    for (var index = 0; index < count; index++) {
-      canvas.drawArc(
-        Rect.fromCircle(center: center, radius: radius),
-        index * sweep,
-        sweep * (dash / (dash + gap)),
-        false,
-        paint,
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _DashedCirclePainter oldDelegate) =>
-      oldDelegate.color != color;
 }

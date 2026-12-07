@@ -519,7 +519,7 @@ void main() {
 
       // 4. Tab 2: Train -> type search (to verify IndexedStack preservation) & feedback
       await _tapSettled(tester, find.text('Train'));
-      expect(find.text('Exercises (1)'), findsOneWidget);
+      expect(find.text('Train · 1 exercises'), findsOneWidget);
       expect(find.text('High-to-Low Cable Woodchop'), findsOneWidget);
 
       await tester.enterText(find.byType(TextField).first, 'Cable');
@@ -530,6 +530,7 @@ void main() {
         find.text('Where did you feel High-to-Low Cable Woodchop?'),
         findsOneWidget,
       );
+      expect(find.text('INTERACTIVE MUSCLE CHECK'), findsOneWidget);
       await _tapAsync(
         tester,
         find.text('Save Feedback & Customize'),

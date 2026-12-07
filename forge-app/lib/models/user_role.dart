@@ -1,7 +1,7 @@
 enum UserRole {
   client('CLIENT', 'Member / Client', 'Personal workouts, exercises, nutrition & progress'),
-  trainer('TRAINER', 'Personal Trainer', 'Phase 2 Coaching Workspace (Deferred)'),
-  owner('OWNER', 'Gym Owner', 'Phase 2 Gym Management (Deferred)');
+  trainer('TRAINER', 'Personal Trainer', 'Coaching workspace, programs & client accountability'),
+  owner('OWNER', 'Gym Owner', 'Multi-branch CRM, memberships & finance operations');
 
   const UserRole(this.apiValue, this.label, this.subtitle);
   final String apiValue;
@@ -26,7 +26,15 @@ class ForgeSession {
     this.activeGymId,
     this.hidePhoneNumber = true,
     this.preferredUnits = 'METRIC',
-    this.preferredTheme = 'SYSTEM',
+    this.preferredTheme = 'DARK',
+    this.onboardingGoal,
+    this.onboardingExperience,
+    this.onboardingDaysPerWeek,
+    this.onboardingBirthday,
+    this.heightCm,
+    this.weightKg,
+    this.artworkAvatarId,
+    this.onboardingCompleted = false,
   });
 
   final String userId;
@@ -38,6 +46,14 @@ class ForgeSession {
   bool hidePhoneNumber;
   String preferredUnits;
   String preferredTheme;
+  String? onboardingGoal;
+  String? onboardingExperience;
+  int? onboardingDaysPerWeek;
+  String? onboardingBirthday;
+  double? heightCm;
+  double? weightKg;
+  String? artworkAvatarId;
+  bool onboardingCompleted;
 
   Map<String, dynamic> toJson() => {
         'id': userId,
@@ -49,6 +65,14 @@ class ForgeSession {
         'hidePhoneNumber': hidePhoneNumber,
         'preferredUnits': preferredUnits,
         'preferredTheme': preferredTheme,
+        'onboardingGoal': onboardingGoal,
+        'onboardingExperience': onboardingExperience,
+        'onboardingDaysPerWeek': onboardingDaysPerWeek,
+        'onboardingBirthday': onboardingBirthday,
+        'heightCm': heightCm,
+        'weightKg': weightKg,
+        'artworkAvatarId': artworkAvatarId,
+        'onboardingCompleted': onboardingCompleted,
       };
 
   factory ForgeSession.fromJson(Map<String, dynamic> json) {
@@ -61,7 +85,15 @@ class ForgeSession {
       role: UserRole.fromApi(json['role']?.toString()),
       hidePhoneNumber: json['hidePhoneNumber'] != false,
       preferredUnits: (json['preferredUnits'] ?? 'METRIC').toString(),
-      preferredTheme: (json['preferredTheme'] ?? 'SYSTEM').toString(),
+      preferredTheme: (json['preferredTheme'] ?? 'DARK').toString(),
+      onboardingGoal: json['onboardingGoal']?.toString(),
+      onboardingExperience: json['onboardingExperience']?.toString(),
+      onboardingDaysPerWeek: (json['onboardingDaysPerWeek'] as num?)?.toInt(),
+      onboardingBirthday: json['onboardingBirthday']?.toString(),
+      heightCm: (json['heightCm'] as num?)?.toDouble(),
+      weightKg: (json['weightKg'] as num?)?.toDouble(),
+      artworkAvatarId: json['artworkAvatarId']?.toString(),
+      onboardingCompleted: json['onboardingCompleted'] == true,
     );
   }
 }

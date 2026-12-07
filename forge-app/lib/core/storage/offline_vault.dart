@@ -258,6 +258,69 @@ class OfflineVault {
     await _onboardingBox!.delete(_onboardingKey(userId));
   }
 
+  String _waterKey(String userId, String dateKey) => '${userId}_water_$dateKey';
+
+  int loadHydrationMl(String userId, String dateKey) {
+    if (!isOpen) return 0;
+    final raw = _foodBox!.get(_waterKey(userId, dateKey));
+    return int.tryParse(raw ?? '') ?? 0;
+  }
+
+  Future<void> saveHydrationMl(
+    String userId,
+    String dateKey,
+    int ml,
+  ) async {
+    if (!isOpen) return;
+    await _foodBox!.put(_waterKey(userId, dateKey), '${ml < 0 ? 0 : ml}');
+  }
+
+  Map<String, int> loadHydrationHistory(String userId) {
+    if (!isOpen) return {};
+    final prefix = '${userId}_water_';
+    final out = <String, int>{};
+    for (final k in _foodBox!.keys) {
+      final ks = k.toString();
+      if (ks.startsWith(prefix)) {
+        final dateKey = ks.substring(prefix.length);
+        out[dateKey] = int.tryParse(_foodBox!.get(k) ?? '') ?? 0;
+      }
+    }
+    return out;
+  }
+
+  String _bookmarksKey(String userId) => '${userId}_article_bookmarks';
+
+  Set<String> loadArticleBookmarks(String userId) {
+    if (!isOpen) return {};
+    final raw = _onboardingBox!.get(_bookmarksKey(userId));
+    if (raw == null || raw.isEmpty) return {};
+    try {
+      final list = jsonDecode(raw) as List<dynamic>;
+      return list.map((e) => e.toString()).toSet();
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Future<void> saveArticleBookmarks(String userId, Set<String> slugs) async {
+    if (!isOpen) return;
+    await _onboardingBox!.put(_bookmarksKey(userId), jsonEncode(slugs.toList()));
+  }
+
+  String _customFoodsKey(String userId) => '${userId}_custom_foods';
+
+  List<Map<String, dynamic>> loadCustomFoods(String userId) =>
+      _readJsonList(_onboardingBox, _customFoodsKey(userId));
+
+  Future<void> saveCustomFoods(
+    String userId,
+    List<Map<String, dynamic>> items,
+  ) async {
+    if (!isOpen) return;
+    await _onboardingBox!.put(_customFoodsKey(userId), jsonEncode(items));
+  }
+
   Future<void> wipeUserData(String userId) async {
     if (!isOpen) return;
     await clearSession();
@@ -266,6 +329,8 @@ class OfflineVault {
     await _planBox!.delete(_plansKey(userId));
     await _draftBox!.delete(_draftKey(userId));
     await _onboardingBox!.delete(_onboardingKey(userId));
+    await _onboardingBox!.delete(_bookmarksKey(userId));
+    await _onboardingBox!.delete(_customFoodsKey(userId));
     final prefix = '${userId}_';
     final keysToDelete = _foodBox!.keys
         .where((k) => k.toString().startsWith(prefix))

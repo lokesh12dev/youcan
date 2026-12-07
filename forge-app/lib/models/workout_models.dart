@@ -41,7 +41,8 @@ enum WorkoutStatus {
 enum SetType {
   warmup('WARMUP', 'W'),
   working('WORKING', ''),
-  drop('DROP', 'D');
+  drop('DROP', 'D'),
+  failure('FAILURE', 'F');
 
   const SetType(this.apiValue, this.badge);
   final String apiValue;
@@ -122,6 +123,7 @@ class WorkoutExerciseItem {
     required this.exerciseName,
     this.restSeconds = 90,
     this.notes,
+    this.supersetGroup,
     required this.sets,
   });
 
@@ -129,31 +131,59 @@ class WorkoutExerciseItem {
   String exerciseName;
   int restSeconds;
   String? notes;
+  String? supersetGroup;
   List<WorkoutSetItem> sets;
+
+  static final _ssReg = RegExp(r'^\[SS:([A-Z])\]\s*');
+
+  String? get encodedApiNotes {
+    final cleanNotes = notes?.trim() ?? '';
+    if (supersetGroup != null && supersetGroup!.isNotEmpty) {
+      return cleanNotes.isEmpty
+          ? '[SS:${supersetGroup!}]'
+          : '[SS:${supersetGroup!}] $cleanNotes';
+    }
+    return cleanNotes.isEmpty ? null : cleanNotes;
+  }
 
   WorkoutExerciseItem copy() => WorkoutExerciseItem(
         exerciseId: exerciseId,
         exerciseName: exerciseName,
         restSeconds: restSeconds,
         notes: notes,
+        supersetGroup: supersetGroup,
         sets: sets.map((s) => s.copy()).toList(),
       );
 
-  Map<String, dynamic> toJson() => {
-        'exerciseId': ?exerciseId,
-        'exerciseName': exerciseName,
-        'restSeconds': restSeconds,
-        if (notes != null && notes!.isNotEmpty) 'notes': notes,
-        'sets': sets.map((s) => s.toJson()).toList(),
-      };
+  Map<String, dynamic> toJson() {
+    final finalNotes = encodedApiNotes;
+    return {
+      'exerciseId': ?exerciseId,
+      'exerciseName': exerciseName,
+      'restSeconds': restSeconds,
+      if (finalNotes != null && finalNotes.isNotEmpty) 'notes': finalNotes,
+      'sets': sets.map((s) => s.toJson()).toList(),
+    };
+  }
 
   factory WorkoutExerciseItem.fromJson(Map<String, dynamic> json) {
     final rawSets = json['sets'] as List<dynamic>? ?? [];
+    var parsedNotes = json['notes']?.toString();
+    var parsedSs = json['supersetGroup']?.toString();
+    if (parsedNotes != null) {
+      final m = _ssReg.firstMatch(parsedNotes);
+      if (m != null) {
+        parsedSs ??= m.group(1);
+        final rest = parsedNotes.substring(m.end).trim();
+        parsedNotes = rest.isEmpty ? null : rest;
+      }
+    }
     return WorkoutExerciseItem(
       exerciseId: json['exerciseId']?.toString(),
       exerciseName: (json['exerciseName'] ?? 'Exercise').toString(),
       restSeconds: (json['restSeconds'] as num?)?.toInt() ?? 90,
-      notes: json['notes']?.toString(),
+      notes: parsedNotes,
+      supersetGroup: parsedSs,
       sets: rawSets
           .map((s) => WorkoutSetItem.fromJson(Map<String, dynamic>.from(s as Map)))
           .toList(),

@@ -1,12 +1,16 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forge_app/core/storage/offline_vault.dart';
 import 'package:forge_app/core/storage/secure_token_store.dart';
 import 'package:forge_app/core/storage/sync_service.dart';
+import 'package:forge_app/models/user_role.dart';
 import 'package:forge_app/models/workout_models.dart';
+import 'package:forge_app/screens/workouts/workout_session_screen.dart';
 import 'package:forge_app/services/api_client.dart';
+import 'package:forge_app/theme/forge_theme.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -443,7 +447,113 @@ void main() {
       expect(serverWorkouts, isEmpty);
       expect(sync.pendingCount('user-a'), 0);
 
+      // Hydration persistence & isolation across vault restart
+      await vault2.saveHydrationMl('user-a', '2026-12-07', 750);
       await vault2.close();
+      final vault3 = OfflineVault(tokenStore: SecureTokenStore(driver));
+      await vault3.initialize(storagePath: dir.path);
+      expect(vault3.loadHydrationMl('user-a', '2026-12-07'), 750);
+      expect(vault3.loadHydrationMl('user-b', '2026-12-07'), 0);
+      await vault3.close();
+    });
+
+    test('encodes and decodes SetType.failure and supersetGroup cleanly', () {
+      final ex = WorkoutExerciseItem(
+        exerciseName: 'Incline Bench Press',
+        supersetGroup: 'B',
+        notes: 'Pause 1s on chest',
+        sets: [
+          WorkoutSetItem(setNumber: 1, setType: SetType.failure, weightKg: 60, reps: 10, completed: true),
+        ],
+      );
+      final encoded = ex.toJson();
+      expect(encoded['notes'], '[SS:B] Pause 1s on chest');
+      final decoded = WorkoutExerciseItem.fromJson(encoded);
+      expect(decoded.supersetGroup, 'B');
+      expect(decoded.notes, 'Pause 1s on chest');
+      expect(decoded.sets.first.setType, SetType.failure);
+      expect(decoded.sets.first.setType.badge, 'F');
+    });
+
+    testWidgets('Pro WorkoutSessionScreen supports duplicate set, superset tag, swap & plate calculator at 390x844', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final vault = OfflineVault(tokenStore: SecureTokenStore(InMemorySecretDriver()));
+      final api = ForgeApiClient(
+        baseUrl: 'https://forge.example/api/v1',
+        tokenProvider: () async => 'jwt',
+        httpClient: MockClient((_) async => http.Response('[]', 200)),
+      );
+      final sync = SyncService(api: api, vault: vault);
+      final session = ForgeSession(
+        userId: 'u1',
+        userName: 'Tester',
+        role: UserRole.client,
+        preferredUnits: 'METRIC',
+      );
+      final initial = WorkoutSessionRecord(
+        id: 'w-pro',
+        title: 'Upper Power',
+        category: WorkoutCategory.push,
+        status: WorkoutStatus.inProgress,
+        workoutDate: '2026-12-07',
+        startedAt: DateTime.now(),
+        durationSeconds: 0,
+        estimatedCaloriesBurned: 0,
+        totalWorkingSets: 0,
+        totalVolumeKg: 0,
+        exercises: [
+          WorkoutExerciseItem(
+            exerciseName: 'Barbell Bench Press',
+            sets: [WorkoutSetItem(setNumber: 1, weightKg: 60, reps: 8)],
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildForgeDarkTheme(),
+          home: WorkoutSessionScreen(
+            session: session,
+            api: api,
+            vault: vault,
+            sync: sync,
+            historicalSessions: const [],
+            initialWorkout: initial,
+          ),
+        ),
+      );
+      await tester.pump();
+
+      // Duplicate set
+      await tester.ensureVisible(find.byKey(const Key('workout-dup-set-0')));
+      await tester.tap(find.byKey(const Key('workout-dup-set-0')));
+      await tester.pump();
+      expect(find.byKey(const Key('set-weight-0-1')), findsOneWidget);
+
+      // Cycle superset badge -> SS A
+      await tester.ensureVisible(find.byKey(const Key('workout-ex-menu-0')));
+      await tester.tap(find.byKey(const Key('workout-ex-menu-0')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.tap(find.text('Tag superset (A/B/C)'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.text('SS A'), findsOneWidget);
+
+      // Open Plate Calculator for 60 kg -> 1x 20 kg / side
+      await tester.tap(find.byKey(const Key('workout-plate-calc-btn')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.text('Barbell Plate Calculator'), findsOneWidget);
+      expect(find.text('1× 20.0 kg / side'), findsOneWidget);
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
     });
   });
 }
