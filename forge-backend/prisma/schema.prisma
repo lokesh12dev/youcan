@@ -977,6 +977,8 @@ model GymMembership {
 model Organization {
   purchaseRequests PurchaseRequest[]
   quickReplies     CommQuickReply[]
+  knowledgeEntries OrgKnowledgeEntry[]
+  supportTickets   SupportTicket[]
   id                      String   @id @default(cuid())
   name                    String
   slug                    String   @unique
@@ -1456,21 +1458,39 @@ model ExerciseMediaAsset {
 }
 
 model SpaceMessage {
-  id           String    @id @default(cuid())
-  gymId        String?
-  senderId     String
-  receiverId   String
-  type         String    @default("TEXT")
-  body         String
-  metadataJson String?
-  readAt       DateTime?
-  createdAt    DateTime  @default(now())
+  id               String    @id @default(cuid())
+  gymId            String?
+  senderId         String
+  receiverId       String
+  type             String    @default("TEXT")
+  body             String
+  metadataJson     String?
+  replyToMessageId String?
+  reactionsJson    String?
+  readAt           DateTime?
+  createdAt        DateTime  @default(now())
 
   gym      Gym?  @relation(fields: [gymId], references: [id])
   sender   User  @relation("SentMessages", fields: [senderId], references: [id], onDelete: Cascade)
   receiver User  @relation("ReceivedMessages", fields: [receiverId], references: [id], onDelete: Cascade)
 
   @@index([senderId, receiverId, createdAt])
+}
+
+model SpaceAttachment {
+  id           String   @id @default(cuid())
+  gymId        String?
+  uploaderId   String
+  receiverId   String
+  messageId    String?
+  kind         String
+  filename     String
+  mimeType     String
+  bytes        Int
+  storageKey   String
+  createdAt    DateTime @default(now())
+
+  @@index([uploaderId, receiverId, createdAt])
 }
 
 model ExerciseFeedback {
@@ -6390,4 +6410,51 @@ model CommQuickReply {
 
   @@unique([organizationId, shortcut])
   @@index([organizationId, category])
+}
+
+model OrgKnowledgeEntry {
+  id              String   @id @default(cuid())
+  organizationId  String
+  branchId        String?
+  category        String   @default("FAQ")
+  title           String
+  contentText     String
+  keywordsJson    String?
+  isActive        Boolean  @default(true)
+  updatedByUserId String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, category, isActive])
+  @@index([organizationId, branchId])
+}
+
+model SupportTicket {
+  id               String    @id @default(cuid())
+  organizationId   String
+  branchId         String?
+  ticketNumber     String
+  conversationId   String?
+  contactId        String?
+  customerId       String?
+  subject          String
+  category         String    @default("GENERAL")
+  priority         String    @default("MEDIUM")
+  status           String    @default("OPEN")
+  assignedToUserId String?
+  createdByUserId  String
+  resolutionNote   String?
+  slaDueAt         DateTime?
+  resolvedAt       DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, ticketNumber])
+  @@index([organizationId, status, priority])
+  @@index([organizationId, conversationId])
+  @@index([organizationId, contactId])
 }

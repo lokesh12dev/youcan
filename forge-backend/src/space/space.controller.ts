@@ -4,14 +4,20 @@ import {
   Controller,
   ForbiddenException,
   Get,
+  Headers,
   NotFoundException,
   Param,
   Patch,
   Post,
   Put,
   Query,
+  Res,
 } from '@nestjs/common';
-import { IsIn, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
+import type { Response } from 'express';
+import * as crypto from 'node:crypto';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min, MinLength } from 'class-validator';
 import {
   AuthenticatedUser,
   CurrentUser,
@@ -55,6 +61,58 @@ export class CreateSpaceMessageDto {
   @IsString()
   @MaxLength(4000)
   metadataJson?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  replyToMessageId?: string;
+}
+
+export class ReactSpaceMessageDto {
+  @IsIn(['👍', '🔥', '💪', '❤️', '👏', '🙏'])
+  emoji: string;
+}
+
+export class UploadSpaceAttachmentDto {
+  @IsString()
+  receiverId: string;
+
+  @IsOptional()
+  @IsString()
+  gymId?: string;
+
+  @IsIn(['PHOTO', 'DOCUMENT', 'VOICE_NOTE', 'VIDEO'])
+  kind: 'PHOTO' | 'DOCUMENT' | 'VOICE_NOTE' | 'VIDEO';
+
+  @IsString()
+  @MinLength(1)
+  @MaxLength(180)
+  filename: string;
+
+  @IsString()
+  @MinLength(3)
+  @MaxLength(120)
+  mimeType: string;
+
+  @IsString()
+  @MinLength(4)
+  contentBase64: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(400)
+  caption?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(600)
+  durationSec?: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  replyToMessageId?: string;
 }
 
 export class AllocatePlanDto {
@@ -134,6 +192,7 @@ export class SpaceController {
     @Query('peerId') peerId: string,
     @Query('since') since?: string,
     @Query('gymId') gymId?: string,
+    @Query('search') search?: string,
   ) {
     if (!peerId) {
       throw new BadRequestException('peerId is required.');
@@ -151,6 +210,7 @@ export class SpaceController {
     if (!membership) {
       throw new ForbiddenException('No matching active coaching assignment.');
     }
+    const q = search?.trim();
     return this.prisma.spaceMessage.findMany({
       where: {
         gymId: membership.gymId,
@@ -159,9 +219,21 @@ export class SpaceController {
           { senderId: peerId, receiverId: user.userId },
         ],
         ...(after ? { createdAt: { gt: after } } : {}),
+        ...(q
+          ? {
+              AND: [
+                {
+                  OR: [
+                    { body: { contains: q, mode: 'insensitive' } },
+                    { metadataJson: { contains: q, mode: 'insensitive' } },
+                  ],
+                },
+              ],
+            }
+          : {}),
       },
       orderBy: { createdAt: 'asc' },
-      take: 100,
+      take: 150,
     });
   }
 
@@ -189,10 +261,198 @@ export class SpaceController {
         type: dto.type || 'TEXT',
         body,
         metadataJson: dto.metadataJson ?? null,
+        replyToMessageId: dto.replyToMessageId ?? null,
       },
     });
     this.gateway.emitNewMessage(saved);
     return saved;
+  }
+
+  @Post('messages/:id/react')
+  async reactToMessage(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() dto: ReactSpaceMessageDto,
+  ) {
+    const existing = await this.prisma.spaceMessage.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException('Message not found.');
+    if (existing.senderId !== user.userId && existing.receiverId !== user.userId) {
+      throw new NotFoundException('Message not found.');
+    }
+    const peerId = existing.senderId === user.userId ? existing.receiverId : existing.senderId;
+    const membership = await findCoachingMembership(
+      this.prisma,
+      user.userId,
+      peerId,
+      existing.gymId ?? undefined,
+    );
+    if (!membership) {
+      throw new ForbiddenException('No matching active coaching assignment.');
+    }
+    let list: Array<{ userId: string; emoji: string }> = [];
+    try {
+      const parsed = existing.reactionsJson ? JSON.parse(existing.reactionsJson) : [];
+      if (Array.isArray(parsed)) {
+        list = parsed.filter((r) => r && typeof r.userId === 'string' && typeof r.emoji === 'string');
+      }
+    } catch {
+      list = [];
+    }
+    const existsIdx = list.findIndex((r) => r.userId === user.userId && r.emoji === dto.emoji);
+    if (existsIdx >= 0) {
+      list.splice(existsIdx, 1);
+    } else {
+      list.push({ userId: user.userId, emoji: dto.emoji });
+    }
+    const updated = await this.prisma.spaceMessage.update({
+      where: { id },
+      data: { reactionsJson: JSON.stringify(list) },
+    });
+    this.gateway.emitReaction(updated);
+    return updated;
+  }
+
+  @Post('attachments')
+  async uploadAttachment(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: UploadSpaceAttachmentDto,
+  ) {
+    const membership = await findCoachingMembership(
+      this.prisma,
+      user.userId,
+      dto.receiverId,
+      dto.gymId,
+    );
+    if (!membership) {
+      throw new ForbiddenException('No matching active coaching assignment.');
+    }
+
+    const mime = dto.mimeType.trim().toLowerCase();
+    const allowedMimes = new Set([
+      'image/jpeg', 'image/png', 'image/webp',
+      'application/pdf', 'text/plain',
+      'audio/mp4', 'audio/aac', 'audio/mpeg', 'audio/ogg', 'audio/wav', 'audio/m4a', 'audio/x-m4a',
+      'video/mp4',
+    ]);
+    if (!allowedMimes.has(mime)) {
+      throw new BadRequestException(`Unsupported coaching attachment MIME type: ${mime}`);
+    }
+
+    const cleanB64 = dto.contentBase64.replace(/^data:[^;]+;base64,/, '').replace(/\s+/g, '');
+    const buf = Buffer.from(cleanB64, 'base64');
+    if (!buf.length || buf.length > 6 * 1024 * 1024) {
+      throw new BadRequestException('Attachment must be non-empty and under 6 MB.');
+    }
+    if (mime === 'application/pdf' && !buf.subarray(0, 4).equals(Buffer.from('%PDF'))) {
+      throw new BadRequestException('Invalid PDF file signature.');
+    }
+    if (mime === 'image/png' && !buf.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47]))) {
+      throw new BadRequestException('Invalid PNG file signature.');
+    }
+    if (mime === 'image/jpeg' && !(buf[0] === 0xff && buf[1] === 0xd8)) {
+      throw new BadRequestException('Invalid JPEG file signature.');
+    }
+
+    const safeExt = path.extname(dto.filename).replace(/[^a-zA-Z0-9.]/g, '') || '.bin';
+    const storageDir = path.resolve(process.cwd(), 'var', 'space_attachments');
+    fs.mkdirSync(storageDir, { recursive: true });
+    const storageKey = `${Date.now()}-${crypto.randomBytes(8).toString('hex')}${safeExt}`;
+    fs.writeFileSync(path.join(storageDir, storageKey), buf);
+
+    const msgType =
+      dto.kind === 'PHOTO'
+        ? 'MEAL_PHOTO'
+        : dto.kind === 'VOICE_NOTE'
+          ? 'VOICE_NOTE'
+          : dto.kind === 'VIDEO'
+            ? 'VIDEO'
+            : 'DOCUMENT';
+    const displayBody =
+      dto.caption?.trim() ||
+      (dto.kind === 'VOICE_NOTE'
+        ? `Voice Note (${dto.durationSec ?? 0}s)`
+        : dto.kind === 'DOCUMENT'
+          ? `Shared Document: ${dto.filename.trim()}`
+          : `Shared Media: ${dto.filename.trim()}`);
+
+    const att = await this.prisma.spaceAttachment.create({
+      data: {
+        gymId: membership.gymId,
+        uploaderId: user.userId,
+        receiverId: dto.receiverId,
+        kind: dto.kind,
+        filename: dto.filename.trim().slice(0, 180),
+        mimeType: mime,
+        bytes: buf.length,
+        storageKey,
+      },
+    });
+
+    const meta = JSON.stringify({
+      attachmentId: att.id,
+      filename: att.filename,
+      mimeType: att.mimeType,
+      bytes: att.bytes,
+      durationSec: dto.durationSec ?? null,
+      downloadPath: `/api/v1/space/attachments/${att.id}`,
+      imageUrl: dto.kind === 'PHOTO' ? `/api/v1/space/attachments/${att.id}` : undefined,
+    });
+
+    const msg = await this.prisma.spaceMessage.create({
+      data: {
+        gymId: membership.gymId,
+        senderId: user.userId,
+        receiverId: dto.receiverId,
+        type: msgType,
+        body: displayBody,
+        metadataJson: meta,
+        replyToMessageId: dto.replyToMessageId ?? null,
+      },
+    });
+    await this.prisma.spaceAttachment.update({
+      where: { id: att.id },
+      data: { messageId: msg.id },
+    });
+
+    this.gateway.emitNewMessage(msg);
+    return { attachment: att, message: msg };
+  }
+
+  @Get('attachments/:attId')
+  async downloadAttachment(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('attId') attId: string,
+    @Headers('range') rangeHeader: string | undefined,
+    @Res() res: Response,
+  ) {
+    const att = await this.prisma.spaceAttachment.findUnique({ where: { id: attId } });
+    if (!att || (att.uploaderId !== user.userId && att.receiverId !== user.userId)) {
+      throw new NotFoundException('Attachment not found.');
+    }
+    const filePath = path.resolve(process.cwd(), 'var', 'space_attachments', path.basename(att.storageKey));
+    if (!fs.existsSync(filePath)) {
+      throw new NotFoundException('Attachment binary missing on storage.');
+    }
+    const stat = fs.statSync(filePath);
+    res.setHeader('Content-Type', att.mimeType);
+    res.setHeader('Accept-Ranges', 'bytes');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Disposition', `inline; filename="${att.filename.replace(/"/g, '')}"`);
+
+    if (rangeHeader && rangeHeader.startsWith('bytes=')) {
+      const [startStr, endStr] = rangeHeader.slice(6).split('-');
+      const start = Math.max(0, Number(startStr) || 0);
+      const end = endStr ? Math.min(stat.size - 1, Number(endStr)) : stat.size - 1;
+      if (start <= end && start < stat.size) {
+        res.status(206);
+        res.setHeader('Content-Range', `bytes ${start}-${end}/${stat.size}`);
+        res.setHeader('Content-Length', String(end - start + 1));
+        fs.createReadStream(filePath, { start, end }).pipe(res);
+        return;
+      }
+    }
+    res.setHeader('Content-Length', String(stat.size));
+    fs.createReadStream(filePath).pipe(res);
   }
 
   @Post('share-food-summary')

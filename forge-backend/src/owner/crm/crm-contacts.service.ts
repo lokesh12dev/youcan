@@ -655,12 +655,24 @@ export class CrmContactsService {
       resolveEffectiveBranchFilter(ownerCtx, contact.branchId, false);
     }
 
-    const dupScan = await this.findDuplicatesTx(this.prisma, organizationId, {
-      phone: contact.displayPhone,
-      email: contact.email,
-      fullName: contact.fullName,
-      excludeContactId: contact.id,
-    });
+    const [dupScan, customFieldValues, supportTickets] = await Promise.all([
+      this.findDuplicatesTx(this.prisma, organizationId, {
+        phone: contact.displayPhone,
+        email: contact.email,
+        fullName: contact.fullName,
+        excludeContactId: contact.id,
+      }),
+      this.prisma.crmCustomFieldValue.findMany({
+        where: { organizationId, entityType: 'CONTACT', entityId: contact.id },
+        include: { definition: true },
+        orderBy: { updatedAt: 'desc' },
+      }),
+      this.prisma.supportTicket.findMany({
+        where: { organizationId, contactId: contact.id },
+        orderBy: { createdAt: 'desc' },
+        take: 25,
+      }),
+    ]);
 
     const cur = org.baseCurrency;
     const exp = org.currencyExponent;
@@ -764,6 +776,14 @@ export class CrmContactsService {
             })),
           }
         : null,
+      customFields: customFieldValues.map((cv) => ({
+        definitionId: cv.definitionId,
+        fieldKey: cv.definition.fieldKey,
+        label: cv.definition.label,
+        fieldType: cv.definition.fieldType,
+        valueJson: cv.valueJson,
+      })),
+      supportTickets,
       duplicateCandidates: dupScan,
     };
   }

@@ -736,3 +736,98 @@ export class CreateQuickReplyDto {
   @MaxLength(1200)
   contentText!: string;
 }
+
+export class CreateKnowledgeEntryDto {
+  @IsOptional()
+  @IsString()
+  entryId?: string;
+
+  @IsOptional()
+  @IsString()
+  branchId?: string;
+
+  @IsOptional()
+  @IsIn(['PRICING', 'TIMINGS', 'POLICIES', 'TRIALS', 'FAQ'])
+  category?: 'PRICING' | 'TIMINGS' | 'POLICIES' | 'TRIALS' | 'FAQ';
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(120)
+  title!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(2000)
+  contentText!: string;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @IsString({ each: true })
+  keywords?: string[];
+
+  @IsOptional()
+  @IsBoolean()
+  isActive?: boolean;
+}
+
+export class SuggestReplyDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  promptHint?: string;
+}
+
+export class CreateSupportTicketDto {
+  @IsOptional()
+  @IsString()
+  branchId?: string;
+
+  @IsOptional()
+  @IsString()
+  conversationId?: string;
+
+  @IsOptional()
+  @IsString()
+  contactId?: string;
+
+  @IsOptional()
+  @IsString()
+  customerId?: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(160)
+  subject!: string;
+
+  @IsOptional()
+  @IsIn(['BILLING', 'MEMBERSHIP', 'FACILITY', 'APP_ACCESS', 'GENERAL'])
+  category?: 'BILLING' | 'MEMBERSHIP' | 'FACILITY' | 'APP_ACCESS' | 'GENERAL';
+
+  @IsOptional()
+  @IsIn(['LOW', 'MEDIUM', 'HIGH', 'URGENT'])
+  priority?: 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT';
+
+  @IsOptional()
+  @IsString()
+  assignedToUserId?: string;
+}
+
+export class UpdateSupportTicketDto {
+  @IsOptional()
+  @IsIn(['OPEN', 'IN_PROGRESS', 'WAITING_MEMBER', 'RESOLVED', 'CLOSED'])
+  status?: 'OPEN' | 'IN_PROGRESS' | 'WAITING_MEMBER' | 'RESOLVED' | 'CLOSED';
+
+  @IsOptional()
+  @IsIn(['LOW', 'MEDIUM', 'HIGH', 'URGENT'])
+  priority?: 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT';
+
+  @IsOptional()
+  @IsString()
+  assignedToUserId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  resolutionNote?: string;
+}

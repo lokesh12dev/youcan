@@ -488,15 +488,23 @@ class ForgeApiClient(
         return buildList {
             for (i in 0 until arr.length()) {
                 val obj = arr.getJSONObject(i)
+                val rawSummary = obj.optString("summary", "").trim()
+                val rawBody = obj.optString(
+                    "body",
+                    obj.optString("content", obj.optString("description", ""))
+                ).trim()
+                val readMinutes = obj.optInt("readMinutes", 0).takeIf { obj.has("readMinutes") && it > 0 }
                 add(
                     LearnContentItem(
                         id = obj.optString("id", "$endpoint-$i"),
                         title = obj.optString("title", obj.optString("name", "Untitled")),
                         subtitle = obj.optString("category", obj.optString("difficulty", obj.optString("goal", ""))),
-                        body = obj.optString("summary", obj.optString("content", obj.optString("description", ""))),
+                        body = rawBody.ifBlank { rawSummary },
                         location = obj.optString("location", "Both"),
                         calories = obj.optInt("calories").takeIf { obj.has("calories") },
-                        proteinG = obj.optInt("proteinGrams").takeIf { obj.has("proteinGrams") }
+                        proteinG = obj.optInt("proteinGrams").takeIf { obj.has("proteinGrams") },
+                        summary = rawSummary.ifBlank { rawBody },
+                        readMinutes = readMinutes
                     )
                 )
             }

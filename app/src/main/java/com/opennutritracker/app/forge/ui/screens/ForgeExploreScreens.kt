@@ -1008,6 +1008,7 @@ fun ForgeLearnTab(
     state: ForgeUiState,
     onLoadLearnSection: (String) -> Unit,
     onOpenFindGym: () -> Unit = {},
+    onToggleLearnBookmark: (String) -> Unit = {},
     mediaOkHttpClient: OkHttpClient? = null
 ) {
     val cs = MaterialTheme.colorScheme
@@ -1024,10 +1025,21 @@ fun ForgeLearnTab(
     )
     var selectedTab by rememberSaveable { mutableStateOf("Hub") }
     var searchQuery by rememberSaveable { mutableStateOf("") }
+    var articleCategoryFilter by rememberSaveable { mutableStateOf("All") }
     var videoMuscleFilter by rememberSaveable { mutableStateOf("All") }
     var openedItem by remember { mutableStateOf<LearnContentItem?>(null) }
     var selectedLearnVideo by remember { mutableStateOf<ExerciseCatalogEntry?>(null) }
-    var bookmarkedIds by rememberSaveable { mutableStateOf(listOf<String>()) }
+    var localBookmarkedIds by rememberSaveable { mutableStateOf(listOf<String>()) }
+    val bookmarkedIds = remember(state.session?.userId, state.learnBookmarkIds, localBookmarkedIds) {
+        if (state.session != null) state.learnBookmarkIds else localBookmarkedIds.toSet()
+    }
+    val handleToggleBookmark: (String) -> Unit = { id ->
+        if (state.session != null) {
+            onToggleLearnBookmark(id)
+        } else {
+            localBookmarkedIds = if (localBookmarkedIds.contains(id)) localBookmarkedIds - id else localBookmarkedIds + id
+        }
+    }
 
     val learnCatalog = (state.exercisesState as? LoadState.Success)?.data.orEmpty()
     val allVerifiedVideos = remember(learnCatalog) {
@@ -1276,9 +1288,7 @@ fun ForgeLearnTab(
                                     LearnArticleCard(
                                         item = item,
                                         isBookmarked = isSaved,
-                                        onToggleBookmark = {
-                                            bookmarkedIds = if (isSaved) bookmarkedIds - item.id else bookmarkedIds + item.id
-                                        },
+                                        onToggleBookmark = { handleToggleBookmark(item.id) },
                                         onOpenReader = { openedItem = item }
                                     )
                                 }
@@ -1483,9 +1493,7 @@ fun ForgeLearnTab(
                                         LearnArticleCard(
                                             item = item,
                                             isBookmarked = isSaved,
-                                            onToggleBookmark = {
-                                                bookmarkedIds = if (isSaved) bookmarkedIds - item.id else bookmarkedIds + item.id
-                                            },
+                                            onToggleBookmark = { handleToggleBookmark(item.id) },
                                             onOpenReader = { openedItem = item }
                                         )
                                     }
@@ -1524,6 +1532,33 @@ fun ForgeLearnTab(
                                 if (load.data.isEmpty()) {
                                     Text("No published $selectedTab items yet.", color = cs.onSurfaceVariant)
                                 } else {
+                                    val availableCategories = remember(load.data, selectedTab) {
+                                        if (selectedTab != "Articles") emptyList()
+                                        else listOf("All", "Saved") + load.data
+                                            .map { it.subtitle.trim() }
+                                            .filter { it.isNotBlank() }
+                                            .distinct()
+                                            .sorted()
+                                    }
+                                    val filteredItems = remember(load.data, selectedTab, articleCategoryFilter, searchQuery, bookmarkedIds) {
+                                        if (selectedTab != "Articles") load.data
+                                        else {
+                                            val q = searchQuery.trim()
+                                            load.data.filter { item ->
+                                                val matchesCat = when (articleCategoryFilter) {
+                                                    "All" -> true
+                                                    "Saved" -> bookmarkedIds.contains(item.id)
+                                                    else -> item.subtitle.equals(articleCategoryFilter, ignoreCase = true)
+                                                }
+                                                val matchesQuery = q.isBlank() ||
+                                                    item.title.contains(q, ignoreCase = true) ||
+                                                    item.subtitle.contains(q, ignoreCase = true) ||
+                                                    item.summary.contains(q, ignoreCase = true) ||
+                                                    item.body.contains(q, ignoreCase = true)
+                                                matchesCat && matchesQuery
+                                            }
+                                        }
+                                    }
                                     LazyColumn(
                                         verticalArrangement = Arrangement.spacedBy(12.dp),
                                         contentPadding = PaddingValues(bottom = 16.dp)
@@ -1563,7 +1598,7 @@ fun ForgeLearnTab(
                                                         verticalArrangement = Arrangement.spacedBy(4.dp)
                                                     ) {
                                                         ForgeSemanticPill(
-                                                            text = "EDITORIAL SERIES · ${load.data.size} GUIDES",
+                                                            text = "EDITORIAL SERIES · ${filteredItems.size} GUIDES",
                                                             accentColor = forge.accentInk,
                                                             containerColor = forge.crimsonDeep.copy(alpha = 0.72f)
                                                         )
@@ -1574,6 +1609,44 @@ fun ForgeLearnTab(
                                                             fontWeight = FontWeight.Bold,
                                                             color = Color.White
                                                         )
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        if (selectedTab == "Articles" && availableCategories.isNotEmpty()) {
+                                            item {
+                                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                    OutlinedTextField(
+                                                        value = searchQuery,
+                                                        onValueChange = { searchQuery = it },
+                                                        singleLine = true,
+                                                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                                                        label = { Text("Search ${load.data.size} articles by muscle, diet or topic") },
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .testTag("learn_articles_search")
+                                                    )
+                                                    Row(
+                                                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                    ) {
+                                                        availableCategories.forEach { cat ->
+                                                            val chipLabel = if (cat == "Saved") {
+                                                                val savedInCat = load.data.count { bookmarkedIds.contains(it.id) }
+                                                                "Saved ($savedInCat)"
+                                                            } else if (cat == "All") {
+                                                                "All (${load.data.size})"
+                                                            } else {
+                                                                cat
+                                                            }
+                                                            FilterChip(
+                                                                selected = articleCategoryFilter == cat,
+                                                                onClick = { articleCategoryFilter = cat },
+                                                                label = { Text(chipLabel, maxLines = 1) },
+                                                                modifier = Modifier.testTag("learn_article_cat_${cat.replace(" ", "_")}")
+                                                            )
+                                                        }
                                                     }
                                                 }
                                             }
@@ -1651,14 +1724,12 @@ fun ForgeLearnTab(
                                             }
                                         }
 
-                                        items(load.data, key = { it.id }) { item ->
+                                        items(filteredItems, key = { it.id }) { item ->
                                             val isSaved = bookmarkedIds.contains(item.id)
                                             LearnArticleCard(
                                                 item = item,
                                                 isBookmarked = isSaved,
-                                                onToggleBookmark = {
-                                                    bookmarkedIds = if (isSaved) bookmarkedIds - item.id else bookmarkedIds + item.id
-                                                },
+                                                onToggleBookmark = { handleToggleBookmark(item.id) },
                                                 onOpenReader = { openedItem = item }
                                             )
                                         }
@@ -1722,13 +1793,21 @@ fun ForgeLearnTab(
         val relatedDemos = remember(currentItem.id, allVerifiedVideos) {
             val haystack = "${currentItem.title} ${currentItem.subtitle} ${currentItem.body}".lowercase()
             when {
-                haystack.contains("chest") || haystack.contains("bench") || haystack.contains("push") ->
+                haystack.contains("chest") || haystack.contains("bench") || haystack.contains("pec") ->
                     allVerifiedVideos.filter { it.section.contains("Chest", true) || it.name.contains("Bench", true) }.take(4)
-                haystack.contains("back") || haystack.contains("row") || haystack.contains("pulldown") ->
+                haystack.contains("back") || haystack.contains("row") || haystack.contains("pulldown") || haystack.contains("lat") ->
                     allVerifiedVideos.filter { it.section.contains("Back", true) }.take(4)
-                haystack.contains("warm") || haystack.contains("mobility") ->
+                haystack.contains("squat") || haystack.contains("leg") || haystack.contains("glute") || haystack.contains("hamstring") || haystack.contains("deadlift") ->
+                    allVerifiedVideos.filter { it.section.contains("Leg", true) || it.muscleGroup.contains("Leg", true) }.take(4)
+                haystack.contains("shoulder") || haystack.contains("delt") || haystack.contains("overhead") || haystack.contains("lateral") ->
+                    allVerifiedVideos.filter { it.section.contains("Shoulder", true) }.take(4)
+                haystack.contains("bicep") || haystack.contains("tricep") || haystack.contains("curl") || haystack.contains("arm") ->
+                    allVerifiedVideos.filter { it.section.contains("Arm", true) || it.name.contains("Curl", true) }.take(4)
+                haystack.contains("core") || haystack.contains("plank") || haystack.contains("abs") || haystack.contains("spine") ->
+                    allVerifiedVideos.filter { it.section.contains("Core", true) }.take(4)
+                haystack.contains("warm") || haystack.contains("mobility") || haystack.contains("stretch") ->
                     allVerifiedVideos.filter { it.isWarmup || it.isCooldown }.take(4)
-                else -> allVerifiedVideos.take(3)
+                else -> allVerifiedVideos.take(4)
             }
         }
         ModalBottomSheet(
@@ -1738,7 +1817,7 @@ fun ForgeLearnTab(
             contentColor = cs.onSurface
         ) {
             val words = currentItem.body.trim().split(Regex("\\s+")).size
-            val readMins = ((words / 180.0).roundToInt()).coerceAtLeast(1)
+            val readMins = currentItem.readMinutes ?: ((words / 180.0).roundToInt()).coerceAtLeast(1)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1757,10 +1836,7 @@ fun ForgeLearnTab(
                         containerColor = forge.amberSoft
                     )
                     IconButton(
-                        onClick = {
-                            val isSaved = bookmarkedIds.contains(currentItem.id)
-                            bookmarkedIds = if (isSaved) bookmarkedIds - currentItem.id else bookmarkedIds + currentItem.id
-                        }
+                        onClick = { handleToggleBookmark(currentItem.id) }
                     ) {
                         Icon(
                             if (bookmarkedIds.contains(currentItem.id)) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
@@ -1777,6 +1853,9 @@ fun ForgeLearnTab(
                 )
                 if (currentItem.subtitle.isNotBlank()) {
                     Text(currentItem.subtitle, style = MaterialTheme.typography.titleSmall, color = forge.accentInk)
+                }
+                if (currentItem.summary.isNotBlank() && currentItem.summary != currentItem.body) {
+                    Text(currentItem.summary, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
                 }
                 if (currentItem.calories != null || currentItem.proteinG != null) {
                     Surface(
@@ -1922,9 +2001,10 @@ private fun LearnArticleCard(
                     )
                 }
             }
-            if (item.body.isNotBlank()) {
+            val cardPreview = item.summary.ifBlank { item.body }
+            if (cardPreview.isNotBlank()) {
                 Text(
-                    item.body,
+                    cardPreview,
                     style = MaterialTheme.typography.bodySmall,
                     color = cs.onSurfaceVariant,
                     maxLines = 3,

@@ -72,4 +72,18 @@ describe('M3 Contracts — Nutrition AI Fail-Closed, Barcode Validation & Media 
     } as never);
     expect(urls?.original).toContain('https://res.cloudinary.com/forge-dev-cloud/video/upload/');
   });
+
+  it('ships at least 100 unique editorial articles with structured sections in LEARN_CATALOG_ARTICLES', () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { LEARN_CATALOG_ARTICLES } = require('../../prisma/learn-catalog');
+    expect(Array.isArray(LEARN_CATALOG_ARTICLES)).toBe(true);
+    expect(LEARN_CATALOG_ARTICLES.length).toBeGreaterThanOrEqual(100);
+    const uniqueTitles = new Set(LEARN_CATALOG_ARTICLES.map((a: { title: string }) => a.title.trim()));
+    expect(uniqueTitles.size).toBe(LEARN_CATALOG_ARTICLES.length);
+    for (const article of LEARN_CATALOG_ARTICLES) {
+      expect(article.summary.length).toBeGreaterThan(20);
+      expect(article.body).toContain('## Overview');
+      expect(article.body).toContain('## Key Takeaways');
+    }
+  });
 });

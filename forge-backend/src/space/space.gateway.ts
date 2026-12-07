@@ -92,6 +92,17 @@ export class SpaceGateway implements OnGatewayConnection {
     });
   }
 
+  emitReaction(updated: SpaceMessage) {
+    void this.emitToSessions(updated.senderId, 'message:reaction', {
+      id: updated.id,
+      reactionsJson: updated.reactionsJson,
+    });
+    void this.emitToSessions(updated.receiverId, 'message:reaction', {
+      id: updated.id,
+      reactionsJson: updated.reactionsJson,
+    });
+  }
+
   @SubscribeMessage('typing')
   async handleTyping(
     @ConnectedSocket() client: Socket,

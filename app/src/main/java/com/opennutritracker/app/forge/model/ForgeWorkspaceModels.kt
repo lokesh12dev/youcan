@@ -176,7 +176,9 @@ data class SpaceMessageItem(
     val body: String,
     val createdAt: String,
     val readAt: String? = null,
-    val metadataJson: String? = null
+    val metadataJson: String? = null,
+    val replyToMessageId: String? = null,
+    val reactionsJson: String? = null
 )
 
 data class OwnerBranchSummary(
@@ -467,7 +469,9 @@ object ForgeWorkspaceParser {
             body = obj.str("body"),
             createdAt = obj.str("createdAt"),
             readAt = obj.optStr("readAt"),
-            metadataJson = obj.optStr("metadataJson")
+            metadataJson = obj.optStr("metadataJson"),
+            replyToMessageId = obj.optStr("replyToMessageId"),
+            reactionsJson = obj.optStr("reactionsJson")
         )
 
     fun parseOwnerContext(raw: String): List<OwnerWorkspaceContextItem> {

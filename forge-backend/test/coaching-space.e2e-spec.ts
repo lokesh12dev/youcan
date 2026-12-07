@@ -99,6 +99,68 @@ describe('Private coaching workspace', () => {
     expect(read.status).toBe(201);
     expect((await request(readPath, member.token, {})).body.readAt).toBe(read.body.readAt);
 
+    // Reactions, quoted replies, attachments & in-thread search
+    const react1 = await request(`/space/messages/${allocated.body.id}/react`, member.token, { emoji: '🔥' });
+    expect(react1.status).toBe(201);
+    expect(react1.body.reactionsJson).toContain('🔥');
+    expect((await request(`/space/messages/${allocated.body.id}/react`, independent.token, { emoji: '🔥' })).status).toBe(404);
+
+    const quoted = await request('/space/messages', member.token, {
+      receiverId: trainer.id,
+      gymId: gym.id,
+      type: 'TEXT',
+      body: 'Starting tempo sets tonight',
+      replyToMessageId: allocated.body.id,
+    });
+    expect(quoted.status).toBe(201);
+    expect(quoted.body.replyToMessageId).toBe(allocated.body.id);
+
+    const pdfBytes = Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n');
+    const docUp = await request('/space/attachments', trainer.token, {
+      receiverId: member.id,
+      gymId: gym.id,
+      kind: 'DOCUMENT',
+      filename: 'deload-protocol.pdf',
+      mimeType: 'application/pdf',
+      contentBase64: pdfBytes.toString('base64'),
+      caption: 'Week 4 Deload Plan',
+    });
+    expect(docUp.status).toBe(201);
+    expect(docUp.body.message.type).toBe('DOCUMENT');
+
+    const voiceUp = await request('/space/attachments', trainer.token, {
+      receiverId: member.id,
+      gymId: gym.id,
+      kind: 'VOICE_NOTE',
+      filename: 'coach-cue.m4a',
+      mimeType: 'audio/m4a',
+      contentBase64: Buffer.from('M4A_AUDIO_SAMPLE_FRAME_BYTES').toString('base64'),
+      durationSec: 12,
+    });
+    expect(voiceUp.status).toBe(201);
+    expect(voiceUp.body.message.type).toBe('VOICE_NOTE');
+
+    const dlDocRes = await fetch(`${baseUrl}/space/attachments/${docUp.body.attachment.id}`, {
+      headers: { Authorization: `Bearer ${member.token}` },
+    });
+    expect(dlDocRes.status).toBe(200);
+    expect(dlDocRes.headers.get('content-type')).toContain('application/pdf');
+
+    const dlVoiceRange = await fetch(`${baseUrl}/space/attachments/${voiceUp.body.attachment.id}`, {
+      headers: { Authorization: `Bearer ${member.token}`, Range: 'bytes=0-7' },
+    });
+    expect(dlVoiceRange.status).toBe(206);
+
+    const dlOutsider = await fetch(`${baseUrl}/space/attachments/${docUp.body.attachment.id}`, {
+      headers: { Authorization: `Bearer ${independent.token}` },
+    });
+    expect(dlOutsider.status).toBe(404);
+
+    const searchHits = await request(`${path}&search=Deload`, member.token);
+    expect(searchHits.status).toBe(200);
+    expect(searchHits.body.length).toBeGreaterThanOrEqual(1);
+    expect(searchHits.body.every((m: { body: string }) => m.body.includes('Deload'))).toBe(true);
+
     await prisma.gymMembership.update({
       where: { id: membership.id }, data: { expiresAt: new Date(0) },
     });

@@ -504,7 +504,11 @@ fun ForgeClientInboxScreen(
     onSendRichMessage: (String, String, String, String?) -> Unit,
     onShareFoodSummary: (String, String) -> Unit,
     onUploadCoachingPhoto: (Uri, String) -> Unit,
-    mediaOkHttpClient: OkHttpClient?
+    mediaOkHttpClient: OkHttpClient?,
+    onReactToMessage: (String, String) -> Unit = { _, _ -> },
+    onUploadSpaceFile: (Uri, String, String) -> Unit = { _, _, _ -> },
+    onSendVoiceNote: (String, ByteArray, Int) -> Unit = { _, _, _ -> },
+    onSearchMessages: (String, String) -> Unit = { _, _ -> }
 ) {
     val forge = LocalForgeColors.current
     val cs = MaterialTheme.colorScheme
@@ -556,7 +560,11 @@ fun ForgeClientInboxScreen(
                         onUploadCoachingPhoto = onUploadCoachingPhoto,
                         onAcceptInvite = onAcceptMemberInvite,
                         onRefresh = onRefresh,
-                        mediaOkHttpClient = mediaOkHttpClient
+                        mediaOkHttpClient = mediaOkHttpClient,
+                        onReactToMessage = onReactToMessage,
+                        onUploadSpaceFile = onUploadSpaceFile,
+                        onSendVoiceNote = onSendVoiceNote,
+                        onSearchMessages = onSearchMessages
                     )
                 }
             }
@@ -970,7 +978,11 @@ fun ForgeTrainerInboxScreen(
     onShareFoodSummary: (String, String) -> Unit,
     onUploadCoachingPhoto: (Uri, String) -> Unit,
     onRefresh: () -> Unit,
-    mediaOkHttpClient: OkHttpClient?
+    mediaOkHttpClient: OkHttpClient?,
+    onReactToMessage: (String, String) -> Unit = { _, _ -> },
+    onUploadSpaceFile: (Uri, String, String) -> Unit = { _, _, _ -> },
+    onSendVoiceNote: (String, ByteArray, Int) -> Unit = { _, _, _ -> },
+    onSearchMessages: (String, String) -> Unit = { _, _ -> }
 ) {
     val forge = LocalForgeColors.current
     val cs = MaterialTheme.colorScheme
@@ -1043,7 +1055,11 @@ fun ForgeTrainerInboxScreen(
                         onShareFoodSummary = onShareFoodSummary,
                         onUploadCoachingPhoto = onUploadCoachingPhoto,
                         onRefreshMessages = { onSelectPeer(activePeer.clientId) },
-                        mediaOkHttpClient = mediaOkHttpClient
+                        mediaOkHttpClient = mediaOkHttpClient,
+                        onReactToMessage = onReactToMessage,
+                        onUploadSpaceFile = onUploadSpaceFile,
+                        onSendVoiceNote = onSendVoiceNote,
+                        onSearchMessages = onSearchMessages
                     )
                 }
             }

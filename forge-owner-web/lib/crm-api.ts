@@ -174,6 +174,7 @@ export const crmApi = {
       tags: Array<{ id: string; code: string; label: string; colorHex: string }>;
       sources: Array<{ id: string; code: string; name: string; category: string }>;
       customFields: Array<{ id: string; targetEntity: string; fieldKey: string; label: string; fieldType: string }>;
+      savedViews?: Array<{ id: string; name: string; entityType: string; filterJson: string }>;
     }>(`/owner/organizations/${orgId}/crm/config`);
   },
   getBoard(
@@ -468,5 +469,58 @@ export const crmApi = {
       `/owner/organizations/${orgId}/crm/leads/${leadId}/tags/${tagId}`,
       { method: 'POST', body: {} },
     );
+  },
+  createPipeline(
+    orgId: string,
+    body: { code: string; name: string; description?: string; branchId?: string; isDefault?: boolean },
+  ) {
+    return bffRequest(`/owner/organizations/${orgId}/crm/pipelines`, { method: 'POST', body });
+  },
+  updateStage(
+    orgId: string,
+    stageId: string,
+    body: { name?: string; colorHex?: string; isWonStage?: boolean; isLostStage?: boolean; isArchived?: boolean },
+  ) {
+    return bffRequest(`/owner/organizations/${orgId}/crm/stages/${stageId}`, { method: 'PATCH', body });
+  },
+  reorderStages(orgId: string, pipelineId: string, stageIds: string[]) {
+    return bffRequest(`/owner/organizations/${orgId}/crm/pipelines/${pipelineId}/reorder`, {
+      method: 'POST',
+      body: { stageIds },
+    });
+  },
+  upsertCustomField(
+    orgId: string,
+    body: {
+      targetEntity: 'LEAD' | 'CONTACT' | 'DEAL';
+      fieldKey: string;
+      label: string;
+      fieldType: 'TEXT' | 'NUMBER' | 'DATE' | 'SELECT' | 'BOOLEAN';
+      options?: string[];
+      isRequired?: boolean;
+    },
+  ) {
+    return bffRequest(`/owner/organizations/${orgId}/crm/custom-fields`, { method: 'POST', body });
+  },
+  setCustomFieldValues(
+    orgId: string,
+    body: { entityType: 'LEAD' | 'CONTACT' | 'DEAL'; entityId: string; values: Record<string, unknown> },
+  ) {
+    return bffRequest(`/owner/organizations/${orgId}/crm/custom-fields/values`, { method: 'PUT', body });
+  },
+  createSavedView(
+    orgId: string,
+    body: { name: string; entityType: 'LEADS' | 'CONTACTS' | 'DEALS'; filterJson: Record<string, unknown>; isShared?: boolean },
+  ) {
+    return bffRequest(`/owner/organizations/${orgId}/crm/saved-views`, { method: 'POST', body });
+  },
+  bulkAssignLeads(orgId: string, leadIds: string[], assignedToUserId: string) {
+    return bffRequest(`/owner/organizations/${orgId}/crm/leads/bulk-assign`, {
+      method: 'POST',
+      body: { leadIds, assignedToUserId },
+    });
+  },
+  createLeadSource(orgId: string, body: { code: string; name: string; channelHint?: string }) {
+    return bffRequest(`/owner/organizations/${orgId}/crm/sources`, { method: 'POST', body });
   },
 };

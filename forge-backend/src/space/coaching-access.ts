@@ -3,7 +3,7 @@ import { PrismaService } from '../prisma/prisma.service';
 
 export const SPACE_MESSAGE_TYPES = [
   'TEXT', 'WORKOUT_CARD', 'DIET_CARD', 'VIDEO_CARD', 'ARTICLE_CARD',
-  'MEAL_PHOTO', 'CHECKIN', 'FORM_CLIP',
+  'MEAL_PHOTO', 'CHECKIN', 'FORM_CLIP', 'VOICE_NOTE', 'DOCUMENT', 'VIDEO',
 ];
 
 export function activeCoachingMembership(): Prisma.GymMembershipWhereInput {

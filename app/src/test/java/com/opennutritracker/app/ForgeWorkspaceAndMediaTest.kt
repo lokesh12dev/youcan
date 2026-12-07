@@ -294,6 +294,12 @@ class ForgeWorkspaceAndMediaTest {
         assertEquals(90, handoff.expiresInSeconds)
         assertEquals("http://127.0.0.1:3100/handoff?code=handoff_abc123", handoff.handoffUrl)
 
+        val (verifier, challenge) = ForgeWorkspaceApi.createPkcePair()
+        assertTrue(verifier.length >= 43)
+        assertTrue(challenge.length >= 43)
+        val bound = ForgeWorkspaceApi.bindHandoffPkceFragment(handoff, verifier)
+        assertEquals("http://127.0.0.1:3100/handoff?code=handoff_abc123#v=$verifier", bound.handoffUrl)
+
         val flatDashboardJson = """
             {
               "assignedClientsCount": 4,
@@ -309,5 +315,30 @@ class ForgeWorkspaceAndMediaTest {
         assertEquals(3, dashboard.activeClientsLast7Days)
         assertEquals(2, dashboard.unreadMessagesCount)
         assertEquals(18, dashboard.totalAvailablePtCredits)
+    }
+
+    @Test
+    fun parseSpaceMessage_preservesRepliesReactionsAndAttachmentMetadata() {
+        val raw = """
+            [
+              {
+                "id": "msg_vn_1",
+                "senderId": "u_tr",
+                "receiverId": "u_cli",
+                "type": "VOICE_NOTE",
+                "body": "Voice Note (14s)",
+                "createdAt": "2026-12-07T05:00:00Z",
+                "readAt": null,
+                "replyToMessageId": "msg_prev_9",
+                "reactionsJson": "[{\"userId\":\"u_cli\",\"emoji\":\"🔥\"}]",
+                "metadataJson": "{\"attachmentId\":\"att_1\",\"downloadPath\":\"/api/v1/space/attachments/att_1\",\"durationSec\":14}"
+              }
+            ]
+        """.trimIndent()
+        val parsed = com.opennutritracker.app.forge.model.ForgeWorkspaceParser.parseSpaceMessages(raw)
+        assertEquals(1, parsed.size)
+        assertEquals("VOICE_NOTE", parsed[0].type)
+        assertEquals("msg_prev_9", parsed[0].replyToMessageId)
+        assertTrue(parsed[0].reactionsJson?.contains("🔥") == true)
     }
 }

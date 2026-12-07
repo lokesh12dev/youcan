@@ -17,9 +17,16 @@ export async function POST(req: NextRequest) {
   }
 
   const code = typeof body.code === 'string' ? body.code.trim() : '';
+  const codeVerifier = typeof body.codeVerifier === 'string' ? body.codeVerifier.trim() : '';
   if (!code || code.length < 16) {
     return NextResponse.json(
       { message: 'Missing or invalid handoff authorization code.' },
+      { status: 400 },
+    );
+  }
+  if (!codeVerifier || !/^[A-Za-z0-9\-_]{43,128}$/.test(codeVerifier)) {
+    return NextResponse.json(
+      { message: 'Missing or invalid PKCE codeVerifier binding.' },
       { status: 400 },
     );
   }
@@ -38,9 +45,7 @@ export async function POST(req: NextRequest) {
     body: JSON.stringify({
       code,
       redirectOrigin,
-      ...(typeof body.codeVerifier === 'string' && body.codeVerifier
-        ? { codeVerifier: body.codeVerifier }
-        : {}),
+      codeVerifier,
     }),
     cache: 'no-store',
   });

@@ -633,4 +633,106 @@ export const communicationApi = {
       { method: 'DELETE' },
     );
   },
+  listKnowledge(orgId: string, branchId?: string) {
+    return bffRequest<{
+      entries: Array<{
+        id: string;
+        branchId: string | null;
+        category: string;
+        title: string;
+        contentText: string;
+        keywordsJson: string | null;
+        isActive: boolean;
+        updatedAt: string;
+      }>;
+    }>(`/owner/organizations/${orgId}/communication/knowledge${buildQs({ branchId })}`);
+  },
+  upsertKnowledge(
+    orgId: string,
+    body: {
+      entryId?: string;
+      branchId?: string;
+      category: 'PRICING' | 'TIMINGS' | 'POLICIES' | 'TRIALS' | 'FAQ';
+      title: string;
+      contentText: string;
+      keywords?: string[];
+      isActive?: boolean;
+    },
+  ) {
+    return bffRequest(`/owner/organizations/${orgId}/communication/knowledge`, {
+      method: 'POST',
+      body,
+    });
+  },
+  deleteKnowledge(orgId: string, entryId: string) {
+    return bffRequest<{ deleted: boolean; entryId: string }>(
+      `/owner/organizations/${orgId}/communication/knowledge/${entryId}`,
+      { method: 'DELETE' },
+    );
+  },
+  suggestGroundedReply(orgId: string, conversationId: string, promptHint?: string) {
+    return bffRequest<{
+      draftText: string;
+      groundedSources: Array<{ type: 'KB' | 'PLAN' | 'BRANCH'; title: string; snippet: string }>;
+      isStrictlyGrounded: boolean;
+      analyzedQuery: string;
+    }>(`/owner/organizations/${orgId}/communication/conversations/${conversationId}/suggest-reply`, {
+      method: 'POST',
+      body: { promptHint },
+    });
+  },
+  listTickets(orgId: string, params: { status?: string; conversationId?: string; contactId?: string } = {}) {
+    return bffRequest<{
+      tickets: Array<{
+        id: string;
+        branchId: string | null;
+        ticketNumber: string;
+        conversationId: string | null;
+        contactId: string | null;
+        customerId: string | null;
+        subject: string;
+        category: string;
+        priority: string;
+        status: string;
+        assignedToUserId: string | null;
+        resolutionNote: string | null;
+        slaDueAt: string | null;
+        resolvedAt: string | null;
+        createdAt: string;
+      }>;
+    }>(`/owner/organizations/${orgId}/communication/tickets${buildQs(params)}`);
+  },
+  createTicket(
+    orgId: string,
+    body: {
+      branchId?: string;
+      conversationId?: string;
+      contactId?: string;
+      customerId?: string;
+      subject: string;
+      category?: 'BILLING' | 'MEMBERSHIP' | 'FACILITY' | 'APP_ACCESS' | 'GENERAL';
+      priority?: 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT';
+      assignedToUserId?: string;
+    },
+  ) {
+    return bffRequest(`/owner/organizations/${orgId}/communication/tickets`, {
+      method: 'POST',
+      body,
+    });
+  },
+  updateTicket(
+    orgId: string,
+    ticketId: string,
+    body: {
+      status?: 'OPEN' | 'IN_PROGRESS' | 'WAITING_MEMBER' | 'RESOLVED' | 'CLOSED';
+      priority?: 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT';
+      assignedToUserId?: string;
+      resolutionNote?: string;
+    },
+  ) {
+    return bffRequest(`/owner/organizations/${orgId}/communication/tickets/${ticketId}`, {
+      method: 'PATCH',
+      body,
+    });
+  },
 };

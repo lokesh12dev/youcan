@@ -169,7 +169,8 @@ data class ForgeUiState(
     val ownerHrmsSnapshot: OwnerHrmsSnapshot? = null,
     val ownerAiReply: OwnerExecutiveAiReply? = null,
     val customExercises: List<ExerciseCatalogEntry> = emptyList(),
-    val favoriteGymIds: Set<String> = emptySet()
+    val favoriteGymIds: Set<String> = emptySet(),
+    val learnBookmarkIds: Set<String> = emptySet()
 )
 
 class ForgeViewModel(application: Application) : AndroidViewModel(application) {
@@ -820,6 +821,7 @@ class ForgeViewModel(application: Application) : AndroidViewModel(application) {
         val savedGroceryChecks = storage.loadCheckedGroceries(session.userId)
         val savedCustomExercises = storage.loadCustomExercises(session.userId)
         val savedFavoriteGyms = storage.loadFavoriteGyms(session.userId)
+        val savedLearnBookmarks = storage.loadLearnBookmarks(session.userId)
         _state.update {
             it.copy(
                 workouts = cachedWorkouts,
@@ -832,6 +834,7 @@ class ForgeViewModel(application: Application) : AndroidViewModel(application) {
                 checkedGroceryKeys = savedGroceryChecks,
                 customExercises = savedCustomExercises,
                 favoriteGymIds = savedFavoriteGyms,
+                learnBookmarkIds = savedLearnBookmarks,
                 personalRecords = ForgeWorkoutAnalytics.computePersonalRecords(cachedWorkouts)
             )
         }
@@ -2084,12 +2087,21 @@ class ForgeViewModel(application: Application) : AndroidViewModel(application) {
         sendRichSpaceMessage(peerId, body, type, null)
     }
 
-    fun sendRichSpaceMessage(peerId: String, body: String, type: String = "TEXT", metadataJson: String? = null) {
+    fun sendRichSpaceMessage(
+        peerId: String,
+        body: String,
+        type: String = "TEXT",
+        metadataJson: String? = null,
+        replyToMessageId: String? = null
+    ) {
         if (body.isBlank()) return
         val cleaned = body.trim()
+        val inferredReplyId = replyToMessageId ?: runCatching {
+            metadataJson?.takeIf { it.isNotBlank() }?.let { JSONObject(it).optString("replyToId").takeIf(String::isNotBlank) }
+        }.getOrNull()
         viewModelScope.launch {
             try {
-                val sent = workspaceApi.sendSpaceMessage(peerId, cleaned, type, metadataJson)
+                val sent = workspaceApi.sendSpaceMessage(peerId, cleaned, type, metadataJson, inferredReplyId)
                 _state.update {
                     it.copy(
                         spaceMessages = (it.spaceMessages + sent).distinctBy { m -> m.id },
@@ -2104,6 +2116,87 @@ class ForgeViewModel(application: Application) : AndroidViewModel(application) {
                         lastFailedSpaceMessage = Triple(peerId, cleaned, type)
                     )
                 }
+            }
+        }
+    }
+
+    fun reactToSpaceMessage(messageId: String, emoji: String) {
+        viewModelScope.launch {
+            try {
+                val updated = workspaceApi.toggleSpaceReaction(messageId, emoji)
+                _state.update { cur ->
+                    cur.copy(
+                        spaceMessages = cur.spaceMessages.map { m -> if (m.id == updated.id) updated else m }
+                    )
+                }
+            } catch (e: ForgeApiException) {
+                _state.update { it.copy(workspaceActionMessage = e.message) }
+            }
+        }
+    }
+
+    fun searchSpaceMessages(peerId: String, query: String) {
+        viewModelScope.launch {
+            try {
+                val found = workspaceApi.fetchSpaceMessages(peerId, query.ifBlank { null })
+                _state.update { it.copy(spaceMessages = found, workspaceActionMessage = null) }
+            } catch (e: ForgeApiException) {
+                _state.update { it.copy(workspaceActionMessage = e.message) }
+            }
+        }
+    }
+
+    fun uploadSpaceAttachmentUri(uri: android.net.Uri, peerId: String, kind: String) {
+        viewModelScope.launch {
+            try {
+                val resolver = getApplication<Application>().contentResolver
+                val mime = resolver.getType(uri) ?: when (kind) {
+                    "DOCUMENT" -> "application/pdf"
+                    "VOICE_NOTE" -> "audio/m4a"
+                    else -> "image/jpeg"
+                }
+                val bytes = resolver.openInputStream(uri)?.use { it.readBytes() }
+                    ?: throw ForgeApiException(400, "Unable to read selected file.")
+                val ext = when {
+                    mime.contains("pdf") -> "pdf"
+                    mime.contains("png") -> "png"
+                    mime.contains("webp") -> "webp"
+                    mime.contains("audio") -> "m4a"
+                    else -> "jpg"
+                }
+                val filename = "coaching-${System.currentTimeMillis()}.$ext"
+                val sent = workspaceApi.uploadSpaceAttachment(peerId, kind, filename, mime, bytes)
+                _state.update {
+                    it.copy(
+                        spaceMessages = (it.spaceMessages + sent).distinctBy { m -> m.id },
+                        workspaceActionMessage = "Shared ${kind.lowercase().replace('_', ' ')} securely."
+                    )
+                }
+            } catch (e: ForgeApiException) {
+                _state.update { it.copy(workspaceActionMessage = e.message) }
+            }
+        }
+    }
+
+    fun uploadSpaceVoiceNote(peerId: String, bytes: ByteArray, durationSec: Int) {
+        viewModelScope.launch {
+            try {
+                val sent = workspaceApi.uploadSpaceAttachment(
+                    receiverId = peerId,
+                    kind = "VOICE_NOTE",
+                    filename = "voice-${System.currentTimeMillis()}.m4a",
+                    mimeType = "audio/m4a",
+                    bytes = bytes,
+                    durationSec = durationSec.coerceAtLeast(1)
+                )
+                _state.update {
+                    it.copy(
+                        spaceMessages = (it.spaceMessages + sent).distinctBy { m -> m.id },
+                        workspaceActionMessage = "Voice note sent (${durationSec}s)."
+                    )
+                }
+            } catch (e: ForgeApiException) {
+                _state.update { it.copy(workspaceActionMessage = e.message) }
             }
         }
     }
@@ -2306,6 +2399,14 @@ class ForgeViewModel(application: Application) : AndroidViewModel(application) {
         val updated = if (gymId in cur) cur - gymId else cur + gymId
         _state.update { it.copy(favoriteGymIds = updated) }
         viewModelScope.launch { storage.saveFavoriteGyms(session.userId, updated) }
+    }
+
+    fun toggleLearnBookmark(articleId: String) {
+        val session = _state.value.session ?: return
+        val cur = _state.value.learnBookmarkIds
+        val updated = if (articleId in cur) cur - articleId else cur + articleId
+        _state.update { it.copy(learnBookmarkIds = updated) }
+        viewModelScope.launch { storage.saveLearnBookmarks(session.userId, updated) }
     }
 
     // --- Clerk Authentication Dev-Mode Exchange & Account Linking ---

@@ -599,8 +599,8 @@ export class AuthService {
       );
     }
     const targetOrigin = this.resolveValidatedOwnerOrigin(dto.redirectOrigin);
-    if (dto.codeChallenge && !/^[A-Za-z0-9\-_]{43,128}$/.test(dto.codeChallenge)) {
-      throw new BadRequestException('Invalid PKCE codeChallenge format.');
+    if (!dto.codeChallenge || !/^[A-Za-z0-9\-_]{43,128}$/.test(dto.codeChallenge)) {
+      throw new BadRequestException('Valid PKCE S256 codeChallenge is required.');
     }
 
     const rawCode = crypto.randomBytes(32).toString('base64url');
@@ -612,7 +612,7 @@ export class AuthService {
         codeHash,
         userId,
         targetOrigin,
-        codeChallenge: dto.codeChallenge ?? null,
+        codeChallenge: dto.codeChallenge,
         expiresAt,
       },
     });
@@ -640,17 +640,20 @@ export class AuthService {
     if (record.targetOrigin !== targetOrigin) {
       throw new ForbiddenException('Handoff origin mismatch.');
     }
-    if (record.codeChallenge) {
-      if (!dto.codeVerifier) {
-        throw new UnauthorizedException('PKCE codeVerifier is required.');
-      }
-      const computed = crypto
-        .createHash('sha256')
-        .update(dto.codeVerifier)
-        .digest('base64url');
-      if (computed !== record.codeChallenge) {
-        throw new UnauthorizedException('Invalid PKCE codeVerifier.');
-      }
+    if (!record.codeChallenge || !dto.codeVerifier) {
+      throw new UnauthorizedException('PKCE codeVerifier binding is required.');
+    }
+    const computed = crypto
+      .createHash('sha256')
+      .update(dto.codeVerifier)
+      .digest('base64url');
+    const expectedBuf = Buffer.from(record.codeChallenge);
+    const computedBuf = Buffer.from(computed);
+    if (
+      expectedBuf.length !== computedBuf.length ||
+      !crypto.timingSafeEqual(expectedBuf, computedBuf)
+    ) {
+      throw new UnauthorizedException('Invalid PKCE codeVerifier.');
     }
 
     const consumed = await this.prisma.webHandoffCode.updateMany({

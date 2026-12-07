@@ -20,8 +20,20 @@ import {
   QueueConsentSlaPanel,
   WorkflowsPanel,
 } from '@/components/communication/CampaignsWorkflowsQueuePanels';
+import {
+  KnowledgeAiPanel,
+  SupportTicketsPanel,
+} from '@/components/communication/WacrmKnowledgeTicketsPanels';
 
-type InboxSection = 'INBOX' | 'CHANNELS' | 'TEMPLATES' | 'CAMPAIGNS' | 'WORKFLOWS' | 'QUEUE_SLA';
+type InboxSection =
+  | 'INBOX'
+  | 'CHANNELS'
+  | 'TEMPLATES'
+  | 'CAMPAIGNS'
+  | 'WORKFLOWS'
+  | 'KNOWLEDGE'
+  | 'TICKETS'
+  | 'QUEUE_SLA';
 
 export default function BusinessInboxPage() {
   const {
@@ -50,6 +62,12 @@ export default function BusinessInboxPage() {
   const [consentData, setConsentData] = useState<Awaited<ReturnType<typeof communicationApi.listConsent>> | null>(null);
   const [analyticsData, setAnalyticsData] = useState<Awaited<ReturnType<typeof communicationApi.getAnalytics>> | null>(null);
   const [staffMembers, setStaffMembers] = useState<OrgMembershipDto[]>([]);
+  const [knowledgeEntries, setKnowledgeEntries] = useState<
+    Awaited<ReturnType<typeof communicationApi.listKnowledge>>['entries']
+  >([]);
+  const [supportTickets, setSupportTickets] = useState<
+    Awaited<ReturnType<typeof communicationApi.listTickets>>['tickets']
+  >([]);
   const [lastPollAt, setLastPollAt] = useState<string>(new Date().toISOString());
 
   const loadAll = useCallback(async () => {
@@ -57,12 +75,14 @@ export default function BusinessInboxPage() {
     setLoading(true);
     setErrorText(null);
     try {
-      const [ch, tpl, cmp, qd, cs] = await Promise.all([
+      const [ch, tpl, cmp, qd, cs, kb, tkt] = await Promise.all([
         communicationApi.listChannels(activeOrgId),
         communicationApi.listTemplates(activeOrgId),
         communicationApi.listCampaigns(activeOrgId, activeBranchId || undefined),
         communicationApi.listQueue(activeOrgId, activeBranchId || undefined),
         communicationApi.listConsent(activeOrgId),
+        communicationApi.listKnowledge(activeOrgId, activeBranchId || undefined).catch(() => ({ entries: [] })),
+        communicationApi.listTickets(activeOrgId).catch(() => ({ tickets: [] })),
       ]);
       setChannelsOverview(ch);
       setTemplates(tpl.templates);
@@ -70,6 +90,8 @@ export default function BusinessInboxPage() {
       setCampaigns(cmp.campaigns);
       setQueueData(qd);
       setConsentData(cs);
+      setKnowledgeEntries(kb.entries);
+      setSupportTickets(tkt.tickets);
 
       if (hasPermission('AUTOMATION_READ')) {
         const wf = await communicationApi.listWorkflows(activeOrgId, activeBranchId || undefined);
@@ -190,6 +212,8 @@ export default function BusinessInboxPage() {
                 ['TEMPLATES', `Templates (${templates.length})`],
                 ['CAMPAIGNS', `Campaigns (${campaigns.length})`],
                 ['WORKFLOWS', `Automation (${workflowsData.workflows.length})`],
+                ['KNOWLEDGE', `Knowledge & AI (${knowledgeEntries.length})`],
+                ['TICKETS', `Tickets (${supportTickets.length})`],
                 ['QUEUE_SLA', `Queue, Consent & SLA (${queueData?.jobs.length ?? 0})`],
               ] as const
             ).map(([id, label]) => (
@@ -225,6 +249,7 @@ export default function BusinessInboxPage() {
               canResolve={hasPermission('INBOX_RESOLVE')}
               canSendFinancial={hasPermission('INVOICE_WHATSAPP_SEND')}
               pushToast={pushToast}
+              onTicketCreated={() => void loadAll()}
             />
           ) : null}
 
@@ -275,6 +300,28 @@ export default function BusinessInboxPage() {
               workflows={workflowsData.workflows}
               executions={workflowsData.executions}
               canApprove={hasPermission('AUTOMATION_APPROVE')}
+              onRefresh={() => void loadAll()}
+              pushToast={pushToast}
+            />
+          ) : null}
+
+          {section === 'KNOWLEDGE' ? (
+            <KnowledgeAiPanel
+              orgId={activeOrgId}
+              branches={branches}
+              entries={knowledgeEntries}
+              canManage={hasPermission('INBOX_WRITE')}
+              onRefresh={() => void loadAll()}
+              pushToast={pushToast}
+            />
+          ) : null}
+
+          {section === 'TICKETS' ? (
+            <SupportTicketsPanel
+              orgId={activeOrgId}
+              tickets={supportTickets}
+              staffMembers={staffMembers}
+              canWrite={hasPermission('INBOX_WRITE')}
               onRefresh={() => void loadAll()}
               pushToast={pushToast}
             />

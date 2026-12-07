@@ -491,7 +491,7 @@ export function ToastViewport({
       style={{
         position: 'fixed',
         right: 20,
-        bottom: 20,
+        top: 68,
         zIndex: 120,
         display: 'flex',
         flexDirection: 'column',

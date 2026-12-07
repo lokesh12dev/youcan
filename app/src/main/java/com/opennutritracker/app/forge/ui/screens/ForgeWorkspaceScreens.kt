@@ -1,6 +1,12 @@
 package com.opennutritracker.app.forge.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.media.MediaPlayer
+import android.media.MediaRecorder
 import android.net.Uri
+import android.os.Build
+import androidx.core.content.ContextCompat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -32,16 +38,22 @@ import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.Business
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.FitnessCenter
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayCircleOutline
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Restaurant
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.VideocamOff
@@ -67,10 +79,17 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import org.json.JSONArray
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -375,7 +394,11 @@ internal fun ClientMemberPortalSection(
     onUploadCoachingPhoto: (Uri, String) -> Unit,
     onAcceptInvite: (String) -> Unit,
     onRefresh: () -> Unit,
-    mediaOkHttpClient: OkHttpClient? = null
+    mediaOkHttpClient: OkHttpClient? = null,
+    onReactToMessage: (String, String) -> Unit = { _, _ -> },
+    onUploadSpaceFile: (Uri, String, String) -> Unit = { _, _, _ -> },
+    onSendVoiceNote: (String, ByteArray, Int) -> Unit = { _, _, _ -> },
+    onSearchMessages: (String, String) -> Unit = { _, _ -> }
 ) {
     val cs = MaterialTheme.colorScheme
     val forge = LocalForgeColors.current
@@ -584,7 +607,11 @@ internal fun ClientMemberPortalSection(
                 onShareFoodSummary = onShareFoodSummary,
                 onUploadCoachingPhoto = onUploadCoachingPhoto,
                 onRefreshMessages = { onSelectCoachPeer(activeCoach.trainerId) },
-                mediaOkHttpClient = mediaOkHttpClient
+                mediaOkHttpClient = mediaOkHttpClient,
+                onReactToMessage = onReactToMessage,
+                onUploadSpaceFile = onUploadSpaceFile,
+                onSendVoiceNote = onSendVoiceNote,
+                onSearchMessages = onSearchMessages
             )
         }
 
@@ -725,24 +752,95 @@ internal fun ForgeSpaceCoachingChatCard(
     onShareFoodSummary: (String, String) -> Unit,
     onUploadCoachingPhoto: (Uri, String) -> Unit,
     onRefreshMessages: () -> Unit,
-    mediaOkHttpClient: OkHttpClient? = null
+    mediaOkHttpClient: OkHttpClient? = null,
+    onReactToMessage: (String, String) -> Unit = { _, _ -> },
+    onUploadSpaceFile: (Uri, String, String) -> Unit = { _, _, _ -> },
+    onSendVoiceNote: (String, ByteArray, Int) -> Unit = { _, _, _ -> },
+    onSearchMessages: (String, String) -> Unit = { _, _ -> }
 ) {
     val cs = MaterialTheme.colorScheme
     val forge = LocalForgeColors.current
+    val context = LocalContext.current
     var draftMessage by remember { mutableStateOf("") }
+    var threadSearchQuery by remember { mutableStateOf("") }
+    var showSearchBar by remember { mutableStateOf(false) }
     var replyToMessage by remember { mutableStateOf<SpaceMessageItem?>(null) }
     var showFoodShareConsent by remember { mutableStateOf(false) }
     var foodShareNote by remember { mutableStateOf("") }
     var showExercisePicker by remember { mutableStateOf(false) }
     var exerciseQuery by remember { mutableStateOf("") }
     var playingExercise by remember { mutableStateOf<ExerciseCatalogEntry?>(null) }
+    var recordingVoice by remember { mutableStateOf(false) }
+    var recordingStartedMs by remember { mutableStateOf(0L) }
+    var activeRecorder by remember { mutableStateOf<MediaRecorder?>(null) }
+    var activeVoiceFile by remember { mutableStateOf<File?>(null) }
+    var micNotice by remember { mutableStateOf<String?>(null) }
     val catalog = (state.exercisesState as? LoadState.Success)?.data.orEmpty()
+
+    DisposableEffect(Unit) {
+        onDispose {
+            runCatching { activeRecorder?.release() }
+        }
+    }
+
+    fun beginVoiceRecording() {
+        runCatching {
+            val outFile = File(context.cacheDir, "voice_note_${System.currentTimeMillis()}.m4a")
+            @Suppress("DEPRECATION")
+            val rec = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) MediaRecorder(context) else MediaRecorder()
+            rec.setAudioSource(MediaRecorder.AudioSource.MIC)
+            rec.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            rec.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+            rec.setOutputFile(outFile.absolutePath)
+            rec.prepare()
+            rec.start()
+            activeRecorder = rec
+            activeVoiceFile = outFile
+            recordingStartedMs = System.currentTimeMillis()
+            recordingVoice = true
+            micNotice = null
+        }.onFailure {
+            micNotice = "Microphone unavailable on this device."
+            recordingVoice = false
+        }
+    }
+
+    fun stopAndSendVoiceRecording() {
+        val rec = activeRecorder
+        val file = activeVoiceFile
+        recordingVoice = false
+        activeRecorder = null
+        activeVoiceFile = null
+        val durationSec = ((System.currentTimeMillis() - recordingStartedMs) / 1000L).toInt().coerceAtLeast(1)
+        runCatching { rec?.stop() }
+        runCatching { rec?.release() }
+        if (file != null && file.exists() && file.length() > 0) {
+            val bytes = file.readBytes()
+            onSendVoiceNote(peerId, bytes, durationSec)
+            runCatching { file.delete() }
+        }
+    }
+
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) beginVoiceRecording() else micNotice = "Microphone permission is required to record voice notes."
+    }
 
     val photoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
+            onUploadSpaceFile(uri, peerId, "PHOTO")
             onUploadCoachingPhoto(uri, peerId)
+        }
+    }
+
+    val documentPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            onUploadSpaceFile(uri, peerId, "DOCUMENT")
         }
     }
 
@@ -772,14 +870,44 @@ internal fun ForgeSpaceCoachingChatCard(
                     )
                     Text(peerSubtitle, style = MaterialTheme.typography.bodySmall, color = forge.amber)
                 }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     ForgeSemanticPill(
                         text = if (state.spaceSocketConnected) "LIVE SOCKET" else "SYNC READY",
                         accentColor = if (state.spaceSocketConnected) forge.emerald else forge.amber,
                         containerColor = if (state.spaceSocketConnected) forge.emeraldSoft else forge.amberSoft
                     )
-                    IconButton(onClick = onRefreshMessages, modifier = Modifier.size(36.dp)) {
+                    IconButton(onClick = { showSearchBar = !showSearchBar }, modifier = Modifier.size(34.dp)) {
+                        Icon(Icons.Rounded.Search, contentDescription = "Search thread", tint = cs.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                    }
+                    IconButton(onClick = onRefreshMessages, modifier = Modifier.size(34.dp)) {
                         Icon(Icons.Rounded.Refresh, contentDescription = "Refresh thread", tint = cs.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+
+            if (showSearchBar) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = threadSearchQuery,
+                        onValueChange = { threadSearchQuery = it },
+                        singleLine = true,
+                        label = { Text("Search messages in thread") },
+                        modifier = Modifier.weight(1f).testTag("space_search_input")
+                    )
+                    TextButton(onClick = { onSearchMessages(peerId, threadSearchQuery) }) {
+                        Text("Find", color = forge.accentInk, fontWeight = FontWeight.Bold)
+                    }
+                    if (threadSearchQuery.isNotBlank()) {
+                        TextButton(onClick = {
+                            threadSearchQuery = ""
+                            onSearchMessages(peerId, "")
+                        }) {
+                            Text("All")
+                        }
                     }
                 }
             }
@@ -855,6 +983,38 @@ internal fun ForgeSpaceCoachingChatCard(
                     leadingIcon = { Icon(Icons.Rounded.AttachFile, contentDescription = null, modifier = Modifier.size(15.dp)) },
                     modifier = Modifier.testTag("inbox_attach_photo_chip")
                 )
+                AssistChip(
+                    onClick = {
+                        documentPicker.launch(arrayOf("application/pdf", "text/plain"))
+                    },
+                    label = { Text("Doc / PDF") },
+                    leadingIcon = { Icon(Icons.Rounded.Description, contentDescription = null, modifier = Modifier.size(15.dp)) },
+                    modifier = Modifier.testTag("inbox_attach_doc_chip")
+                )
+                AssistChip(
+                    onClick = {
+                        if (recordingVoice) {
+                            stopAndSendVoiceRecording()
+                        } else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                            beginVoiceRecording()
+                        } else {
+                            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        }
+                    },
+                    label = { Text(if (recordingVoice) "Stop & Send Voice" else "Voice Note") },
+                    leadingIcon = {
+                        Icon(
+                            if (recordingVoice) Icons.Rounded.Stop else Icons.Rounded.Mic,
+                            contentDescription = null,
+                            tint = if (recordingVoice) forge.crimsonPrimary else forge.accentInk,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    },
+                    modifier = Modifier.testTag("inbox_voice_note_chip")
+                )
+            }
+            if (!micNotice.isNullOrBlank()) {
+                Text(micNotice!!, style = MaterialTheme.typography.labelSmall, color = forge.amber)
             }
 
             // Honest capability notice for Voice & Video Calling
@@ -911,14 +1071,25 @@ internal fun ForgeSpaceCoachingChatCard(
                 }
             }
 
-            if (state.spaceMessages.isEmpty()) {
+            val visibleMessages = remember(state.spaceMessages, threadSearchQuery) {
+                val q = threadSearchQuery.trim()
+                val base = if (q.isBlank()) state.spaceMessages else state.spaceMessages.filter {
+                    it.body.contains(q, ignoreCase = true) || (it.metadataJson?.contains(q, ignoreCase = true) == true)
+                }
+                base.takeLast(24)
+            }
+            if (visibleMessages.isEmpty()) {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = ForgePalette.ObsidianElevated,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "No messages with $peerName yet. Send a coaching note or tap a fitness card above to start.",
+                        text = if (threadSearchQuery.isBlank()) {
+                            "No messages with $peerName yet. Send a coaching note or tap a fitness card above to start."
+                        } else {
+                            "No messages matching \"$threadSearchQuery\"."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = cs.onSurfaceVariant,
                         modifier = Modifier.padding(14.dp)
@@ -926,16 +1097,18 @@ internal fun ForgeSpaceCoachingChatCard(
                 }
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    state.spaceMessages.takeLast(18).forEach { msg ->
+                    visibleMessages.forEach { msg ->
                         val mine = msg.senderId == state.session?.userId
                         ForgeSpaceMessageBubble(
                             msg = msg,
                             mine = mine,
                             peerName = peerName,
+                            serverBaseUrl = state.serverUrl,
                             catalog = catalog,
                             mediaOkHttpClient = mediaOkHttpClient,
                             onPlayExerciseVideo = { playingExercise = it },
-                            onReply = { replyToMessage = msg }
+                            onReply = { replyToMessage = msg },
+                            onReact = { emoji -> onReactToMessage(msg.id, emoji) }
                         )
                     }
                 }
@@ -1189,26 +1362,51 @@ private fun ForgeSpaceMessageBubble(
     msg: SpaceMessageItem,
     mine: Boolean,
     peerName: String,
+    serverBaseUrl: String = "",
     catalog: List<ExerciseCatalogEntry> = emptyList(),
     mediaOkHttpClient: OkHttpClient? = null,
     onPlayExerciseVideo: (ExerciseCatalogEntry) -> Unit = {},
-    onReply: () -> Unit = {}
+    onReply: () -> Unit = {},
+    onReact: (String) -> Unit = {}
 ) {
     val cs = MaterialTheme.colorScheme
     val forge = LocalForgeColors.current
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val coilLoader = remember(mediaOkHttpClient, context) {
         mediaOkHttpClient?.let { ImageLoader.Builder(context).okHttpClient(it).build() }
     }
-    val metaTitle = remember(msg.metadataJson) {
+    val metaObj = remember(msg.metadataJson) {
         runCatching {
-            msg.metadataJson?.takeIf { it.isNotBlank() }?.let { JSONObject(it).optString("title").takeIf(String::isNotBlank) }
+            msg.metadataJson?.takeIf { it.isNotBlank() }?.let { JSONObject(it) }
         }.getOrNull()
     }
-    val metaExerciseId = remember(msg.metadataJson) {
+    val metaTitle = metaObj?.optString("title")?.takeIf(String::isNotBlank)
+    val metaExerciseId = metaObj?.optString("exerciseId")?.takeIf(String::isNotBlank)
+    val downloadPath = metaObj?.optString("downloadPath")?.takeIf(String::isNotBlank)
+    val durationSec = metaObj?.optInt("durationSec", 0) ?: 0
+    val resolvedDownloadUrl = remember(downloadPath, serverBaseUrl) {
+        if (downloadPath.isNullOrBlank()) null
+        else if (downloadPath.startsWith("http")) downloadPath
+        else serverBaseUrl.trimEnd('/').removeSuffix("/api/v1") + downloadPath
+    }
+    var playingVoice by remember { mutableStateOf(false) }
+    var voicePlayer by remember { mutableStateOf<MediaPlayer?>(null) }
+    DisposableEffect(msg.id) {
+        onDispose { runCatching { voicePlayer?.release() } }
+    }
+    val reactionsMap = remember(msg.reactionsJson) {
+        val counts = linkedMapOf<String, Int>()
         runCatching {
-            msg.metadataJson?.takeIf { it.isNotBlank() }?.let { JSONObject(it).optString("exerciseId").takeIf(String::isNotBlank) }
-        }.getOrNull()
+            msg.reactionsJson?.takeIf { it.isNotBlank() }?.let { raw ->
+                val arr = JSONArray(raw)
+                for (i in 0 until arr.length()) {
+                    val em = arr.getJSONObject(i).optString("emoji")
+                    if (em.isNotBlank()) counts[em] = (counts[em] ?: 0) + 1
+                }
+            }
+        }
+        counts
     }
     val linkedExercise = remember(msg.type, metaExerciseId, metaTitle, catalog) {
         if (msg.type != "VIDEO_CARD") null
@@ -1292,6 +1490,103 @@ private fun ForgeSpaceMessageBubble(
                     )
                 }
                 Text(msg.body, style = MaterialTheme.typography.bodyMedium, color = Color.White)
+                if (msg.type == "VOICE_NOTE" && !resolvedDownloadUrl.isNullOrBlank() && mediaOkHttpClient != null) {
+                    Surface(
+                        onClick = {
+                            if (playingVoice) {
+                                runCatching { voicePlayer?.stop(); voicePlayer?.release() }
+                                voicePlayer = null
+                                playingVoice = false
+                            } else {
+                                playingVoice = true
+                                scope.launch {
+                                    val tempFile = withContext(Dispatchers.IO) {
+                                        runCatching {
+                                            val req = okhttp3.Request.Builder().url(resolvedDownloadUrl).build()
+                                            mediaOkHttpClient.newCall(req).execute().use { resp ->
+                                                if (!resp.isSuccessful) return@use null
+                                                val bytes = resp.body?.bytes() ?: return@use null
+                                                File(context.cacheDir, "play_${msg.id}.m4a").apply { writeBytes(bytes) }
+                                            }
+                                        }.getOrNull()
+                                    }
+                                    if (tempFile != null) {
+                                        runCatching {
+                                            val mp = MediaPlayer().apply {
+                                                setDataSource(tempFile.absolutePath)
+                                                setOnCompletionListener { playingVoice = false }
+                                                prepare()
+                                                start()
+                                            }
+                                            voicePlayer = mp
+                                        }.onFailure { playingVoice = false }
+                                    } else {
+                                        playingVoice = false
+                                    }
+                                }
+                            }
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        color = ForgePalette.ObsidianSurface,
+                        border = BorderStroke(1.dp, forge.crimsonBorder.copy(alpha = 0.6f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                if (playingVoice) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                contentDescription = "Play voice note",
+                                tint = forge.accentInk
+                            )
+                            Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = Color.White)
+                            Text(
+                                text = if (playingVoice) "Playing voice note..." else "Play Voice Note (${durationSec.coerceAtLeast(1)}s)",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color.White,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+                if (msg.type == "DOCUMENT") {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = ForgePalette.ObsidianSurface,
+                        border = BorderStroke(1.dp, forge.border),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Rounded.Description, contentDescription = null, tint = forge.accentInk)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(metaObj?.optString("filename")?.ifBlank { "Document" } ?: "Document", style = MaterialTheme.typography.labelLarge, color = Color.White)
+                                Text(
+                                    "${((metaObj?.optInt("bytes", 0) ?: 0) / 1024).coerceAtLeast(1)} KB · Coaching Attachment",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = cs.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+                if (msg.type == "MEAL_PHOTO" && !resolvedDownloadUrl.isNullOrBlank() && coilLoader != null) {
+                    AsyncImage(
+                        model = ImageRequest.Builder(context).data(resolvedDownloadUrl).crossfade(true).build(),
+                        imageLoader = coilLoader,
+                        contentDescription = "Shared photo",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(160.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                    )
+                }
                 if (msg.type == "VIDEO_CARD" && linkedExercise != null && linkedExercise.mediaAssets.isNotEmpty()) {
                     val thumbUrl = linkedExercise.primaryMedia?.thumbnailUrl
                         ?: linkedExercise.mediaAssets.firstOrNull { !it.thumbnailUrl.isNullOrBlank() }?.thumbnailUrl
@@ -1340,6 +1635,30 @@ private fun ForgeSpaceMessageBubble(
                         }
                     }
                 }
+                // Reactions & quick react row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        listOf("👍", "🔥", "💪", "❤️").forEach { em ->
+                            val cnt = reactionsMap[em] ?: 0
+                            Surface(
+                                onClick = { onReact(em) },
+                                shape = RoundedCornerShape(99.dp),
+                                color = if (cnt > 0) ForgePalette.CrimsonMutedSurface else ForgePalette.ObsidianSurface.copy(alpha = 0.6f),
+                                border = BorderStroke(1.dp, if (cnt > 0) forge.crimsonBorder else forge.border.copy(alpha = 0.5f))
+                            ) {
+                                Text(
+                                    text = if (cnt > 0) "$em $cnt" else em,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                    }
+                }
                 val ts = msg.createdAt.take(16).replace('T', ' ')
                 if (ts.isNotBlank()) {
                     Text(
@@ -1367,7 +1686,11 @@ private fun TrainerWorkspaceSection(
     onDraftTrainerProgramAi: (String, String, Int, String) -> Unit,
     onUpdateTrainerAppointment: (String, String) -> Unit,
     onRefresh: () -> Unit,
-    mediaOkHttpClient: OkHttpClient? = null
+    mediaOkHttpClient: OkHttpClient? = null,
+    onReactToMessage: (String, String) -> Unit = { _, _ -> },
+    onUploadSpaceFile: (Uri, String, String) -> Unit = { _, _, _ -> },
+    onSendVoiceNote: (String, ByteArray, Int) -> Unit = { _, _, _ -> },
+    onSearchMessages: (String, String) -> Unit = { _, _ -> }
 ) {
     val cs = MaterialTheme.colorScheme
     val forge = LocalForgeColors.current
@@ -1495,7 +1818,11 @@ private fun TrainerWorkspaceSection(
                     onShareFoodSummary = onShareFoodSummary,
                     onUploadCoachingPhoto = onUploadCoachingPhoto,
                     onRefreshMessages = { onSelectPeer(activePeer.clientId) },
-                    mediaOkHttpClient = mediaOkHttpClient
+                    mediaOkHttpClient = mediaOkHttpClient,
+                    onReactToMessage = onReactToMessage,
+                    onUploadSpaceFile = onUploadSpaceFile,
+                    onSendVoiceNote = onSendVoiceNote,
+                    onSearchMessages = onSearchMessages
                 )
 
                 // Trainer Quick Plan Card Allocation (POST /space/trainer/allocate)

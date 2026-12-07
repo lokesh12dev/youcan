@@ -8,6 +8,7 @@ import {
   CrmCommsAndClassifierPanel,
   CrmReportsPanel,
 } from '@/components/crm/CrmCommsAndSettingsPanels';
+import { CrmPipelineConfigAndViews } from '@/components/crm/CrmPipelineConfigAndViews';
 import {
   BookTrialModal,
   Lead360Drawer,
@@ -75,6 +76,16 @@ export default function CrmWorkspacePage() {
     slaPolicies: Array<Record<string, unknown>>;
     assignmentRules: Array<Record<string, unknown>>;
   }>({ slaPolicies: [], assignmentRules: [] });
+  const [crmExtras, setCrmExtras] = useState<{
+    customFields: Array<{ id: string; targetEntity: string; fieldKey: string; label: string; fieldType: string }>;
+    sources: Array<{ id: string; code: string; name: string }>;
+    tags: Array<{ id: string; code: string; label: string; colorHex: string }>;
+    savedViews: Array<{ id: string; name: string; entityType: string; filterJson: string }>;
+  }>({ customFields: [], sources: [], tags: [], savedViews: [] });
+  const [selectedLeadIds, setSelectedLeadIds] = useState<string[]>([]);
+  const [bulkAssigneeId, setBulkAssigneeId] = useState('');
+  const [savedViewName, setSavedViewName] = useState('');
+  const [cfDraftValues, setCfDraftValues] = useState<Record<string, string>>({});
 
   const [plans, setPlans] = useState<Array<Record<string, unknown>>>([]);
   const [packages, setPackages] = useState<Array<Record<string, unknown>>>([]);
@@ -145,6 +156,12 @@ export default function CrmWorkspacePage() {
 
       setPipelines(cfg.pipelines);
       setLostReasons(cfg.lostReasons);
+      setCrmExtras({
+        customFields: cfg.customFields ?? [],
+        sources: cfg.sources ?? [],
+        tags: cfg.tags ?? [],
+        savedViews: cfg.savedViews ?? [],
+      });
       setBoardColumns(brd.columns);
       if (!selectedPipelineId && brd.pipeline?.id) setSelectedPipelineId(brd.pipeline.id);
       setLeads(lds.leads);
@@ -163,8 +180,8 @@ export default function CrmWorkspacePage() {
         hasPermission('PT_SCHEDULE_READ')
           ? operationsApi.listPtPackages(activeOrgId, activeLegalEntityId || undefined)
           : Promise.resolve([]),
-        hasPermission('BILLING_READ')
-          ? financeApi.listBankAccounts(activeOrgId, activeLegalEntityId || undefined)
+        hasPermission('TRANSACTIONS_READ')
+          ? financeApi.listBankAccounts(activeOrgId, activeLegalEntityId || undefined).catch(() => ({ accounts: [] }))
           : Promise.resolve({ accounts: [] }),
         hasPermission('PT_SCHEDULE_READ')
           ? operationsApi.listTrainers(activeOrgId, brFilter)
@@ -238,6 +255,24 @@ export default function CrmWorkspacePage() {
   };
 
   const leadCols: TableColumn<CrmLeadRowDto>[] = [
+    {
+      key: 'select',
+      header: 'Sel',
+      render: (r) => {
+        const checked = selectedLeadIds.includes(r.id);
+        return (
+          <input
+            type="checkbox"
+            checked={checked}
+            onChange={(e) => {
+              setSelectedLeadIds((prev) =>
+                e.target.checked ? [...prev, r.id] : prev.filter((id) => id !== r.id),
+              );
+            }}
+          />
+        );
+      },
+    },
     {
       key: 'lead',
       header: 'Lead / Prospect',
@@ -513,13 +548,115 @@ export default function CrmWorkspacePage() {
           ) : null}
 
           {!loading && subTab === 'LEADS' ? (
-            <DataTable
-              rows={leads}
-              columns={leadCols}
-              rowKey={(r) => r.id}
-              emptyTitle="No CRM leads yet"
-              emptyDescription="Click New Lead or simulate an inbound WhatsApp enquiry under Comms."
-            />
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div className="forge-card" style={{ padding: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <span style={{ fontSize: 11, fontWeight: 800, color: 'var(--forge-ink-muted)' }}>
+                    Saved Views:
+                  </span>
+                  {crmExtras.savedViews.map((sv) => (
+                    <button
+                      key={sv.id}
+                      type="button"
+                      className="forge-btn-secondary"
+                      style={{ padding: '4px 9px', fontSize: 11 }}
+                      onClick={() => {
+                        try {
+                          const f = JSON.parse(sv.filterJson || '{}') as { search?: string; pipelineId?: string };
+                          if (f.search !== undefined) setSearch(f.search);
+                          if (f.pipelineId) setSelectedPipelineId(f.pipelineId);
+                          notifyToast({ tone: 'info', title: `Applied view "${sv.name}"` });
+                        } catch {
+                          // ignore malformed
+                        }
+                      }}
+                    >
+                      {sv.name}
+                    </button>
+                  ))}
+                  <input
+                    className="forge-input"
+                    style={{ width: 145, padding: '4px 8px', fontSize: 11 }}
+                    placeholder="Save filter view..."
+                    value={savedViewName}
+                    onChange={(e) => setSavedViewName(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="forge-btn-secondary"
+                    style={{ padding: '4px 9px', fontSize: 11 }}
+                    onClick={async () => {
+                      if (!savedViewName.trim()) return;
+                      await crmApi.createSavedView(activeOrgId, {
+                        name: savedViewName.trim(),
+                        entityType: 'LEADS',
+                        filterJson: { search, pipelineId: selectedPipelineId },
+                        isShared: true,
+                      });
+                      setSavedViewName('');
+                      notifyToast({ tone: 'success', title: 'Saved CRM View' });
+                      void refreshAll();
+                    }}
+                  >
+                    + Save View
+                  </button>
+                </div>
+
+                {selectedLeadIds.length > 0 ? (
+                  <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: 11, fontWeight: 800, color: 'var(--forge-crimson)' }}>
+                      {selectedLeadIds.length} selected
+                    </span>
+                    <select
+                      className="forge-select"
+                      style={{ width: 155, fontSize: 11, padding: '4px 8px' }}
+                      value={bulkAssigneeId}
+                      onChange={(e) => setBulkAssigneeId(e.target.value)}
+                    >
+                      <option value="">Assign owner...</option>
+                      {staffOptions.map((s) => (
+                        <option key={s.userId} value={s.userId}>
+                          {s.name}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      className="forge-btn-primary"
+                      style={{ padding: '4px 10px', fontSize: 11 }}
+                      disabled={!bulkAssigneeId}
+                      onClick={async () => {
+                        await crmApi.bulkAssignLeads(activeOrgId, selectedLeadIds, bulkAssigneeId);
+                        notifyToast({
+                          tone: 'success',
+                          title: `Assigned ${selectedLeadIds.length} leads`,
+                        });
+                        setSelectedLeadIds([]);
+                        void refreshAll();
+                      }}
+                    >
+                      Bulk Assign
+                    </button>
+                    <button
+                      type="button"
+                      className="forge-btn-secondary"
+                      style={{ padding: '4px 8px', fontSize: 11 }}
+                      onClick={() => setSelectedLeadIds([])}
+                    >
+                      Clear
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+
+              <DataTable
+                rows={leads}
+                columns={leadCols}
+                rowKey={(r) => r.id}
+                emptyTitle="No CRM leads yet"
+                emptyDescription="Click New Lead or simulate an inbound WhatsApp enquiry under Comms."
+              />
+            </div>
           ) : null}
 
           {!loading && subTab === 'CONTACTS' ? (
@@ -735,24 +872,18 @@ export default function CrmWorkspacePage() {
           {!loading && subTab === 'REPORTS' ? <CrmReportsPanel report={reportData} /> : null}
 
           {!loading && subTab === 'SETTINGS' ? (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 14 }}>
-              <div className="forge-card" style={{ padding: 16 }}>
-                <h4 style={{ margin: '0 0 10px', fontSize: 14, fontWeight: 800 }}>SLA Policies ({routingConfig.slaPolicies.length})</h4>
-                {routingConfig.slaPolicies.map((s) => (
-                  <div key={String(s.id)} style={{ fontSize: 12, padding: '6px 0', borderBottom: '1px solid var(--forge-border)' }}>
-                    <strong>{String(s.name)}</strong> — 1st Reply: {String(s.firstResponseMins)}m / Next Action: {String(s.nextActionHours)}h
-                  </div>
-                ))}
-              </div>
-              <div className="forge-card" style={{ padding: 16 }}>
-                <h4 style={{ margin: '0 0 10px', fontSize: 14, fontWeight: 800 }}>Lead Routing Rules ({routingConfig.assignmentRules.length})</h4>
-                {routingConfig.assignmentRules.map((r) => (
-                  <div key={String(r.id)} style={{ fontSize: 12, padding: '6px 0', borderBottom: '1px solid var(--forge-border)' }}>
-                    <strong>{String(r.name)}</strong> — Strategy: {String(r.strategy)}
-                  </div>
-                ))}
-              </div>
-            </div>
+            <CrmPipelineConfigAndViews
+              orgId={activeOrgId}
+              branches={branches}
+              pipelines={pipelines}
+              customFields={crmExtras.customFields}
+              sources={crmExtras.sources}
+              tags={crmExtras.tags}
+              routingConfig={routingConfig}
+              canConfigure={hasPermission('PIPELINE_CONFIGURE')}
+              onRefresh={() => void refreshAll()}
+              pushToast={(msg, tone) => pushToast(msg, tone)}
+            />
           ) : null}
 
           {/* Modals & Drawers */}
@@ -828,33 +959,121 @@ export default function CrmWorkspacePage() {
             title={String((contact360?.contact as Record<string, unknown> | undefined)?.fullName ?? 'Contact 360')}
             onClose={() => setSelectedContactId(null)}
           >
-            {contact360 ? (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 12, fontSize: 12 }}>
-                <div className="forge-card" style={{ padding: 12 }}>
-                  <div>Phone: {String((contact360.contact as Record<string, unknown>)?.displayPhone ?? 'None')}</div>
-                  <div>Email: {String((contact360.contact as Record<string, unknown>)?.email ?? 'None')}</div>
-                  <div>
-                    Consent Global Opt-Out:{' '}
-                    <strong>{String(((contact360.consent as Record<string, unknown> | null)?.globalOptOut) ?? false)}</strong>
+            {contact360 ? (() => {
+              const ct = contact360.contact as Record<string, unknown>;
+              const ctLeads = (contact360.leads as Array<Record<string, unknown>> | undefined) ?? [];
+              const ctTickets = (contact360.supportTickets as Array<Record<string, unknown>> | undefined) ?? [];
+              const cfValues = (contact360.customFields as Array<{ fieldKey: string; label: string; valueJson: string | null }> | undefined) ?? [];
+              const contactFieldDefs = crmExtras.customFields.filter((f) => f.targetEntity === 'CONTACT');
+              return (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 12, fontSize: 12 }}>
+                  <div className="forge-card" style={{ padding: 12, display: 'grid', gap: 4 }}>
+                    <div><strong>Code:</strong> {String(ct.contactCode ?? 'N/A')}</div>
+                    <div><strong>Phone:</strong> {String(ct.displayPhone ?? 'None')}</div>
+                    <div><strong>Email:</strong> {String(ct.email ?? 'None')}</div>
+                    <div>
+                      <strong>Consent Global Opt-Out:</strong>{' '}
+                      <StatusBadge
+                        status={((contact360.consent as Record<string, unknown> | null)?.globalOptOut) ? 'DENIED' : 'ACTIVE'}
+                        label={((contact360.consent as Record<string, unknown> | null)?.globalOptOut) ? 'OPTED OUT' : 'ACTIVE'}
+                      />
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="forge-btn-secondary"
+                    onClick={async () => {
+                      const curOptOut = Boolean((contact360.consent as Record<string, unknown> | null)?.globalOptOut);
+                      await crmApi.updateConsent(activeOrgId, {
+                        contactId: selectedContactId,
+                        globalOptOut: !curOptOut,
+                      });
+                      const next = await crmApi.getContact360(activeOrgId, selectedContactId!);
+                      setContact360(next);
+                    }}
+                  >
+                    Toggle Opt-Out Consent
+                  </button>
+
+                  <div className="forge-card" style={{ padding: 12, display: 'grid', gap: 8 }}>
+                    <strong style={{ fontSize: 12 }}>Custom Contact Fields ({contactFieldDefs.length})</strong>
+                    {contactFieldDefs.length === 0 ? (
+                      <span style={{ color: 'var(--forge-ink-muted)', fontSize: 11 }}>
+                        No custom contact fields defined yet — configure custom fields in Pipeline Config.
+                      </span>
+                    ) : (
+                      <>
+                        {contactFieldDefs.map((def) => {
+                          const existingVal = cfValues.find((v) => v.fieldKey === def.fieldKey)?.valueJson ?? '';
+                          const cleanVal = existingVal.startsWith('"') ? existingVal.slice(1, -1) : existingVal;
+                          return (
+                            <label key={def.id} style={{ display: 'grid', gap: 3 }}>
+                              <span>{def.label}</span>
+                              <input
+                                className="forge-input"
+                                value={cfDraftValues[def.fieldKey] ?? cleanVal}
+                                onChange={(e) => setCfDraftValues({ ...cfDraftValues, [def.fieldKey]: e.target.value })}
+                              />
+                            </label>
+                          );
+                        })}
+                        <button
+                          type="button"
+                          className="forge-btn-primary"
+                          style={{ padding: '5px 10px', fontSize: 11 }}
+                          onClick={async () => {
+                            await crmApi.setCustomFieldValues(activeOrgId, {
+                              entityType: 'CONTACT',
+                              entityId: selectedContactId!,
+                              values: cfDraftValues,
+                            });
+                            const next = await crmApi.getContact360(activeOrgId, selectedContactId!);
+                            setContact360(next);
+                            notifyToast({ tone: 'success', title: 'Custom fields saved' });
+                          }}
+                        >
+                          Save Custom Fields
+                        </button>
+                      </>
+                    )}
+                  </div>
+
+                  <div className="forge-card" style={{ padding: 12, display: 'grid', gap: 6 }}>
+                    <strong>Linked Leads ({ctLeads.length})</strong>
+                    {ctLeads.map((l) => (
+                      <div key={String(l.id)} style={{ fontSize: 11, display: 'flex', justifyContent: 'space-between' }}>
+                        <span>{String(l.leadNumber)} · {String(l.status)}</span>
+                        <button
+                          type="button"
+                          className="forge-btn-secondary"
+                          style={{ padding: '2px 7px', fontSize: 10 }}
+                          onClick={() => {
+                            setSelectedContactId(null);
+                            setSelectedLeadId(String(l.id));
+                          }}
+                        >
+                          Inspect Lead
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="forge-card" style={{ padding: 12, display: 'grid', gap: 6 }}>
+                    <strong>Support Tickets ({ctTickets.length})</strong>
+                    {ctTickets.length === 0 ? (
+                      <span style={{ color: 'var(--forge-ink-muted)', fontSize: 11 }}>No tickets logged.</span>
+                    ) : (
+                      ctTickets.map((t) => (
+                        <div key={String(t.id)} style={{ fontSize: 11, display: 'flex', justifyContent: 'space-between' }}>
+                          <span>{String(t.ticketNumber)}: {String(t.subject)}</span>
+                          <StatusBadge status={t.status === 'RESOLVED' ? 'ACTIVE' : 'PAUSED'} label={String(t.status)} />
+                        </div>
+                      ))
+                    )}
                   </div>
                 </div>
-                <button
-                  type="button"
-                  className="forge-btn-secondary"
-                  onClick={async () => {
-                    const curOptOut = Boolean((contact360.consent as Record<string, unknown> | null)?.globalOptOut);
-                    await crmApi.updateConsent(activeOrgId, {
-                      contactId: selectedContactId,
-                      globalOptOut: !curOptOut,
-                    });
-                    const next = await crmApi.getContact360(activeOrgId, selectedContactId!);
-                    setContact360(next);
-                  }}
-                >
-                  Toggle Opt-Out Consent
-                </button>
-              </div>
-            ) : (
+              );
+            })() : (
               <div style={{ fontSize: 12 }}>Loading Contact 360...</div>
             )}
           </Drawer>

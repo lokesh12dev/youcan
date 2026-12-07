@@ -461,6 +461,8 @@ export class CommunicationQueueBillingService {
             documentNumber: docNumber,
           }),
           status: 'PENDING',
+          scheduledFor: now,
+          nextAttemptAt: now,
           idempotencyKey,
           sourceDocumentType: dto.documentType,
           sourceDocumentId: dto.documentId,
@@ -511,7 +513,12 @@ export class CommunicationQueueBillingService {
 
     let dispatchResult: Awaited<ReturnType<typeof this.processPendingJobs>>['results'][number] | null = null;
     if (dto.processImmediately !== false) {
-      const processed = await this.processPendingJobs(organizationId, actorUserId, { limit: 1 });
+      const processed = await this.processPendingJobs(
+        organizationId,
+        actorUserId,
+        { limit: 1 },
+        { jobId: createdJob.id },
+      );
       dispatchResult = processed.results.find((r) => r.jobId === createdJob.id) ?? null;
     }
 
@@ -540,24 +547,38 @@ export class CommunicationQueueBillingService {
     organizationId: string,
     actorUserId: string,
     dto: ProcessQueueDto = {},
+    options?: { jobId?: string },
   ) {
-    const limit = Math.min(50, Math.max(1, dto.limit ?? 20));
+    const limit = Math.min(100, Math.max(1, dto.limit ?? 20));
     const leaseOwner = `worker-${process.pid}-${Date.now()}`;
     const leaseExpires = new Date(Date.now() + 60_000);
     const now = new Date();
+    const targetJobId = options?.jobId ?? null;
 
     const claimedJobs = await this.prisma.$transaction(async (tx) => {
-      const rows = await tx.$queryRaw<Array<{ id: string }>>`
-        SELECT id
-        FROM "OutboundMessageJob"
-        WHERE "organizationId" = ${organizationId}
-          AND "status" = 'PENDING'
-          AND "requiresApproval" = false
-          AND "nextAttemptAt" <= NOW()
-        ORDER BY "scheduledFor" ASC, "createdAt" ASC
-        LIMIT ${limit}
-        FOR UPDATE SKIP LOCKED
-      `;
+      const rows = targetJobId
+        ? await tx.$queryRaw<Array<{ id: string }>>`
+            SELECT id
+            FROM "OutboundMessageJob"
+            WHERE "organizationId" = ${organizationId}
+              AND id = ${targetJobId}
+              AND "status" = 'PENDING'
+              AND "requiresApproval" = false
+              AND "nextAttemptAt" <= GREATEST((${now}::timestamptz AT TIME ZONE 'UTC'), (NOW() AT TIME ZONE 'UTC'))
+            LIMIT 1
+            FOR UPDATE SKIP LOCKED
+          `
+        : await tx.$queryRaw<Array<{ id: string }>>`
+            SELECT id
+            FROM "OutboundMessageJob"
+            WHERE "organizationId" = ${organizationId}
+              AND "status" = 'PENDING'
+              AND "requiresApproval" = false
+              AND "nextAttemptAt" <= GREATEST((${now}::timestamptz AT TIME ZONE 'UTC'), (NOW() AT TIME ZONE 'UTC'))
+            ORDER BY "scheduledFor" ASC, "createdAt" ASC
+            LIMIT ${limit}
+            FOR UPDATE SKIP LOCKED
+          `;
       if (rows.length === 0) return [] as OutboundMessageJob[];
       const ids = rows.map((r) => r.id);
       await tx.outboundMessageJob.updateMany({

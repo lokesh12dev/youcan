@@ -17,9 +17,24 @@ function HandoffContent() {
     if (startedRef.current) return;
     startedRef.current = true;
 
+    const hashRaw = typeof window !== 'undefined' ? window.location.hash.replace(/^#/, '') : '';
+    const hashParams = new URLSearchParams(hashRaw);
+    const codeVerifier = hashParams.get('v')?.trim() ?? '';
+    if (typeof window !== 'undefined') {
+      window.history.replaceState(null, '', '/handoff');
+    }
+
     if (!code) {
       setStatus('ERROR');
       setErrorMessage('No authorization handoff code was provided.');
+      return;
+    }
+
+    if (!codeVerifier || codeVerifier.length < 43) {
+      setStatus('ERROR');
+      setErrorMessage(
+        'Missing required PKCE verifier binding. Please launch Owner Web again from the FORGE mobile app or sign in directly.',
+      );
       return;
     }
 
@@ -29,7 +44,7 @@ function HandoffContent() {
         'Content-Type': 'application/json',
         'X-Forge-CSRF': '1',
       },
-      body: JSON.stringify({ code }),
+      body: JSON.stringify({ code, codeVerifier }),
     })
       .then(async (res) => {
         const data = (await res.json().catch(() => ({}))) as { message?: string };

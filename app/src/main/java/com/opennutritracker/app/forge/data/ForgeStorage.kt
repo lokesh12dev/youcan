@@ -41,6 +41,7 @@ class ForgeStorage(private val context: Context) {
     private val keyCheckedGroceriesPrefix = "checked_groceries_"
     private val keyCustomExercisesPrefix = "custom_exercises_"
     private val keyFavGymsPrefix = "fav_gyms_"
+    private val keyLearnBookmarksPrefix = "learn_bookmarks_"
 
     companion object {
         const val DEFAULT_EMULATOR_URL = "http://10.0.2.2:3030/api/v1"
@@ -223,6 +224,18 @@ class ForgeStorage(private val context: Context) {
     suspend fun saveFavoriteGyms(userId: String, ids: Set<String>) {
         context.forgeDataStore.edit { prefs ->
             prefs[stringPreferencesKey("$keyFavGymsPrefix$userId")] = json.encodeToString(ids.toList())
+        }
+    }
+
+    suspend fun loadLearnBookmarks(userId: String): Set<String> {
+        val prefs = context.forgeDataStore.data.first()
+        val raw = prefs[stringPreferencesKey("$keyLearnBookmarksPrefix$userId")] ?: return emptySet()
+        return runCatching { json.decodeFromString<List<String>>(raw).toSet() }.getOrDefault(emptySet())
+    }
+
+    suspend fun saveLearnBookmarks(userId: String, ids: Set<String>) {
+        context.forgeDataStore.edit { prefs ->
+            prefs[stringPreferencesKey("$keyLearnBookmarksPrefix$userId")] = json.encodeToString(ids.toList())
         }
     }
 

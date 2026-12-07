@@ -249,7 +249,9 @@ data class LearnContentItem(
     val body: String,
     val location: String = "Both",
     val calories: Int? = null,
-    val proteinG: Int? = null
+    val proteinG: Int? = null,
+    val summary: String = "",
+    val readMinutes: Int? = null
 )
 
 data class PersonalRecordSummary(

@@ -34,8 +34,10 @@ import {
   CreateCampaignDto,
   CreateChannelAccountDto,
   CreateDocumentAccessLinkDto,
+  CreateKnowledgeEntryDto,
   CreateQuickReplyDto,
   CreateSimulatedInstagramDto,
+  CreateSupportTicketDto,
   EvaluateOptOutMessageDto,
   LinkExternalIdentityDto,
   PreviewTemplateDto,
@@ -49,11 +51,13 @@ import {
   SimulateInboundInboxMessageDto,
   SimulateInstagramWebhookDto,
   StartInstagramOAuthDto,
+  SuggestReplyDto,
   TestAutomationWorkflowDto,
   UpdateChannelAccountDto,
   UpdateConversationDto,
   UpdateInstagramHealthDto,
   UpdateOrgCommPolicyDto,
+  UpdateSupportTicketDto,
   UploadAttachmentBase64Dto,
   UpsertAutomationWorkflowDto,
   UpsertMessageTemplateDto,
@@ -64,6 +68,7 @@ import { CommunicationGateway } from './communication.gateway';
 import { CommunicationInboxService } from './communication-inbox.service';
 import { CommunicationQueueBillingService } from './communication-queue-billing.service';
 import { CommunicationTemplatesService } from './communication-templates.service';
+import { CommunicationWacrmService } from './communication-wacrm.service';
 import { CommunicationWorkflowsService } from './communication-workflows.service';
 import { InstagramInboundService } from './instagram-inbound.service';
 import { InstagramOAuthIdentityService } from './instagram-oauth-identity.service';
@@ -80,6 +85,7 @@ export class CommunicationController {
     private readonly consentService: CommunicationConsentService,
     private readonly queueBillingService: CommunicationQueueBillingService,
     private readonly workflowsService: CommunicationWorkflowsService,
+    private readonly wacrmService: CommunicationWacrmService,
     private readonly gateway: CommunicationGateway,
     private readonly instagramOAuthService: InstagramOAuthIdentityService,
     private readonly instagramInboundService: InstagramInboundService,
@@ -900,5 +906,102 @@ export class CommunicationController {
     @Param('replyId') replyId: string,
   ) {
     return this.templatesService.deleteQuickReply(ctx.organizationId, user.userId, replyId);
+  }
+
+  // ---------- GROUNDED ORG KNOWLEDGE BASE & SUGGESTED REPLIES ----------
+
+  @Get('knowledge')
+  @OrgScopeFrom('params', 'orgId')
+  @RequireOwnerPermissions('INBOX_READ')
+  listKnowledge(
+    @OwnerContext() ctx: OwnerResolvedContext,
+    @Query('branchId') branchId?: string,
+  ) {
+    return this.wacrmService.listKnowledgeEntries(ctx.organizationId, branchId, ctx);
+  }
+
+  @Post('knowledge')
+  @OrgScopeFrom('params', 'orgId')
+  @RequireOwnerPermissions('INBOX_WRITE')
+  upsertKnowledge(
+    @CurrentUser() user: AuthenticatedUser,
+    @OwnerContext() ctx: OwnerResolvedContext,
+    @Body() dto: CreateKnowledgeEntryDto,
+  ) {
+    return this.wacrmService.upsertKnowledgeEntry(ctx.organizationId, user.userId, dto);
+  }
+
+  @Delete('knowledge/:entryId')
+  @OrgScopeFrom('params', 'orgId')
+  @RequireOwnerPermissions('INBOX_WRITE')
+  deleteKnowledge(
+    @CurrentUser() user: AuthenticatedUser,
+    @OwnerContext() ctx: OwnerResolvedContext,
+    @Param('entryId') entryId: string,
+  ) {
+    return this.wacrmService.deleteKnowledgeEntry(ctx.organizationId, user.userId, entryId);
+  }
+
+  @Post('conversations/:conversationId/suggest-reply')
+  @OrgScopeFrom('params', 'orgId')
+  @RequireOwnerPermissions('INBOX_WRITE')
+  suggestGroundedReply(
+    @OwnerContext() ctx: OwnerResolvedContext,
+    @Param('conversationId') conversationId: string,
+    @Body() dto: SuggestReplyDto,
+  ) {
+    return this.wacrmService.suggestGroundedReply(
+      ctx.organizationId,
+      conversationId,
+      dto,
+      ctx,
+    );
+  }
+
+  // ---------- SUPPORT TICKET WORKFLOWS ----------
+
+  @Get('tickets')
+  @OrgScopeFrom('params', 'orgId')
+  @RequireOwnerPermissions('INBOX_READ')
+  listTickets(
+    @OwnerContext() ctx: OwnerResolvedContext,
+    @Query('status') status?: string,
+    @Query('conversationId') conversationId?: string,
+    @Query('contactId') contactId?: string,
+  ) {
+    return this.wacrmService.listSupportTickets(
+      ctx.organizationId,
+      { status, conversationId, contactId },
+      ctx,
+    );
+  }
+
+  @Post('tickets')
+  @OrgScopeFrom('params', 'orgId')
+  @RequireOwnerPermissions('INBOX_WRITE')
+  createTicket(
+    @CurrentUser() user: AuthenticatedUser,
+    @OwnerContext() ctx: OwnerResolvedContext,
+    @Body() dto: CreateSupportTicketDto,
+  ) {
+    return this.wacrmService.createSupportTicket(ctx.organizationId, user.userId, dto, ctx);
+  }
+
+  @Patch('tickets/:ticketId')
+  @OrgScopeFrom('params', 'orgId')
+  @RequireOwnerPermissions('INBOX_WRITE')
+  updateTicket(
+    @CurrentUser() user: AuthenticatedUser,
+    @OwnerContext() ctx: OwnerResolvedContext,
+    @Param('ticketId') ticketId: string,
+    @Body() dto: UpdateSupportTicketDto,
+  ) {
+    return this.wacrmService.updateSupportTicket(
+      ctx.organizationId,
+      user.userId,
+      ticketId,
+      dto,
+      ctx,
+    );
   }
 }

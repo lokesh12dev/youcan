@@ -180,10 +180,11 @@ export class IssueWebHandoffDto {
   @MaxLength(200)
   redirectOrigin?: string;
 
-  @IsOptional()
   @IsString()
-  @MaxLength(128)
-  codeChallenge?: string;
+  @Matches(/^[A-Za-z0-9\-_]{43,128}$/, {
+    message: 'Valid PKCE S256 codeChallenge (43-128 base64url characters) is required.',
+  })
+  codeChallenge: string;
 }
 
 export class ExchangeWebHandoffDto {
@@ -197,9 +198,10 @@ export class ExchangeWebHandoffDto {
   @MaxLength(200)
   redirectOrigin: string;
 
-  @IsOptional()
   @IsString()
-  @MaxLength(128)
-  codeVerifier?: string;
+  @Matches(/^[A-Za-z0-9\-_]{43,128}$/, {
+    message: 'Valid PKCE codeVerifier (43-128 base64url characters) is required.',
+  })
+  codeVerifier: string;
 }
 

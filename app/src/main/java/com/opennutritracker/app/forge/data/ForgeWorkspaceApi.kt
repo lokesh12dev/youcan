@@ -49,9 +49,13 @@ class ForgeWorkspaceApi(private val api: ForgeApiClient) {
     }
 
     suspend fun issueOwnerWebHandoffCode(redirectOrigin: String): WebHandoffCodeResponse {
-        val payload = JSONObject().put("redirectOrigin", redirectOrigin)
+        val (codeVerifier, codeChallenge) = createPkcePair()
+        val payload = JSONObject()
+            .put("redirectOrigin", redirectOrigin)
+            .put("codeChallenge", codeChallenge)
         val raw = api.execute("POST", "/auth/web-handoff/code", payload)
-        return parseWebHandoffCode(raw)
+        val parsed = parseWebHandoffCode(raw)
+        return bindHandoffPkceFragment(parsed, codeVerifier)
     }
 
     // --- Identity & Media Diagnostics (Dev Mode & Prod Safe) ---
@@ -222,9 +226,12 @@ class ForgeWorkspaceApi(private val api: ForgeApiClient) {
         return ForgeWorkspaceParser.parseTrainerRoster(raw)
     }
 
-    suspend fun fetchSpaceMessages(peerId: String): List<SpaceMessageItem> {
+    suspend fun fetchSpaceMessages(peerId: String, search: String? = null): List<SpaceMessageItem> {
         val encoded = URLEncoder.encode(peerId.trim(), "UTF-8")
-        val raw = api.execute("GET", "/space/messages?peerId=$encoded")
+        val qPart = search?.trim()?.takeIf { it.isNotBlank() }?.let {
+            "&search=${URLEncoder.encode(it, "UTF-8")}"
+        } ?: ""
+        val raw = api.execute("GET", "/space/messages?peerId=$encoded$qPart")
         return ForgeWorkspaceParser.parseSpaceMessages(raw)
     }
 
@@ -232,7 +239,8 @@ class ForgeWorkspaceApi(private val api: ForgeApiClient) {
         receiverId: String,
         body: String,
         type: String = "TEXT",
-        metadataJson: String? = null
+        metadataJson: String? = null,
+        replyToMessageId: String? = null
     ): SpaceMessageItem {
         val payload = JSONObject()
             .put("receiverId", receiverId)
@@ -241,8 +249,42 @@ class ForgeWorkspaceApi(private val api: ForgeApiClient) {
         if (!metadataJson.isNullOrBlank()) {
             payload.put("metadataJson", metadataJson.take(4000))
         }
+        if (!replyToMessageId.isNullOrBlank()) {
+            payload.put("replyToMessageId", replyToMessageId.trim())
+        }
         val raw = api.execute("POST", "/space/messages", payload)
         return ForgeWorkspaceParser.parseSingleSpaceMessage(raw)
+    }
+
+    suspend fun toggleSpaceReaction(messageId: String, emoji: String): SpaceMessageItem {
+        val payload = JSONObject().put("emoji", emoji)
+        val raw = api.execute("POST", "/space/messages/${messageId.trim()}/react", payload)
+        return ForgeWorkspaceParser.parseSingleSpaceMessage(raw)
+    }
+
+    suspend fun uploadSpaceAttachment(
+        receiverId: String,
+        kind: String,
+        filename: String,
+        mimeType: String,
+        bytes: ByteArray,
+        caption: String? = null,
+        durationSec: Int? = null,
+        replyToMessageId: String? = null
+    ): SpaceMessageItem {
+        val b64 = java.util.Base64.getEncoder().encodeToString(bytes)
+        val payload = JSONObject()
+            .put("receiverId", receiverId)
+            .put("kind", kind)
+            .put("filename", filename)
+            .put("mimeType", mimeType)
+            .put("contentBase64", b64)
+        if (!caption.isNullOrBlank()) payload.put("caption", caption.take(400))
+        if (durationSec != null && durationSec > 0) payload.put("durationSec", durationSec)
+        if (!replyToMessageId.isNullOrBlank()) payload.put("replyToMessageId", replyToMessageId)
+        val raw = api.execute("POST", "/space/attachments", payload)
+        val msgObj = JSONObject(raw).getJSONObject("message")
+        return ForgeWorkspaceParser.parseSingleSpaceMessage(msgObj.toString())
     }
 
     suspend fun markSpaceMessageRead(messageId: String): SpaceMessageItem {
@@ -554,6 +596,24 @@ class ForgeWorkspaceApi(private val api: ForgeApiClient) {
                 blockedReason = obj.str("blockedReason").takeIf { it.isNotBlank() },
                 organizations = orgNames
             )
+        }
+
+        fun createPkcePair(): Pair<String, String> {
+            val randomBytes = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
+            val encoder = java.util.Base64.getUrlEncoder().withoutPadding()
+            val codeVerifier = encoder.encodeToString(randomBytes)
+            val digest = MessageDigest.getInstance("SHA-256")
+                .digest(codeVerifier.toByteArray(Charsets.US_ASCII))
+            val codeChallenge = encoder.encodeToString(digest)
+            return codeVerifier to codeChallenge
+        }
+
+        fun bindHandoffPkceFragment(
+            response: WebHandoffCodeResponse,
+            codeVerifier: String
+        ): WebHandoffCodeResponse {
+            val baseUrl = response.handoffUrl.substringBefore('#')
+            return response.copy(handoffUrl = "$baseUrl#v=$codeVerifier")
         }
 
         fun parseWebHandoffCode(raw: String): WebHandoffCodeResponse {

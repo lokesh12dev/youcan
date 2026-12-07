@@ -10,6 +10,7 @@ import { OpenWaProviderAdapter } from '../messaging/openwa-provider.adapter';
 import { canAdvanceMessageState, maskPhoneNumber } from './communication-lifecycle.util';
 import { CommunicationConsentService } from './communication-consent.service';
 import { CommunicationTemplatesService } from './communication-templates.service';
+import { CommunicationWacrmService } from './communication-wacrm.service';
 
 describe('Owner Phase 6 Communication & OpenWA Unit Suite', () => {
   const mockPrisma = {} as never;
@@ -317,6 +318,102 @@ describe('Owner Phase 6 Communication & OpenWA Unit Suite', () => {
         else process.env.OPENWA_API_KEY = prevKey;
         await new Promise<void>((resolve) => srv.close(() => resolve()));
       }
+    });
+  });
+
+  describe('CommunicationWacrmService Grounded KB & Support Tickets', () => {
+    it('grounds replies from matching Knowledge entries, active plans, and branch address without fabricating data', async () => {
+      const fakePrisma = {
+        businessConversation: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: 'conv-1',
+            organizationId: 'org-1',
+            branchId: 'br-1',
+            title: 'Lokesh',
+            branch: { id: 'br-1', name: 'Adyar Flagship', city: 'Chennai', address: '42 Sardar Patel Rd' },
+            contact: { id: 'ct-1', fullName: 'Lokesh' },
+            messages: [{ direction: 'INBOUND', bodyText: 'What is the monthly fee and gym timing location?' }],
+          }),
+        },
+        orgKnowledgeEntry: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: 'kb-1',
+              branchId: 'br-1',
+              category: 'HOURS',
+              title: 'Adyar Morning & Evening Timings',
+              contentText: 'Open 5:30 AM to 10:00 PM Monday through Saturday.',
+              keywordsJson: JSON.stringify(['timing', 'hours', 'open']),
+              isActive: true,
+            },
+          ]),
+        },
+        membershipPlan: {
+          findMany: jest.fn().mockResolvedValue([
+            { name: 'Pro Monthly', durationDays: 30, pricePaise: BigInt(299900) },
+          ]),
+        },
+        organization: {
+          findUnique: jest.fn().mockResolvedValue({ name: 'Iron House Fitness' }),
+        },
+      };
+      const wacrm = new CommunicationWacrmService(fakePrisma as never, { record: jest.fn() } as never);
+      const reply = await wacrm.suggestGroundedReply('org-1', 'conv-1', {});
+      expect(reply.isStrictlyGrounded).toBe(true);
+      expect(reply.groundedSources.map((s) => s.type)).toEqual(expect.arrayContaining(['KB', 'PLAN', 'BRANCH']));
+      expect(reply.draftText).toContain('Open 5:30 AM to 10:00 PM');
+      expect(reply.draftText).toContain('Pro Monthly (30d)');
+      expect(reply.draftText).toContain('42 Sardar Patel Rd, Chennai');
+    });
+
+    it('upserts Knowledge entries and creates numbered Support Tickets with SLA hours', async () => {
+      const fakeAudit = { record: jest.fn().mockResolvedValue(undefined) };
+      const fakePrisma = {
+        orgKnowledgeEntry: {
+          create: jest.fn().mockResolvedValue({
+            id: 'kb-99',
+            branchId: null,
+            category: 'POLICIES',
+            title: 'Freeze Policy',
+            contentText: 'Up to 14 days freeze per quarter.',
+            keywordsJson: '["freeze"]',
+            isActive: true,
+          }),
+        },
+        businessConversation: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: 'conv-1',
+            organizationId: 'org-1',
+            branchId: 'br-1',
+            contactId: 'ct-1',
+            customerId: null,
+          }),
+        },
+        supportTicket: {
+          count: jest.fn().mockResolvedValue(4),
+          create: jest.fn().mockImplementation(async ({ data }) => ({ id: 'tkt-5', ...data })),
+        },
+      };
+      const wacrm = new CommunicationWacrmService(fakePrisma as never, fakeAudit as never);
+      const saved = await wacrm.upsertKnowledgeEntry('org-1', 'owner-1', {
+        category: 'POLICIES',
+        title: 'Freeze Policy',
+        contentText: 'Up to 14 days freeze per quarter.',
+        keywords: ['Freeze', ''],
+      });
+      expect(saved.entry.category).toBe('POLICIES');
+      expect(fakeAudit.record).toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'COMM_KNOWLEDGE_ENTRY_SAVED' }),
+      );
+
+      const createdTicket = await wacrm.createSupportTicket('org-1', 'owner-1', {
+        conversationId: 'conv-1',
+        subject: 'Billing receipt mismatch',
+        priority: 'URGENT',
+      });
+      expect(createdTicket.ticket.ticketNumber).toBe('TKT-1005');
+      expect(createdTicket.ticket.priority).toBe('URGENT');
+      expect(createdTicket.ticket.status).toBe('OPEN');
     });
   });
 });

@@ -122,7 +122,7 @@ fun ForgeAuthScreen(
     var identifier by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
     var inviteCode by rememberSaveable { mutableStateOf("") }
-    var keepSignedIn by rememberSaveable { mutableStateOf(false) }
+    var keepSignedIn by rememberSaveable { mutableStateOf(true) }
     var obscurePassword by rememberSaveable { mutableStateOf(true) }
 
     var showRecoveryDialog by remember { mutableStateOf(false) }

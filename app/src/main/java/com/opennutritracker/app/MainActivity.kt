@@ -328,11 +328,17 @@ private fun TrainerMainShell(vm: ForgeViewModel) {
                 TrainerTab.INBOX -> ForgeTrainerInboxScreen(
                     state = state,
                     onSelectPeer = vm::selectTrainerPeer,
-                    onSendRichMessage = vm::sendRichSpaceMessage,
+                    onSendRichMessage = { peerId, body, type, meta ->
+                        vm.sendRichSpaceMessage(peerId, body, type, meta)
+                    },
                     onShareFoodSummary = vm::shareAuthorizedFoodDiarySummary,
-                    onUploadCoachingPhoto = { uri, _ -> vm.uploadPickedMedia(uri, "COACHING_ATTACHMENT") },
+                    onUploadCoachingPhoto = { uri, peerId -> vm.uploadSpaceAttachmentUri(uri, peerId, "PHOTO") },
                     onRefresh = vm::refreshWorkspacesAndIntegrations,
-                    mediaOkHttpClient = vm.mediaHttpClient()
+                    mediaOkHttpClient = vm.mediaHttpClient(),
+                    onReactToMessage = vm::reactToSpaceMessage,
+                    onUploadSpaceFile = vm::uploadSpaceAttachmentUri,
+                    onSendVoiceNote = vm::uploadSpaceVoiceNote,
+                    onSearchMessages = vm::searchSpaceMessages
                 )
                 TrainerTab.MORE -> ForgeTrainerMoreScreen(
                     state = state,
@@ -458,6 +464,7 @@ private fun ClientMainShell(vm: ForgeViewModel) {
                     state = state,
                     onLoadLearnSection = vm::loadLearnSection,
                     onOpenFindGym = { activeOverlay = ForgeOverlay.FIND_GYM },
+                    onToggleLearnBookmark = vm::toggleLearnBookmark,
                     mediaOkHttpClient = vm.mediaHttpClient()
                 )
                 ClientTab.INBOX -> ForgeClientInboxScreen(
@@ -465,10 +472,16 @@ private fun ClientMainShell(vm: ForgeViewModel) {
                     onRefresh = vm::refreshWorkspacesAndIntegrations,
                     onAcceptMemberInvite = vm::acceptMemberInvitation,
                     onSelectCoachPeer = vm::selectTrainerPeer,
-                    onSendRichMessage = vm::sendRichSpaceMessage,
+                    onSendRichMessage = { peerId, body, type, meta ->
+                        vm.sendRichSpaceMessage(peerId, body, type, meta)
+                    },
                     onShareFoodSummary = vm::shareAuthorizedFoodDiarySummary,
-                    onUploadCoachingPhoto = { uri, _ -> vm.uploadPickedMedia(uri, "COACHING_ATTACHMENT") },
-                    mediaOkHttpClient = vm.mediaHttpClient()
+                    onUploadCoachingPhoto = { uri, peerId -> vm.uploadSpaceAttachmentUri(uri, peerId, "PHOTO") },
+                    mediaOkHttpClient = vm.mediaHttpClient(),
+                    onReactToMessage = vm::reactToSpaceMessage,
+                    onUploadSpaceFile = vm::uploadSpaceAttachmentUri,
+                    onSendVoiceNote = vm::uploadSpaceVoiceNote,
+                    onSearchMessages = vm::searchSpaceMessages
                 )
                 ClientTab.PROFILE -> ForgeClientProfileScreen(
                     state = state,

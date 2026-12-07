@@ -9,6 +9,7 @@ import {
   Plus,
   RefreshCw,
   ShieldBan,
+  Trash2,
   Workflow,
 } from 'lucide-react';
 import { Modal } from '@/components/ui/Overlays';
@@ -317,16 +318,67 @@ export function WorkflowsPanel({
     wfName: string;
     result: Awaited<ReturnType<typeof communicationApi.testWorkflow>>;
   } | null>(null);
+  const [builderOpen, setBuilderOpen] = useState(false);
+  const [wfCode, setWfCode] = useState('');
+  const [wfName, setWfName] = useState('');
+  const [wfTrigger, setWfTrigger] = useState('INBOUND_MESSAGE');
+  const [wfDelay, setWfDelay] = useState('0');
+  const [wfSteps, setWfSteps] = useState<Array<{ actionType: string; configNote: string }>>([
+    { actionType: 'SEND_TEMPLATE', configNote: 'Welcome & studio hours' },
+    { actionType: 'CREATE_CRM_TASK', configNote: 'Follow up within 2h' },
+  ]);
+  const [savingWf, setSavingWf] = useState(false);
+
+  const handleSaveWorkflow = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!wfCode.trim() || !wfName.trim() || wfSteps.length === 0) return;
+    setSavingWf(true);
+    try {
+      await communicationApi.upsertWorkflow(orgId, {
+        code: wfCode.trim(),
+        name: wfName.trim(),
+        description: `Visual workflow triggered on ${wfTrigger} (${wfSteps.length} steps)`,
+        triggerEvent: wfTrigger,
+        delayMinutes: Number(wfDelay) || 0,
+        isActive: true,
+        actions: wfSteps.map((s) => ({
+          actionType: s.actionType,
+          config: { note: s.configNote },
+        })),
+      });
+      setBuilderOpen(false);
+      setWfCode('');
+      setWfName('');
+      pushToast('Automation workflow published cleanly.', 'success');
+      onRefresh();
+    } catch (err: unknown) {
+      pushToast(err instanceof ApiClientError ? err.message : 'Unable to save workflow.', 'error');
+    } finally {
+      setSavingWf(false);
+    }
+  };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-      <div className="forge-card" style={{ padding: 14 }}>
-        <h3 style={{ margin: 0, fontSize: 15, fontWeight: 900, display: 'flex', alignItems: 'center', gap: 6 }}>
-          <Workflow size={16} /> Versioned Automation Workflows (Workflows A–E)
-        </h3>
-        <div style={{ fontSize: 12, color: 'var(--forge-ink-muted)', marginTop: 4 }}>
-          Trigger → Conditions → Actions → Delay → Stop Conditions with idempotent loop guards &amp; zero-send Dry-Run Test Mode.
+      <div className="forge-card" style={{ padding: 14, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+        <div>
+          <h3 style={{ margin: 0, fontSize: 15, fontWeight: 900, display: 'flex', alignItems: 'center', gap: 6 }}>
+            <Workflow size={16} /> Visual Workflow Studio &amp; Versioned Automations
+          </h3>
+          <div style={{ fontSize: 12, color: 'var(--forge-ink-muted)', marginTop: 4 }}>
+            Trigger → Conditions → Ordered Steps → Delay → Stop Conditions with idempotent loop guards &amp; Dry-Run Test Mode.
+          </div>
         </div>
+        {canApprove ? (
+          <button
+            type="button"
+            className="forge-btn-primary"
+            style={{ display: 'inline-flex', gap: 5, alignItems: 'center', padding: '7px 12px', fontSize: 12 }}
+            onClick={() => setBuilderOpen(true)}
+          >
+            <Plus size={14} /> New Visual Workflow
+          </button>
+        ) : null}
       </div>
 
       <div className="forge-split-grid">
@@ -406,6 +458,98 @@ export function WorkflowsPanel({
             ))}
           </div>
         ) : null}
+      </Modal>
+
+      <Modal open={builderOpen} title="Visual Workflow Studio — Build Ordered Flow" onClose={() => setBuilderOpen(false)}>
+        <form onSubmit={handleSaveWorkflow} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+            <label style={{ fontSize: 12, fontWeight: 700 }}>
+              Workflow Code
+              <input className="forge-input" style={{ marginTop: 4 }} placeholder="WF_TRIAL_NURTURE" value={wfCode} onChange={(e) => setWfCode(e.target.value)} required />
+            </label>
+            <label style={{ fontSize: 12, fontWeight: 700 }}>
+              Name
+              <input className="forge-input" style={{ marginTop: 4 }} placeholder="Trial Day Nurture Flow" value={wfName} onChange={(e) => setWfName(e.target.value)} required />
+            </label>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 8 }}>
+            <label style={{ fontSize: 12, fontWeight: 700 }}>
+              Trigger Event
+              <select className="forge-select" style={{ marginTop: 4 }} value={wfTrigger} onChange={(e) => setWfTrigger(e.target.value)}>
+                <option value="INBOUND_MESSAGE">INBOUND_MESSAGE (WhatsApp / IG)</option>
+                <option value="LEAD_CREATED">LEAD_CREATED</option>
+                <option value="STAGE_CHANGED">STAGE_CHANGED</option>
+                <option value="TRIAL_BOOKED">TRIAL_BOOKED</option>
+                <option value="INVOICE_DUE">INVOICE_DUE</option>
+              </select>
+            </label>
+            <label style={{ fontSize: 12, fontWeight: 700 }}>
+              Delay (mins)
+              <input type="number" min={0} className="forge-input" style={{ marginTop: 4 }} value={wfDelay} onChange={(e) => setWfDelay(e.target.value)} />
+            </label>
+          </div>
+
+          <div style={{ fontSize: 12, fontWeight: 800, marginTop: 4 }}>Ordered Workflow Steps ({wfSteps.length})</div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            {wfSteps.map((st, idx) => (
+              <div key={idx} className="forge-card" style={{ padding: 8, display: 'flex', gap: 6, alignItems: 'center' }}>
+                <span style={{ fontSize: 11, fontWeight: 900, minWidth: 22 }}>#{idx + 1}</span>
+                <select
+                  className="forge-select"
+                  style={{ width: 175, fontSize: 11 }}
+                  value={st.actionType}
+                  onChange={(e) => {
+                    const next = [...wfSteps];
+                    next[idx] = { ...st, actionType: e.target.value };
+                    setWfSteps(next);
+                  }}
+                >
+                  <option value="SEND_TEMPLATE">SEND_TEMPLATE</option>
+                  <option value="CREATE_CRM_TASK">CREATE_CRM_TASK</option>
+                  <option value="ASSIGN_ROUND_ROBIN">ASSIGN_ROUND_ROBIN</option>
+                  <option value="TAG_CONVERSATION">TAG_CONVERSATION</option>
+                  <option value="OPEN_TICKET">OPEN_TICKET</option>
+                </select>
+                <input
+                  className="forge-input"
+                  style={{ flex: 1, fontSize: 11 }}
+                  value={st.configNote}
+                  onChange={(e) => {
+                    const next = [...wfSteps];
+                    next[idx] = { ...st, configNote: e.target.value };
+                    setWfSteps(next);
+                  }}
+                  placeholder="Step action note or template hint"
+                />
+                {wfSteps.length > 1 ? (
+                  <button
+                    type="button"
+                    className="forge-btn-secondary"
+                    style={{ padding: '4px 6px' }}
+                    onClick={() => setWfSteps(wfSteps.filter((_, i) => i !== idx))}
+                  >
+                    <Trash2 size={12} />
+                  </button>
+                ) : null}
+              </div>
+            ))}
+          </div>
+          <button
+            type="button"
+            className="forge-btn-secondary"
+            style={{ fontSize: 11, padding: '5px 10px', alignSelf: 'flex-start' }}
+            onClick={() => setWfSteps([...wfSteps, { actionType: 'CREATE_CRM_TASK', configNote: 'Follow-up check' }])}
+          >
+            + Add Step Node
+          </button>
+
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 6 }}>
+            <button type="button" className="forge-btn-secondary" onClick={() => setBuilderOpen(false)}>Cancel</button>
+            <button type="submit" className="forge-btn-primary" disabled={savingWf}>
+              {savingWf ? 'Publishing...' : 'Publish Workflow Version'}
+            </button>
+          </div>
+        </form>
       </Modal>
 
       <div className="forge-card" style={{ padding: 14, overflowX: 'auto' }}>

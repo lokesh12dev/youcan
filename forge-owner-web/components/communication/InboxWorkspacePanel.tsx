@@ -14,6 +14,7 @@ import {
   Search,
   Send,
   Sparkles,
+  Ticket,
   UserCheck,
 } from 'lucide-react';
 import { Modal } from '@/components/ui/Overlays';
@@ -57,6 +58,7 @@ export function InboxWorkspacePanel({
   canResolve,
   canSendFinancial,
   pushToast,
+  onTicketCreated,
 }: {
   orgId: string;
   branches: Array<{ id: string; code: string; name: string }>;
@@ -68,6 +70,7 @@ export function InboxWorkspacePanel({
   canResolve: boolean;
   canSendFinancial: boolean;
   pushToast: (msg: string, tone: 'success' | 'error' | 'info') => void;
+  onTicketCreated?: () => void;
 }) {
   const [viewFilter, setViewFilter] = useState<'ALL' | 'UNREAD' | 'UNASSIGNED' | 'MINE' | 'REVIEW'>('ALL');
   const [channelFilter, setChannelFilter] = useState<'ALL' | 'WHATSAPP_OPENWA' | 'INSTAGRAM_META'>('ALL');
@@ -329,7 +332,7 @@ export function InboxWorkspacePanel({
         {/* Column 1: Conversations List */}
         <section
           className={`forge-card ${mobilePane !== 'LIST' ? 'forge-inbox-col-hidden-mobile' : ''}`}
-          style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 10, height: 'min(610px, calc(100vh - 185px))', minHeight: 440, minWidth: 0, overflow: 'hidden' }}
+          style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 10, height: 'min(545px, calc(100vh - 220px))', minHeight: 440, minWidth: 0, overflow: 'hidden' }}
         >
           <div style={{ display: 'flex', gap: 6, alignItems: 'center', minWidth: 0 }}>
             <div style={{ position: 'relative', flex: 1, minWidth: 0 }}>
@@ -506,7 +509,7 @@ export function InboxWorkspacePanel({
         {/* Column 2: Active Message Thread */}
         <section
           className={`forge-card ${mobilePane !== 'THREAD' ? 'forge-inbox-col-hidden-mobile' : ''}`}
-          style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 8, height: 'min(610px, calc(100vh - 185px))', minHeight: 440, minWidth: 0, overflow: 'hidden' }}
+          style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 8, height: 'min(545px, calc(100vh - 220px))', minHeight: 440, minWidth: 0, overflow: 'hidden' }}
         >
           {!activeConv ? (
             <EmptyState
@@ -792,6 +795,28 @@ export function InboxWorkspacePanel({
                   <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                     {!internalNoteMode ? (
                       <>
+                        <button
+                          type="button"
+                          className="forge-btn-secondary"
+                          style={{ padding: '4px 8px', fontSize: 11, display: 'inline-flex', gap: 4, alignItems: 'center' }}
+                          onClick={async () => {
+                            try {
+                              const sug = await communicationApi.suggestGroundedReply(orgId, activeConv.id);
+                              setComposerText(sug.draftText);
+                              setInternalNoteMode(false);
+                              pushToast(
+                                sug.isStrictlyGrounded
+                                  ? `Grounded draft ready (${sug.groundedSources.length} verified sources cited).`
+                                  : 'Draft ready (no matching KB/plan — please customize details).',
+                                'info',
+                              );
+                            } catch (err: unknown) {
+                              pushToast(err instanceof ApiClientError ? err.message : 'Unable to suggest reply.', 'error');
+                            }
+                          }}
+                        >
+                          <Sparkles size={12} /> Grounded Draft
+                        </button>
                         <select
                           className="forge-select"
                           style={{ fontSize: 11, padding: '4px 8px', maxWidth: 165 }}
@@ -877,7 +902,7 @@ export function InboxWorkspacePanel({
         {/* Column 3: Right Context Panel (CRM, Member & Invoices) */}
         <section
           className={`forge-card ${mobilePane !== 'CONTEXT' ? 'forge-inbox-col-hidden-mobile' : ''}`}
-          style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 12, height: 'min(610px, calc(100vh - 185px))', minHeight: 440, overflowY: 'auto', minWidth: 0 }}
+          style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 12, height: 'min(545px, calc(100vh - 220px))', minHeight: 440, overflowY: 'auto', minWidth: 0 }}
         >
           {!activeConv ? (
             <EmptyState title="Context Rail" description="CRM lead, membership status, and invoice quick-send actions appear here." />
@@ -999,32 +1024,56 @@ export function InboxWorkspacePanel({
                 </div>
               ) : null}
 
-              {!activeConv.lead && canWrite ? (
+              {canWrite ? (
                 <div style={{ borderTop: '1px solid var(--forge-border)', paddingTop: 10 }}>
-                  <div style={{ fontSize: 12, fontWeight: 800, marginBottom: 6 }}>CRM &amp; Front Desk Actions</div>
+                  <div style={{ fontSize: 12, fontWeight: 800, marginBottom: 6 }}>CRM, Tickets &amp; Front Desk Actions</div>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    {!activeConv.lead ? (
+                      <button
+                        type="button"
+                        className="forge-btn-primary"
+                        style={{ padding: '7px 10px', fontSize: 11, width: '100%' }}
+                        onClick={async () => {
+                          const phone = activeConv.contact?.displayPhone || activeConv.externalThreadId?.replace(/@.*/, '') || '9840000000';
+                          try {
+                            const created = await crmApi.createLead(orgId, {
+                              branchId: activeConv.branchId || branches[0]?.id,
+                              fullName: activeConv.contact?.fullName || activeConv.title,
+                              phone,
+                              sourceCode: activeConv.channelAccount?.channelType === 'INSTAGRAM_META' ? 'INSTAGRAM' : 'WHATSAPP',
+                              priority: 'HIGH',
+                            });
+                            pushToast(`Created CRM Lead ${created.lead.leadNumber}`, 'success');
+                            await loadDetail(activeConv.id);
+                          } catch (err: unknown) {
+                            pushToast(err instanceof ApiClientError ? err.message : 'Unable to create lead from conversation.', 'error');
+                          }
+                        }}
+                      >
+                        + Create Lead from Thread
+                      </button>
+                    ) : null}
                     <button
                       type="button"
-                      className="forge-btn-primary"
-                      style={{ padding: '7px 10px', fontSize: 11, width: '100%' }}
+                      className="forge-btn-secondary"
+                      style={{ padding: '6px 10px', fontSize: 11, width: '100%', display: 'inline-flex', justifyContent: 'center', gap: 5, alignItems: 'center' }}
                       onClick={async () => {
-                        const phone = activeConv.contact?.displayPhone || activeConv.externalThreadId?.replace(/@.*/, '') || '9840000000';
                         try {
-                          const created = await crmApi.createLead(orgId, {
+                          await communicationApi.createTicket(orgId, {
+                            conversationId: activeConv.id,
                             branchId: activeConv.branchId || branches[0]?.id,
-                            fullName: activeConv.contact?.fullName || activeConv.title,
-                            phone,
-                            sourceCode: activeConv.channelAccount?.channelType === 'INSTAGRAM_META' ? 'INSTAGRAM' : 'WHATSAPP',
-                            priority: 'HIGH',
+                            subject: `${activeConv.title}: ${activeConv.lastMessagePreview?.slice(0, 70) || 'Support Follow-Up'}`,
+                            category: 'GENERAL',
+                            priority: 'MEDIUM',
                           });
-                          pushToast(`Created CRM Lead ${created.lead.leadNumber}`, 'success');
-                          await loadDetail(activeConv.id);
+                          pushToast('Support ticket created & linked to this thread.', 'success');
+                          onTicketCreated?.();
                         } catch (err: unknown) {
-                          pushToast(err instanceof ApiClientError ? err.message : 'Unable to create lead from conversation.', 'error');
+                          pushToast(err instanceof ApiClientError ? err.message : 'Unable to create support ticket.', 'error');
                         }
                       }}
                     >
-                      + Create Lead from Thread
+                      <Ticket size={12} /> + Escalate Support Ticket
                     </button>
                     <Link
                       href="/owner/front-desk"

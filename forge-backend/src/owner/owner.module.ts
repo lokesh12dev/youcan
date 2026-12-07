@@ -25,6 +25,7 @@ import { CommunicationConsentService } from './communication/communication-conse
 import { CommunicationInboxService } from './communication/communication-inbox.service';
 import { CommunicationQueueBillingService } from './communication/communication-queue-billing.service';
 import { CommunicationTemplatesService } from './communication/communication-templates.service';
+import { CommunicationWacrmService } from './communication/communication-wacrm.service';
 import { CommunicationWorkflowsService } from './communication/communication-workflows.service';
 import { CommunicationController } from './communication/communication.controller';
 import { InstagramInboundService } from './communication/instagram-inbound.service';
@@ -163,6 +164,7 @@ import { OwnerRbacGuard } from './rbac/owner-rbac.guard';
     CommunicationGateway,
     CommunicationConsentService,
     CommunicationTemplatesService,
+    CommunicationWacrmService,
     CommunicationChannelsService,
     CommunicationInboxService,
     CommunicationQueueBillingService,
@@ -193,6 +195,7 @@ import { OwnerRbacGuard } from './rbac/owner-rbac.guard';
     CrmReportsService,
     CommunicationConsentService,
     CommunicationTemplatesService,
+    CommunicationWacrmService,
     CommunicationChannelsService,
     CommunicationInboxService,
     CommunicationQueueBillingService,

@@ -1898,6 +1898,8 @@ export class CommunicationInboxService {
             simulateOutcome: dto.simulateOutcome ?? 'NORMAL',
           }),
           status: 'PENDING',
+          scheduledFor: now,
+          nextAttemptAt: now,
           idempotencyKey,
         },
       });

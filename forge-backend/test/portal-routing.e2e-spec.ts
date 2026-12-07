@@ -117,13 +117,16 @@ describe('Portal Context & Single-Use Owner Web Handoff (e2e)', () => {
       login(ownerUser.email!),
     ]);
 
+    const dummyVerifier = 'verifier-sample-at-least-forty-three-characters-long-ok';
+    const dummyChallenge = crypto.createHash('sha256').update(dummyVerifier).digest('base64url');
+
     // 1. CLIENT resolves strictly to CLIENT only
     const cCtx = await api<{ primaryPortal: string; authorizedPortals: string[]; isOwnerAuthorized: boolean }>('GET', '/auth/portal-context', { token: clientTok });
     expect(cCtx.status).toBe(200);
     expect(cCtx.body.primaryPortal).toBe('CLIENT');
     expect(cCtx.body.authorizedPortals).toEqual(['CLIENT']);
     expect(cCtx.body.isOwnerAuthorized).toBe(false);
-    expect((await api('POST', '/auth/web-handoff/code', { token: clientTok, body: { redirectOrigin: 'http://127.0.0.1:3100' } })).status).toBe(403);
+    expect((await api('POST', '/auth/web-handoff/code', { token: clientTok, body: { redirectOrigin: 'http://127.0.0.1:3100', codeChallenge: dummyChallenge } })).status).toBe(403);
 
     // 2. TRAINER resolves strictly to TRAINER (never OWNER or CLIENT)
     const tCtx = await api<{ primaryPortal: string; authorizedPortals: string[]; isOwnerAuthorized: boolean; isClientAuthorized: boolean }>('GET', '/auth/portal-context', { token: trainerTok });
@@ -132,7 +135,7 @@ describe('Portal Context & Single-Use Owner Web Handoff (e2e)', () => {
     expect(tCtx.body.authorizedPortals).toEqual(['TRAINER']);
     expect(tCtx.body.isOwnerAuthorized).toBe(false);
     expect(tCtx.body.isClientAuthorized).toBe(false);
-    expect((await api('POST', '/auth/web-handoff/code', { token: trainerTok, body: { redirectOrigin: 'http://127.0.0.1:3100' } })).status).toBe(403);
+    expect((await api('POST', '/auth/web-handoff/code', { token: trainerTok, body: { redirectOrigin: 'http://127.0.0.1:3100', codeChallenge: dummyChallenge } })).status).toBe(403);
 
     // 3. OWNER resolves strictly to OWNER
     const oCtx = await api<{ primaryPortal: string; authorizedPortals: string[]; isOwnerAuthorized: boolean }>('GET', '/auth/portal-context', { token: ownerTok });
@@ -141,10 +144,17 @@ describe('Portal Context & Single-Use Owner Web Handoff (e2e)', () => {
     expect(oCtx.body.authorizedPortals).toEqual(['OWNER']);
     expect(oCtx.body.isOwnerAuthorized).toBe(true);
 
+    // Missing PKCE codeChallenge rejected (400)
+    const missingChallenge = await api('POST', '/auth/web-handoff/code', {
+      token: ownerTok,
+      body: { redirectOrigin: 'http://127.0.0.1:3100' },
+    });
+    expect(missingChallenge.status).toBe(400);
+
     // Reject untrusted origin
     const badOrigin = await api('POST', '/auth/web-handoff/code', {
       token: ownerTok,
-      body: { redirectOrigin: 'https://evil.example.com' },
+      body: { redirectOrigin: 'https://evil.example.com', codeChallenge: dummyChallenge },
     });
     expect(badOrigin.status).toBe(403);
 
@@ -159,9 +169,21 @@ describe('Portal Context & Single-Use Owner Web Handoff (e2e)', () => {
     expect(issued.body.handoffUrl).toContain('http://127.0.0.1:3100/handoff?code=');
     expect(issued.body.handoffUrl).not.toContain(ownerTok);
 
+    // Missing verifier rejected
+    const missingVerifier = await api('POST', '/auth/web-handoff/exchange', {
+      body: { code: issued.body.code, redirectOrigin: 'http://127.0.0.1:3100' },
+    });
+    expect(missingVerifier.status).toBe(400);
+
+    // Wrong origin rejected
+    const wrongOriginExchange = await api('POST', '/auth/web-handoff/exchange', {
+      body: { code: issued.body.code, redirectOrigin: 'http://localhost:3100', codeVerifier: verifier },
+    });
+    expect(wrongOriginExchange.status).toBe(403);
+
     // Wrong verifier rejected
     const wrongPkce = await api('POST', '/auth/web-handoff/exchange', {
-      body: { code: issued.body.code, redirectOrigin: 'http://127.0.0.1:3100', codeVerifier: 'wrong-verifier' },
+      body: { code: issued.body.code, redirectOrigin: 'http://127.0.0.1:3100', codeVerifier: 'wrong-verifier-that-is-still-at-least-43-characters-long' },
     });
     expect(wrongPkce.status).toBe(401);
 
