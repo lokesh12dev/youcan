@@ -9,6 +9,7 @@ import '../../visual/widgets/forge_components.dart';
 import '../../visual/widgets/forge_scaffold.dart';
 import '../ai_coach/ai_form_coach_screen.dart';
 import '../exercises/exercises_tab.dart';
+import '../../visual/screens/muscle_explorer_screen.dart';
 import 'workout_history_screen.dart';
 import 'workout_plans_screen.dart';
 import 'workout_programs_screen.dart';
@@ -233,6 +234,15 @@ class _TrainScreenState extends State<TrainScreen> {
               subtitle: const Text('Browse mobility movements'),
               trailing: const Icon(Icons.chevron_right),
               onTap: _opening ? null : () => _exercises(section: '08 Mobility'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.science_outlined),
+              title: const Text('Muscle Explorer'),
+              subtitle: const Text('Interactive anatomy map — tap muscles to discover exercises'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: _opening
+                  ? null
+                  : () => _open(MuscleExplorerScreen(api: widget.api, vault: widget.vault)),
             ),
             ListTile(
               leading: const Icon(Icons.videocam_outlined),
