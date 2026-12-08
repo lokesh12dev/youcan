@@ -7,6 +7,21 @@
 
 ---
 
+## V6.1 — Recovery, GitHub Sync & Train Continuation (2026-12-09)
+
+| Component | Status | Evidence |
+| :--- | :--- | :--- |
+| Git recovery + GitHub synchronization | `VERIFIED` | Preservation commit `ae8405a` and feature commit `100ffcd` on `forge/master-integration`; `git ls-remote origin` returns the local HEAD SHA; `main` untouched at `00d4dc6`; worktree clean after commits |
+| Exercise favorites (schema + migration `20261208210728_exercise_favorites`, `GET /exercises/favorites/mine`, `PUT/DELETE /exercises/:id/favorite`, heart + Favorites filter) | `VERIFIED — LIMITED CONDITIONS` | `tsc --noEmit` exit `0`; `exercise-feedback-safety.spec.ts` 5/5 (user-scoped upsert/delete, unknown exercise rejected); `exercise_favorites_test.dart` 1/1 (load, toggle, filter at 390×844) |
+| Workout programs screen (browse `/learn/workouts`, preview exercises, start as real workout draft) | `VERIFIED — LIMITED CONDITIONS` | `workout_programs_test.dart` 1/1 renders program card; start action not widget-tested; no simulator pass |
+| Train hub destinations (Today, routines, programs, history, library, mobility, warm-up, recovery, Form Coach) | `IMPLEMENTED — UNVERIFIED` | `flutter analyze` clean; only library/programs screens covered by widget tests |
+| Exercise media playback (approved/verified assets, thumbnails, slow motion, fullscreen, retry) | `IMPLEMENTED — UNVERIFIED` | Auth headers and controller disposal implemented; no device-level playback test |
+| Nutrition analytics 390px overflow fix | `VERIFIED — LIMITED CONDITIONS` | `nutrition_workspace_test` passes at 390×844 |
+| Nutrition + actions suites | `VERIFIED — LIMITED CONDITIONS` | `nutrition_workspace_test.dart` + `nutrition_actions_test.dart` 14/14 |
+| Full Flutter suite / simulator pass / backend build | `NOT STARTED` (this checkpoint) | Known full-suite deadlocks remain in `v43_fixes_test.dart`; `npm run build` not re-run |
+
+---
+
 ## V5.1 — Client Progress & Body Metrics (2026-12-08)
 
 | Component | Status | Evidence |

@@ -7,6 +7,7 @@ import '../../models/workout_models.dart';
 import '../../services/api_client.dart';
 import '../../visual/widgets/forge_components.dart';
 import '../../visual/widgets/forge_scaffold.dart';
+import '../ai_coach/ai_form_coach_screen.dart';
 import '../exercises/exercises_tab.dart';
 import 'workout_history_screen.dart';
 import 'workout_plans_screen.dart';
@@ -232,6 +233,15 @@ class _TrainScreenState extends State<TrainScreen> {
               subtitle: const Text('Browse mobility movements'),
               trailing: const Icon(Icons.chevron_right),
               onTap: _opening ? null : () => _exercises(section: '08 Mobility'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.videocam_outlined),
+              title: const Text('Form Coach'),
+              subtitle: const Text('Record a set and review technique cues'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: _opening
+                  ? null
+                  : () => _open(AiFormCoachScreen(api: widget.api)),
             ),
             ListTile(
               leading: const Icon(Icons.self_improvement),

@@ -5,6 +5,31 @@
 **Canonical mobile target:** `forge-app/` (Flutter shared codebase; `forge-app/lib/services/space_service.dart` deleted to eliminate dead legacy `OpenNutriTracker` mock copy)  
 **Backend & Data Safety:** `forge-backend/` `.env` pilot flags preserved cleanly (`ENABLE_PHASE2_WORKSPACES=false` default); all backend automated E2E suites run against isolated local PostgreSQL `forge_test` (`127.0.0.1:5433`, 33 migrations deployed).
 
+## V6.1 Checkpoint — Git Recovery, GitHub Sync & Train Continuation (2026-12-09)
+
+**Status: `VERIFIED — LIMITED CONDITIONS`** for the Git/GitHub sync; feature work below is `IMPLEMENTED — UNVERIFIED` where noted.
+
+**Recovery & synchronization**
+- Local repo `/Users/m.lokesh/Desktop/youcan`, branch `forge/master-integration`, HEAD before recovery `c6cf651`.
+- Previous work existed as uncommitted working-tree changes (66 modified, 34 added, 1 deleted `space_service.dart` with no remaining references), not as commits. No stash or extra worktree contained the V5 work.
+- Preservation checkpoint `ae8405a` pushed to `github.com/lokesh12dev/youcan` branch `forge/master-integration` (new remote branch; `main` untouched at `00d4dc6`).
+- Follow-up checkpoint `100ffcd` (features below) pushed and verified: `git ls-remote origin refs/heads/forge/master-integration` returns the local HEAD SHA.
+- The preservation commit `ae8405a` turned out to miss the V5 `_NutritionAnalytics` version of `nutrition_screen.dart`; the coherent version was recovered from the OpenCode snapshot store and is included in `100ffcd`.
+
+**Train**
+- Exercise favorites end to end: `ExerciseFavorite` model + migration `20261208210728_exercise_favorites`, `GET /exercises/favorites/mine`, `PUT/DELETE /exercises/:id/favorite` (user-scoped, unknown exercise `404`), heart toggle + Favorites filter in the exercise library.
+- Workout programs screen: browses `/learn/workouts`, parses `exercisesJson`, starts a program as a real workout draft, blocks while a draft exists.
+- Train hub now exposes Warm-up and Recovery (isWarmup/isCooldown filters) and Form Coach.
+
+**Nutrition**
+- Fixed a real 390×844 `SegmentedButton` overflow in the analytics range selector (verified by `nutrition_workspace_test`).
+- `nutrition_actions_test` + `nutrition_workspace_test`: 14/14 passed.
+
+**Observed verification**
+- `forge-backend`: `tsc --noEmit` exit `0`; `exercise-feedback-safety.spec.ts` 5/5 (2 feedback safety + 3 favorites).
+- `forge-app`: `flutter analyze --no-pub lib` -> `No issues found!`; `exercise_favorites_test` 1/1; `workout_programs_test` 1/1; `home_hydration_test` 2/2 (fixtures now pinned to the current date key instead of an expiring calendar date).
+- `forge-backend`: `npm run build` not re-run in this checkpoint; full Flutter suite and simulator pass still pending.
+
 ## V5.1 Checkpoint — Client Progress & Body Metrics (2026-12-08)
 
 **Status: `VERIFIED — LIMITED CONDITIONS`** (targeted backend E2E + Flutter widget/viewport tests; no simulator visual pass and no full-suite re-run in this checkpoint).
