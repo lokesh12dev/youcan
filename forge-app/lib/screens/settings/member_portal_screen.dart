@@ -1,12 +1,21 @@
 import 'package:flutter/material.dart';
+import '../../core/storage/offline_vault.dart';
 import '../../features/owner/pocket_finance_ops.dart';
 import '../../services/api_client.dart';
+import '../../services/native_file_service.dart';
 import '../../theme/forge_theme.dart';
 
 class MemberPortalScreen extends StatefulWidget {
-  const MemberPortalScreen({super.key, required this.api});
+  const MemberPortalScreen({
+    super.key,
+    required this.api,
+    this.vault,
+    this.userId,
+  });
 
   final ForgeApiClient api;
+  final OfflineVault? vault;
+  final String? userId;
 
   @override
   State<MemberPortalScreen> createState() => _MemberPortalScreenState();
@@ -15,6 +24,7 @@ class MemberPortalScreen extends StatefulWidget {
 class _MemberPortalScreenState extends State<MemberPortalScreen> {
   bool _loading = true;
   String? _error;
+  String? _notice;
   Map<String, dynamic>? _overview;
   Map<String, dynamic>? _card;
   final _inviteCtrl = TextEditingController();
@@ -36,23 +46,58 @@ class _MemberPortalScreenState extends State<MemberPortalScreen> {
     setState(() {
       _loading = true;
       _error = null;
+      _notice = null;
     });
+    final vault = widget.vault;
+    final userId = widget.userId;
     try {
       final ov = await widget.api.fetchMemberPortalOverview();
+      if (vault != null && userId != null) {
+        await vault.saveJsonMap('member_portal_$userId', ov);
+      }
       Map<String, dynamic>? card;
+      String? cardNotice;
       if (ov['linked'] == true) {
         try {
           card = await widget.api.fetchMemberDigitalCard();
-        } catch (_) {}
+          if (vault != null && userId != null) {
+            await vault.saveJsonMap('member_card_$userId', card);
+          }
+        } on ApiException catch (e) {
+          if (vault != null && userId != null) {
+            card = vault.loadJsonMap('member_card_$userId');
+          }
+          cardNotice = card != null
+              ? 'Showing cached digital entry card.'
+              : 'Digital pass unavailable: ${e.message}';
+        }
       }
       if (!mounted) return;
       setState(() {
         _overview = ov;
         _card = card;
+        _notice = cardNotice;
         _loading = false;
       });
     } on ApiException catch (e) {
       if (!mounted) return;
+      final cachedOv =
+          (e.isNetworkError && vault != null && userId != null)
+              ? vault.loadJsonMap('member_portal_$userId')
+              : null;
+      final cachedCard =
+          (e.isNetworkError && vault != null && userId != null)
+              ? vault.loadJsonMap('member_card_$userId')
+              : null;
+      if (cachedOv != null) {
+        setState(() {
+          _overview = cachedOv;
+          _card = cachedCard;
+          _notice = 'Offline mode — showing cached membership & entry card.';
+          _loading = false;
+        });
+        return;
+      }
       setState(() {
         _error = e.message;
         _loading = false;
@@ -88,14 +133,103 @@ class _MemberPortalScreenState extends State<MemberPortalScreen> {
 
   Future<void> _requestFreeze(String contractId) async {
     final today = DateTime.now().toUtc();
-    final start = today.toIso8601String().substring(0, 10);
-    final end = today.add(const Duration(days: 7)).toIso8601String().substring(0, 10);
+    var startDate = DateTime.utc(today.year, today.month, today.day);
+    var endDate = startDate.add(const Duration(days: 7));
+    final reasonCtrl = TextEditingController(
+      text: 'Requested via YOUCAN member app portal',
+    );
+    final payload = await showDialog<Map<String, String>>(
+      context: context,
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          String fmt(DateTime d) => d.toIso8601String().substring(0, 10);
+          return AlertDialog(
+            title: const Text('Request Membership Freeze'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Freeze Start Date'),
+                    subtitle: Text(fmt(startDate)),
+                    trailing: const Icon(Icons.calendar_today, size: 18),
+                    onTap: () async {
+                      final picked = await showDatePicker(
+                        context: ctx,
+                        initialDate: startDate,
+                        firstDate: startDate,
+                        lastDate: startDate.add(const Duration(days: 365)),
+                      );
+                      if (picked != null) {
+                        setDialogState(() {
+                          startDate = DateTime.utc(picked.year, picked.month, picked.day);
+                          if (endDate.isBefore(startDate)) {
+                            endDate = startDate.add(const Duration(days: 7));
+                          }
+                        });
+                      }
+                    },
+                  ),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Planned End Date'),
+                    subtitle: Text(fmt(endDate)),
+                    trailing: const Icon(Icons.event, size: 18),
+                    onTap: () async {
+                      final picked = await showDatePicker(
+                        context: ctx,
+                        initialDate: endDate,
+                        firstDate: startDate.add(const Duration(days: 1)),
+                        lastDate: startDate.add(const Duration(days: 365)),
+                      );
+                      if (picked != null) {
+                        setDialogState(() {
+                          endDate = DateTime.utc(picked.year, picked.month, picked.day);
+                        });
+                      }
+                    },
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    key: const Key('freeze-reason-field'),
+                    controller: reasonCtrl,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText: 'Reason for freeze',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogCtx).pop(),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                key: const Key('freeze-submit-btn'),
+                onPressed: () {
+                  final reason = reasonCtrl.text.trim();
+                  Navigator.of(dialogCtx).pop({
+                    'startDate': fmt(startDate),
+                    'plannedEndDate': fmt(endDate),
+                    'reason': reason.isEmpty ? 'Member requested freeze' : reason,
+                  });
+                },
+                child: const Text('Submit Request'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    reasonCtrl.dispose();
+    if (payload == null) return;
     try {
-      await widget.api.requestMemberFreeze(contractId, {
-        'startDate': start,
-        'plannedEndDate': end,
-        'reason': 'Requested via FORGE member app portal',
-      });
+      await widget.api.requestMemberFreeze(contractId, payload);
       _snack('Freeze request submitted for gym staff approval.');
       await _load();
     } on ApiException catch (e) {
@@ -124,6 +258,9 @@ class _MemberPortalScreenState extends State<MemberPortalScreen> {
         _overview?['payments'] as List? ?? const []);
     final ptPkgs = List<Map<String, dynamic>>.from(
         _overview?['ptPackages'] as List? ?? const []);
+    final appointments = List<Map<String, dynamic>>.from(
+        _overview?['ptAppointments'] as List? ?? const []);
+    final locale = MaterialLocalizations.of(context);
     final attendance = List<Map<String, dynamic>>.from(
         _overview?['attendanceHistory'] as List? ?? const []);
 
@@ -150,6 +287,20 @@ class _MemberPortalScreenState extends State<MemberPortalScreen> {
                   child: ListView(
                     padding: const EdgeInsets.all(16),
                     children: [
+                      if (_notice != null) ...[
+                        Card(
+                          color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 10),
+                            child: Text(
+                              _notice!,
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                      ],
                       if (!linked) ...[
                         Card(
                           child: Padding(
@@ -164,7 +315,7 @@ class _MemberPortalScreenState extends State<MemberPortalScreen> {
                                 ),
                                 SizedBox(height: 6),
                                 Text(
-                                  'FORGE keeps your personal workouts and food logs private. Ask your gym reception for a single-use invite token to connect your membership, digital card & invoices.',
+                                  'YOUCAN keeps your personal workouts and food logs private. Ask your gym reception for a single-use invite token to connect your membership, digital card & invoices.',
                                   style: TextStyle(fontSize: 12),
                                 ),
                               ],
@@ -187,7 +338,7 @@ class _MemberPortalScreenState extends State<MemberPortalScreen> {
                                         children: [
                                           Text(
                                             (_card!['organizationName'] ??
-                                                    'FORGE GYM')
+                                                    'YOUCAN PARTNER GYM')
                                                 .toString(),
                                             style: const TextStyle(
                                                 fontWeight: FontWeight.w900,
@@ -282,7 +433,39 @@ class _MemberPortalScreenState extends State<MemberPortalScreen> {
                         const SizedBox(height: 12),
                       ],
 
-                      if (ptPkgs.isNotEmpty) ...[
+                       if (appointments.isNotEmpty) ...[
+                         const Text(
+                           'Personal training appointments',
+                           style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+                         ),
+                         const SizedBox(height: 6),
+                         for (final appointment in appointments)
+                           Card(
+                             child: ListTile(
+                               title: Text(
+                                 '${appointment['trainerName']} · ${appointment['branchName']}',
+                               ),
+                               subtitle: Text([
+                                 if (DateTime.tryParse('${appointment['scheduledStartAt']}')
+                                     ?.toLocal() case final DateTime start)
+                                   '${locale.formatMediumDate(start)} · '
+                                       '${locale.formatTimeOfDay(TimeOfDay.fromDateTime(start))}',
+                                 switch (appointment['status']) {
+                                   'SCHEDULED' => 'Scheduled',
+                                   'CHECKED_IN' => 'Checked in',
+                                   'COMPLETED' => 'Completed',
+                                   'CANCELLED_BY_MEMBER' => 'Cancelled by member',
+                                   'CANCELLED_BY_TRAINER' => 'Cancelled by trainer',
+                                   'NO_SHOW' => 'Missed',
+                                   'RESCHEDULED' => 'Rescheduled',
+                                   _ => 'Status unavailable',
+                                 },
+                               ].join('\n')),
+                             ),
+                           ),
+                         const SizedBox(height: 12),
+                       ],
+                       if (ptPkgs.isNotEmpty) ...[
                         const Text('Personal Training Packages',
                             style: TextStyle(
                                 fontWeight: FontWeight.w800, fontSize: 15)),
@@ -328,10 +511,20 @@ class _MemberPortalScreenState extends State<MemberPortalScreen> {
                                     final bytes = await widget.api
                                         .downloadMemberInvoicePdfBytes(
                                             inv['id'].toString());
-                                    _snack(
-                                        'Invoice PDF ready (${bytes.length} bytes).');
+                                    final saved = await NativeFileService
+                                        .saveAndShareBytes(
+                                      bytes: bytes,
+                                      filename:
+                                          'youcan_invoice_${inv['number'] ?? inv['id']}.pdf',
+                                    );
+                                    _snack(saved.shared
+                                        ? 'Invoice PDF opened in share sheet.'
+                                        : 'Invoice PDF saved to ${saved.path}');
                                   } on ApiException catch (e) {
                                     _snack(e.message, isError: true);
+                                  } catch (_) {
+                                    _snack('Could not save invoice PDF.',
+                                        isError: true);
                                   }
                                 },
                                 child: const Text('PDF'),
@@ -359,10 +552,20 @@ class _MemberPortalScreenState extends State<MemberPortalScreen> {
                                     final bytes = await widget.api
                                         .downloadMemberReceiptPdfBytes(
                                             p['id'].toString());
-                                    _snack(
-                                        'Receipt PDF ready (${bytes.length} bytes).');
+                                    final saved = await NativeFileService
+                                        .saveAndShareBytes(
+                                      bytes: bytes,
+                                      filename:
+                                          'youcan_receipt_${p['receiptNumber'] ?? p['id']}.pdf',
+                                    );
+                                    _snack(saved.shared
+                                        ? 'Receipt PDF opened in share sheet.'
+                                        : 'Receipt PDF saved to ${saved.path}');
                                   } on ApiException catch (e) {
                                     _snack(e.message, isError: true);
+                                  } catch (_) {
+                                    _snack('Could not save receipt PDF.',
+                                        isError: true);
                                   }
                                 },
                                 child: const Text('Receipt PDF'),

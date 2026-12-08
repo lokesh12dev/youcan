@@ -308,6 +308,7 @@ class TrainerClient360Screen extends StatefulWidget {
 class _TrainerClient360ScreenState extends State<TrainerClient360Screen> {
   bool _loading = true;
   String? _error;
+  String? _insightsError;
   Map<String, dynamic> _overview = const {};
   Map<String, dynamic>? _insights;
   List<Map<String, dynamic>> _notes = const [];
@@ -323,14 +324,19 @@ class _TrainerClient360ScreenState extends State<TrainerClient360Screen> {
     setState(() {
       _loading = true;
       _error = null;
+      _insightsError = null;
     });
     try {
+      String? insightsErr;
       final results = await Future.wait<dynamic>([
         widget.api.fetchTrainerClientOverview(widget.clientId),
         widget.api.fetchTrainerClientNotes(widget.clientId),
         widget.api
             .fetchTrainerClientInsights(widget.clientId)
-            .catchError((_) => <String, dynamic>{}),
+            .catchError((e) {
+          insightsErr = e.toString();
+          return <String, dynamic>{};
+        }),
       ]);
       if (!mounted) return;
       setState(() {
@@ -338,6 +344,7 @@ class _TrainerClient360ScreenState extends State<TrainerClient360Screen> {
         _notes = results[1] as List<Map<String, dynamic>>;
         final ins = results[2] as Map<String, dynamic>;
         _insights = ins.isEmpty ? null : ins;
+        _insightsError = insightsErr;
         _loading = false;
       });
     } catch (e) {
@@ -380,6 +387,59 @@ class _TrainerClient360ScreenState extends State<TrainerClient360Screen> {
           SnackBar(content: Text('Failed to assign nutrition targets: $e')),
         );
       }
+    }
+  }
+
+  Future<void> _openAssignDietPlanDialog() async {
+    Map<String, dynamic> data;
+    try {
+      data = await widget.api.fetchNutritionDietPlans();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not load diet plans: $e')),
+      );
+      return;
+    }
+    if (!mounted) return;
+    final items = (data['items'] as List?)
+            ?.whereType<Map>()
+            .map((row) => Map<String, dynamic>.from(row))
+            .toList() ??
+        const <Map<String, dynamic>>[];
+    if (items.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('No curated diet plans are available on this server yet.'),
+        ),
+      );
+      return;
+    }
+    final payload = await showDialog<Map<String, String>>(
+      context: context,
+      builder: (_) => _AssignDietPlanDialog(plans: items),
+    );
+    if (payload == null) return;
+    try {
+      final result = await widget.api.assignTrainerClientDietPlan(
+        clientId: widget.clientId,
+        dietPlanId: payload['planId']!,
+        coachingNote: payload['note'],
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '${result['assignedPlanTitle'] ?? 'Diet plan'} assigned & shared in chat.',
+          ),
+        ),
+      );
+      await _loadAll();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to assign diet plan: $e')),
+      );
     }
   }
 
@@ -512,7 +572,8 @@ class _TrainerClient360ScreenState extends State<TrainerClient360Screen> {
     final client = _overview['client'] as Map<String, dynamic>?;
     final profileMetrics = _overview['profileMetrics'] as Map<String, dynamic>?;
     final nutritionTarget = _overview['nutritionTarget'] as Map<String, dynamic>?;
-    final recentFoodSummary = _overview['recentFoodSummary'] as Map<String, dynamic>?;
+    final activeDietPlan = _overview['activeDietPlan'] as Map<String, dynamic>?;
+    final activePlan = activeDietPlan?['plan'] as Map<String, dynamic>?;
     final ptSummary = _overview['ptSummary'] as Map<String, dynamic>?;
     final workouts = (_overview['recentWorkouts'] as List?)
             ?.whereType<Map>()
@@ -770,16 +831,20 @@ class _TrainerClient360ScreenState extends State<TrainerClient360Screen> {
                                   subtitle: Text(
                                     '${p['splitType'] ?? 'Split'} · ${exList.length} exercises',
                                   ),
-                                  children: exList.map((e) {
-                                    final ex = e as Map;
-                                    return ListTile(
-                                      dense: true,
-                                      title: Text(
-                                          ex['exerciseName']?.toString() ?? ''),
-                                      subtitle: Text(
-                                          '${ex['targetSets']}×${ex['targetReps']} · Rest ${ex['restSeconds'] ?? 90}s'),
-                                    );
-                                  }).toList(),
+                                   children: exList.map((e) {
+                                     final ex = e as Map;
+                                     final note = (ex['notes'] ?? '').toString().trim();
+                                     return ListTile(
+                                       dense: true,
+                                       title: Text(
+                                           ex['exerciseName']?.toString() ?? ''),
+                                       subtitle: Text(
+                                         note.isNotEmpty
+                                             ? '${ex['targetSets']}×${ex['targetReps']} · Rest ${ex['restSeconds'] ?? 90}s\nNote: $note'
+                                             : '${ex['targetSets']}×${ex['targetReps']} · Rest ${ex['restSeconds'] ?? 90}s',
+                                       ),
+                                     );
+                                   }).toList(),
                                 ),
                               );
                             }),
@@ -872,22 +937,92 @@ class _TrainerClient360ScreenState extends State<TrainerClient360Screen> {
                                                 'Water ${nutritionTarget['waterMl']} ml'),
                                       ],
                                     ),
-                                  const SizedBox(height: 12),
-                                  Text(
-                                    '7-Day Logged Average: ${recentFoodSummary?['avgDailyCalories'] ?? 0} kcal/day · ${recentFoodSummary?['avgDailyProteinGrams'] ?? 0}g protein (${recentFoodSummary?['daysLogged7d'] ?? 0} days logged)',
-                                    style: TextStyle(
-                                        fontSize: 12.5,
-                                        color: cs.onSurfaceVariant),
+                                ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          Card(
+                            child: Padding(
+                              padding: const EdgeInsets.all(16),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      const Expanded(
+                                        child: Text(
+                                          'Curated Diet Plan',
+                                          style: TextStyle(
+                                              fontSize: 16,
+                                              fontWeight: FontWeight.w800),
+                                        ),
+                                      ),
+                                      FilledButton.tonal(
+                                        key: const Key(
+                                            'client360-assign-diet-plan-btn'),
+                                        onPressed: _openAssignDietPlanDialog,
+                                        child: Text(activePlan == null
+                                            ? 'Assign plan'
+                                            : 'Change plan'),
+                                      ),
+                                    ],
                                   ),
+                                  const SizedBox(height: 8),
+                                  if (activePlan == null)
+                                    Text(
+                                      'No curated diet plan assigned yet. '
+                                      'Targets above still apply until a plan is assigned.',
+                                      style:
+                                          TextStyle(color: cs.onSurfaceVariant),
+                                    )
+                                  else ...[
+                                    Text(
+                                      activePlan['title']?.toString() ??
+                                          'Diet plan',
+                                      style: const TextStyle(
+                                          fontSize: 14.5,
+                                          fontWeight: FontWeight.w700),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      '${activePlan['goal'] ?? ''} · '
+                                      '${activePlan['dietType'] ?? ''} · '
+                                      '${activePlan['dailyCalories'] ?? 0} kcal · '
+                                      'P ${activePlan['proteinGrams'] ?? 0} g · '
+                                      'C ${activePlan['carbsGrams'] ?? 0} g · '
+                                      'F ${activePlan['fatsGrams'] ?? 0} g',
+                                      style: TextStyle(
+                                          fontSize: 12.5,
+                                          color: cs.onSurfaceVariant),
+                                    ),
+                                    if (activeDietPlan?['assignedByCurrentTrainer'] == true)
+                                      Padding(
+                                        padding: const EdgeInsets.only(top: 6),
+                                        child: Text(
+                                          'Assigned by you. The client sees '
+                                          'these targets with trainer provenance.',
+                                          style: TextStyle(
+                                              fontSize: 12,
+                                              color: cs.onSurfaceVariant),
+                                        ),
+                                      ),
+                                  ],
                                 ],
                               ),
                             ),
                           ),
                           const SizedBox(height: 14),
                           const Text(
-                            'Shared Client Food Diaries',
+                            'Shared food diary summaries',
                             style: TextStyle(
                                 fontSize: 16, fontWeight: FontWeight.w800),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            'Daily totals reflect only the entries the client chose to share. '
+                            'A missing summary does not mean zero intake.',
+                            style: TextStyle(color: cs.onSurfaceVariant),
                           ),
                           const SizedBox(height: 8),
                           if (sharedDietCards.isEmpty)
@@ -915,6 +1050,23 @@ class _TrainerClient360ScreenState extends State<TrainerClient360Screen> {
                       ListView(
                         padding: const EdgeInsets.all(16),
                         children: [
+                          if (_insightsError != null) ...[
+                            Card(
+                              child: ListTile(
+                                leading: const Icon(Icons.warning_amber_rounded,
+                                    color: ForgeColors.warning),
+                                title: const Text('Insights partially unavailable'),
+                                subtitle: Text(_insightsError!,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis),
+                                trailing: TextButton(
+                                  onPressed: _loadAll,
+                                  child: const Text('Retry'),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                          ],
                           Card(
                             child: Padding(
                               padding: const EdgeInsets.all(16),
@@ -950,6 +1102,60 @@ class _TrainerClient360ScreenState extends State<TrainerClient360Screen> {
                               ),
                             ),
                           ),
+                          const SizedBox(height: 12),
+                          const Text(
+                            'Personal Records (Completed Sets)',
+                            style: TextStyle(
+                                fontSize: 15, fontWeight: FontWeight.w800),
+                          ),
+                          const SizedBox(height: 8),
+                          ...(() {
+                            final prs = (_overview['personalRecords']
+                                        as List? ??
+                                    const [])
+                                .whereType<Map>()
+                                .map((e) => Map<String, dynamic>.from(e))
+                                .toList();
+                            if (prs.isEmpty) {
+                              return [
+                                Card(
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(14),
+                                    child: Text(
+                                      'No completed working sets recorded yet.',
+                                      style: TextStyle(color: cs.onSurfaceVariant),
+                                    ),
+                                  ),
+                                ),
+                              ];
+                            }
+                            return prs
+                                .map((pr) => Card(
+                                      margin: const EdgeInsets.only(bottom: 8),
+                                      child: ListTile(
+                                        leading: const Icon(
+                                          Icons.emoji_events_outlined,
+                                          color: ForgeColors.crimson,
+                                        ),
+                                        title: Text(
+                                          pr['exerciseName']?.toString() ?? '',
+                                          style: const TextStyle(
+                                              fontWeight: FontWeight.w700),
+                                        ),
+                                        subtitle: Text(
+                                          'Max: ${pr['maxWeightKg']} kg · Est 1RM: ${pr['bestEstimated1RmKg']} kg · Best set vol: ${pr['bestSetVolumeKg']} kg',
+                                        ),
+                                        trailing: Text(
+                                          pr['lastPerformedDate']?.toString() ??
+                                              '',
+                                          style: TextStyle(
+                                              fontSize: 11,
+                                              color: cs.onSurfaceVariant),
+                                        ),
+                                      ),
+                                    ))
+                                .toList();
+                          })(),
                         ],
                       ),
 
@@ -1388,6 +1594,91 @@ class _EditNutritionDialogState extends State<_EditNutritionDialog> {
             });
           },
           child: const Text('Save & Send'),
+        ),
+      ],
+    );
+  }
+}
+
+class _AssignDietPlanDialog extends StatefulWidget {
+  const _AssignDietPlanDialog({required this.plans});
+
+  final List<Map<String, dynamic>> plans;
+
+  @override
+  State<_AssignDietPlanDialog> createState() => _AssignDietPlanDialogState();
+}
+
+class _AssignDietPlanDialogState extends State<_AssignDietPlanDialog> {
+  String? _selectedId;
+  String _note = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return AlertDialog(
+      title: const Text('Assign a curated diet plan'),
+      content: SizedBox(
+        width: double.maxFinite,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 300),
+              child: ListView.builder(
+                shrinkWrap: true,
+                itemCount: widget.plans.length,
+                itemBuilder: (context, index) {
+                  final plan = widget.plans[index];
+                  final id = plan['id']?.toString() ?? '';
+                  final selected = _selectedId == id;
+                  return ListTile(
+                    key: Key('assign-diet-plan-$id'),
+                    contentPadding: EdgeInsets.zero,
+                    selected: selected,
+                    leading: Icon(
+                      selected
+                          ? Icons.check_circle_rounded
+                          : Icons.radio_button_unchecked,
+                      color: selected ? cs.primary : cs.onSurfaceVariant,
+                    ),
+                    title: Text(plan['title']?.toString() ?? 'Diet plan'),
+                    subtitle: Text(
+                      '${plan['goal'] ?? ''} · ${plan['dietType'] ?? ''} · '
+                      '${plan['dailyCalories'] ?? 0} kcal · '
+                      'P ${plan['proteinGrams'] ?? 0} g',
+                    ),
+                    onTap: () => setState(() => _selectedId = id),
+                  );
+                },
+              ),
+            ),
+            TextFormField(
+              key: const Key('assign-diet-plan-note'),
+              maxLength: 400,
+              maxLines: 2,
+              decoration: const InputDecoration(
+                labelText: 'Coaching note (optional)',
+                hintText: 'Example: start this plan on Monday',
+              ),
+              onChanged: (value) => _note = value,
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          key: const Key('assign-diet-plan-confirm'),
+          onPressed: _selectedId == null
+              ? null
+              : () => Navigator.of(context).pop(
+                    {'planId': _selectedId!, 'note': _note.trim()},
+                  ),
+          child: const Text('Assign plan'),
         ),
       ],
     );

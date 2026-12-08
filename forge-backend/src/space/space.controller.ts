@@ -30,9 +30,11 @@ import {
   activeCoachingMembership,
   findCoachingMembership,
   SPACE_MESSAGE_TYPES,
+  FOOD_SUMMARY_MESSAGE_TYPE,
 } from './coaching-access';
 import { SpaceGateway } from './space.gateway';
 import {
+  AssignClientDietPlanDto,
   AssignNutritionTargetsDto,
   CreateProgramTemplateDto,
   CreateTrainerAppointmentDto,
@@ -483,6 +485,7 @@ export class SpaceController {
     fs.createReadStream(filePath).pipe(res);
   }
 
+  @Roles('CLIENT')
   @Post('share-food-summary')
   async shareFoodDiarySummary(
     @CurrentUser() user: AuthenticatedUser,
@@ -497,22 +500,26 @@ export class SpaceController {
     if (!membership) {
       throw new ForbiddenException('No matching active coaching assignment.');
     }
-    const targetDate =
-      dto.loggedDate && /^\d{4}-\d{2}-\d{2}$/.test(dto.loggedDate)
-        ? dto.loggedDate
-        : new Date().toISOString().slice(0, 10);
+    const targetDate = dto.loggedDate ?? new Date().toISOString().slice(0, 10);
+    const date = new Date(`${targetDate}T00:00:00Z`);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(targetDate) ||
+        !Number.isFinite(date.getTime()) ||
+        date.toISOString().slice(0, 10) !== targetDate) {
+      throw new BadRequestException('Choose a valid diary date.');
+    }
 
     const logs = await this.prisma.foodLog.findMany({
       where: { userId: user.userId, loggedDate: targetDate },
       select: {
-        itemName: true,
-        mealType: true,
         calories: true,
         proteinGrams: true,
         carbsGrams: true,
         fatsGrams: true,
       },
     });
+    if (logs.length === 0) {
+      throw new BadRequestException('No synced food entries for this day. Log and sync a meal first.');
+    }
 
     const totalCalories = logs.reduce((acc, item) => acc + item.calories, 0);
     const totalProtein = logs.reduce((acc, item) => acc + item.proteinGrams, 0);
@@ -527,12 +534,17 @@ export class SpaceController {
       .filter(Boolean)
       .join('\n');
 
-    const saved = await this.prisma.spaceMessage.create({
+    const id = `food_${crypto.createHash('sha256').update(JSON.stringify([
+      membership.gymId, user.userId, dto.receiverId, summaryBody,
+    ])).digest('hex')}`;
+    const result = await this.prisma.spaceMessage.createMany({
+      skipDuplicates: true,
       data: {
+        id,
         gymId: membership.gymId,
         senderId: user.userId,
         receiverId: dto.receiverId,
-        type: 'DIET_CARD',
+        type: FOOD_SUMMARY_MESSAGE_TYPE,
         body: summaryBody,
         metadataJson: JSON.stringify({
           authorizedByClient: true,
@@ -545,7 +557,8 @@ export class SpaceController {
         }),
       },
     });
-    this.gateway.emitNewMessage(saved);
+    const saved = await this.prisma.spaceMessage.findUniqueOrThrow({ where: { id } });
+    if (result.count) this.gateway.emitNewMessage(saved);
     return saved;
   }
 
@@ -698,6 +711,15 @@ export class SpaceController {
     @Body() dto: AssignNutritionTargetsDto,
   ) {
     return this.trainerWorkspace.assignNutritionTargets(user, dto);
+  }
+
+  @Roles('TRAINER', 'OWNER')
+  @Post('trainer/diet-plans')
+  assignClientDietPlan(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: AssignClientDietPlanDto,
+  ) {
+    return this.trainerWorkspace.assignClientDietPlan(user, dto);
   }
 
   @Roles('TRAINER', 'OWNER')

@@ -4,6 +4,8 @@ import * as bcrypt from 'bcryptjs';
 import { parse } from 'csv-parse/sync';
 import { PrismaClient } from '@prisma/client';
 import { LEARN_CATALOG_ARTICLES } from './learn-catalog';
+import { DIET_PLAN_SEED, FOOD_SEED, RECIPE_SEED } from './nutrition-catalog';
+import { importCatalogueFoods } from './nutrition-catalog-import';
 
 const prisma = new PrismaClient();
 
@@ -568,9 +570,99 @@ async function seedOwnerPhase1() {
   }
 }
 
+async function seedNutritionWorkspace() {
+  const foodIds = await importCatalogueFoods(prisma, FOOD_SEED);
+
+  for (const plan of DIET_PLAN_SEED) {
+    const data = {
+      goal: plan.goal,
+      dietType: plan.dietType,
+      dailyCalories: plan.dailyCalories,
+      proteinGrams: plan.proteinGrams,
+      carbsGrams: plan.carbsGrams,
+      fatsGrams: plan.fatsGrams,
+      fiberGrams: plan.fiberGrams,
+      isBudget: plan.isBudget,
+      summary: plan.summary,
+      description: plan.description,
+      guidance: plan.guidance,
+      tags: plan.tags,
+      mealsJson: JSON.stringify(plan.meals),
+    };
+    await prisma.dietPlan.upsert({
+      where: { title: plan.title },
+      update: data,
+      create: { title: plan.title, ...data },
+    });
+  }
+
+  for (const recipe of RECIPE_SEED) {
+    const rows = recipe.ingredients.map((ingredient) => {
+      const food = FOOD_SEED.find((item) => item.slug === ingredient.slug);
+      if (!food) throw new Error(`Unknown recipe ingredient slug: ${ingredient.slug}`);
+      return { ingredient, food };
+    });
+    const totals = rows.reduce(
+      (acc, { ingredient, food }) => {
+        const factor = ingredient.grams / 100;
+        acc.calories += food.caloriesPer100 * factor;
+        acc.protein += food.proteinPer100 * factor;
+        acc.carbs += food.carbsPer100 * factor;
+        acc.fats += food.fatsPer100 * factor;
+        acc.fiber += food.fiberPer100 == null ? 0 : food.fiberPer100 * factor;
+        return acc;
+      },
+      { calories: 0, protein: 0, carbs: 0, fats: 0, fiber: 0 },
+    );
+    const data = {
+      mealType: recipe.mealType,
+      calories: Math.round(totals.calories),
+      proteinGrams: Math.round(totals.protein),
+      carbsGrams: Math.round(totals.carbs),
+      fatsGrams: Math.round(totals.fats),
+      fiberGrams: Math.round(totals.fiber),
+      prepMinutes: recipe.prepMinutes,
+      cookMinutes: recipe.cookMinutes,
+      servings: recipe.servings,
+      description: recipe.description,
+      instructions: recipe.instructions,
+      storage: recipe.storage ?? null,
+      difficulty: recipe.difficulty,
+      tags: recipe.tags,
+      allergens: recipe.allergens,
+      imageAsset: recipe.imageAsset ?? null,
+      ingredients: rows
+        .map(({ ingredient, food }) => `${ingredient.grams} g ${ingredient.label || food.name}`)
+        .join(', '),
+      isPublished: true,
+    };
+    const saved = await prisma.recipe.upsert({
+      where: { title: recipe.title },
+      update: data,
+      create: { title: recipe.title, authorId: null, ...data },
+    });
+    await prisma.recipeIngredient.deleteMany({ where: { recipeId: saved.id } });
+    await prisma.recipeIngredient.createMany({
+      data: rows.map(({ ingredient, food }, index) => ({
+        recipeId: saved.id,
+        foodId: foodIds.get(food.slug)!,
+        label: ingredient.label || food.name,
+        quantityGrams: ingredient.grams,
+        sortOrder: index,
+      })),
+    });
+  }
+}
+
 async function main() {
+  if (process.env.SEED_NUTRITION_ONLY === 'true') {
+    await seedNutritionWorkspace();
+    console.log('Seeded nutrition catalogue, recipes, and diet plans.');
+    return;
+  }
   if (process.env.SEED_LEARN_ONLY === 'true') {
     await seedLearnContent();
+    await seedNutritionWorkspace();
     console.log('Seeded Learn content only.');
     return;
   }
@@ -578,8 +670,9 @@ async function main() {
   const gymCount = await seedGyms();
   await seedDemoUsers();
   await seedLearnContent();
+  await seedNutritionWorkspace();
   await seedOwnerPhase1();
-  console.log(`Seeded ${exCount} exercises, ${gymCount} gyms, 3 demo users, Learn content, and Owner Phase 1 orgs.`);
+  console.log(`Seeded ${exCount} exercises, ${gymCount} gyms, 3 demo users, Learn content, nutrition catalogue, and Owner Phase 1 orgs.`);
 }
 
 main()

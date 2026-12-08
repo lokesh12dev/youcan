@@ -22,7 +22,7 @@ import {
 import { Type } from 'class-transformer';
 import { AuthenticatedUser } from '../auth/decorators';
 import { PrismaService } from '../prisma/prisma.service';
-import { activeCoachingMembership } from './coaching-access';
+import { activeCoachingMembership, FOOD_SUMMARY_MESSAGE_TYPE } from './coaching-access';
 import { SpaceGateway } from './space.gateway';
 
 export class TrainerProgramExerciseDto {
@@ -116,6 +116,19 @@ export class AssignNutritionTargetsDto {
   @Min(1000)
   @Max(8000)
   waterMl?: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(400)
+  coachingNote?: string;
+}
+
+export class AssignClientDietPlanDto {
+  @IsString()
+  clientId: string;
+
+  @IsString()
+  dietPlanId: string;
 
   @IsOptional()
   @IsString()
@@ -483,21 +496,21 @@ export class TrainerWorkspaceService {
 
   async getClientOverview(trainer: AuthenticatedUser, clientId: string) {
     const assignment = await this.assertAssignedClient(trainer.userId, clientId);
-    const sevenDaysAgo = new Date(Date.now() - 7 * 86_400_000).toISOString().slice(0, 10);
     const [
       workouts,
       plans,
       nutritionTarget,
       sharedDietCards,
       clientProfile,
-      recentFoodLogs,
+      activeDietPlan,
       checkIns,
       linkedCustomer,
+      bodyMeasurements,
     ] = await Promise.all([
       this.prisma.workoutSession.findMany({
         where: { userId: clientId, status: 'COMPLETED' },
         orderBy: { workoutDate: 'desc' },
-        take: 15,
+        take: 30,
         select: {
           id: true,
           title: true,
@@ -506,6 +519,12 @@ export class TrainerWorkspaceService {
           durationSeconds: true,
           estimatedCaloriesBurned: true,
           totalVolumeKg: true,
+          exercises: {
+            orderBy: { orderIndex: 'asc' },
+            include: {
+              sets: { orderBy: { setNumber: 'asc' } },
+            },
+          },
         },
       }),
       this.prisma.workoutPlan.findMany({
@@ -516,7 +535,19 @@ export class TrainerWorkspaceService {
       }),
       this.prisma.nutritionTarget.findUnique({ where: { userId: clientId } }),
       this.prisma.spaceMessage.findMany({
-        where: { senderId: clientId, receiverId: trainer.userId, type: 'DIET_CARD' },
+        where: {
+          gymId: assignment.gymId,
+          senderId: clientId,
+          receiverId: trainer.userId,
+          OR: [
+            { type: FOOD_SUMMARY_MESSAGE_TYPE },
+            {
+              type: 'DIET_CARD',
+              body: { startsWith: 'Authorized Food Diary Summary (' },
+              metadataJson: { startsWith: '{"authorizedByClient":true,' },
+            },
+          ],
+        },
         orderBy: { createdAt: 'desc' },
         take: 7,
       }),
@@ -531,10 +562,10 @@ export class TrainerWorkspaceService {
           preferredUnits: true,
         },
       }),
-      this.prisma.foodLog.findMany({
-        where: { userId: clientId, loggedDate: { gte: sevenDaysAgo } },
-        orderBy: { loggedDate: 'desc' },
-        take: 100,
+      this.prisma.dietPlanAssignment.findFirst({
+        where: { userId: clientId, active: true },
+        orderBy: { assignedAt: 'desc' },
+        include: { dietPlan: true },
       }),
       this.prisma.clientCheckIn.findMany({
         where: { clientId, trainerId: trainer.userId },
@@ -555,11 +586,13 @@ export class TrainerWorkspaceService {
           },
         },
       }),
+      this.prisma.bodyMeasurement.findMany({
+        where: { userId: clientId },
+        orderBy: { measuredOn: 'desc' },
+        take: 60,
+      }),
     ]);
 
-    const loggedDays = new Set(recentFoodLogs.map((l) => l.loggedDate));
-    const totalCalories7d = recentFoodLogs.reduce((acc, l) => acc + l.calories, 0);
-    const totalProtein7d = recentFoodLogs.reduce((acc, l) => acc + l.proteinGrams, 0);
     const activePtCreditsRemaining = linkedCustomer
       ? linkedCustomer.ptPackageContracts.reduce(
           (sum, c) =>
@@ -572,6 +605,60 @@ export class TrainerWorkspaceService {
         )
       : 0;
 
+    const prMap = new Map<
+      string,
+      {
+        exerciseKey: string;
+        exerciseName: string;
+        maxWeightKg: number;
+        bestEstimated1RmKg: number;
+        bestSetVolumeKg: number;
+        lastPerformedDate: string;
+        totalCompletedSets: number;
+      }
+    >();
+    for (const s of workouts) {
+      for (const ex of s.exercises) {
+        const key = ex.exerciseName.trim().toLowerCase();
+        if (!key) continue;
+        const working = ex.sets.filter(
+          (set) => set.completed && set.setType !== 'WARMUP' && set.reps > 0,
+        );
+        if (working.length === 0) continue;
+        let record = prMap.get(key);
+        if (!record) {
+          record = {
+            exerciseKey: key,
+            exerciseName: ex.exerciseName.trim(),
+            maxWeightKg: 0,
+            bestEstimated1RmKg: 0,
+            bestSetVolumeKg: 0,
+            lastPerformedDate: s.workoutDate,
+            totalCompletedSets: 0,
+          };
+          prMap.set(key, record);
+        }
+        record.totalCompletedSets += working.length;
+        for (const set of working) {
+          if (set.weightKg > record.maxWeightKg) {
+            record.maxWeightKg = set.weightKg;
+          }
+          const e1rm =
+            Math.round(set.weightKg * (1 + set.reps / 30) * 10) / 10;
+          if (e1rm > record.bestEstimated1RmKg) {
+            record.bestEstimated1RmKg = e1rm;
+          }
+          const vol = Math.round(set.weightKg * set.reps * 10) / 10;
+          if (vol > record.bestSetVolumeKg) {
+            record.bestSetVolumeKg = vol;
+          }
+        }
+      }
+    }
+    const personalRecords = Array.from(prMap.values())
+      .sort((a, b) => b.lastPerformedDate.localeCompare(a.lastPerformedDate))
+      .slice(0, 12);
+
     return {
       client: {
         id: assignment.user.id,
@@ -581,16 +668,45 @@ export class TrainerWorkspaceService {
         membershipStatus: assignment.status,
       },
       profileMetrics: clientProfile,
-      recentWorkouts: workouts,
+      recentWorkouts: workouts.slice(0, 15).map((w) => ({
+        id: w.id,
+        title: w.title,
+        category: w.category,
+        workoutDate: w.workoutDate,
+        durationSeconds: w.durationSeconds,
+        estimatedCaloriesBurned: w.estimatedCaloriesBurned,
+        totalVolumeKg: w.totalVolumeKg,
+      })),
+      personalRecords,
+      bodyMeasurements,
+      weightTrend: [...bodyMeasurements]
+        .filter((m) => m.weightKg != null)
+        .reverse()
+        .map((m) => ({
+          measuredOn: m.measuredOn,
+          weightKg: m.weightKg,
+          bodyFatPct: m.bodyFatPct,
+        })),
       assignedPlans: plans,
       nutritionTarget,
-      recentFoodSummary: {
-        daysLogged7d: loggedDays.size,
-        avgDailyCalories:
-          loggedDays.size > 0 ? Math.round(totalCalories7d / loggedDays.size) : 0,
-        avgDailyProteinGrams:
-          loggedDays.size > 0 ? Math.round(totalProtein7d / loggedDays.size) : 0,
-      },
+      activeDietPlan: activeDietPlan
+        ? {
+            assignmentId: activeDietPlan.id,
+            assignedAt: activeDietPlan.assignedAt,
+            assignedByUserId: activeDietPlan.assignedByUserId,
+            assignedByCurrentTrainer: activeDietPlan.assignedByUserId === trainer.userId,
+            plan: {
+              id: activeDietPlan.dietPlan.id,
+              title: activeDietPlan.dietPlan.title,
+              goal: activeDietPlan.dietPlan.goal,
+              dietType: activeDietPlan.dietPlan.dietType,
+              dailyCalories: activeDietPlan.dietPlan.dailyCalories,
+              proteinGrams: activeDietPlan.dietPlan.proteinGrams,
+              carbsGrams: activeDietPlan.dietPlan.carbsGrams,
+              fatsGrams: activeDietPlan.dietPlan.fatsGrams,
+            },
+          }
+        : null,
       sharedDietCards,
       checkIns,
       ptSummary: linkedCustomer
@@ -625,13 +741,16 @@ export class TrainerWorkspaceService {
 
     const versionTag = `v${Date.now().toString().slice(-4)}`;
     const planName = `${dto.name.trim()} (${versionTag})`;
+    const normalizedWeekdays = this.normalizeWeekdaysToIso(
+      dto.scheduledWeekdays ?? [],
+    );
 
     const createdPlan = await this.prisma.workoutPlan.create({
       data: {
         userId: dto.clientId,
         name: planName,
-        splitType: dto.splitType.trim(),
-        scheduledWeekdays: JSON.stringify(dto.scheduledWeekdays ?? []),
+        splitType: this.normalizeSplitType(dto.splitType),
+        scheduledWeekdays: JSON.stringify(normalizedWeekdays),
         notes: [
           `Assigned by Trainer ${trainer.name}`,
           dto.notes?.trim() || null,
@@ -681,25 +800,36 @@ export class TrainerWorkspaceService {
   ) {
     const assignment = await this.assertAssignedClient(trainer.userId, dto.clientId);
 
-    const target = await this.prisma.nutritionTarget.upsert({
-      where: { userId: dto.clientId },
-      create: {
-        userId: dto.clientId,
+    const target = await this.prisma.$transaction(async (tx) => {
+      const values = {
         dailyCalories: dto.dailyCalories,
         proteinGrams: dto.proteinGrams,
         carbsGrams: dto.carbsGrams,
         fatsGrams: dto.fatsGrams,
         waterMl: dto.waterMl ?? 2500,
-        source: 'DIET_PLAN',
-      },
-      update: {
-        dailyCalories: dto.dailyCalories,
-        proteinGrams: dto.proteinGrams,
-        carbsGrams: dto.carbsGrams,
-        fatsGrams: dto.fatsGrams,
-        waterMl: dto.waterMl ?? 2500,
-        source: 'DIET_PLAN',
-      },
+        source: 'TRAINER',
+        assignedByUserId: trainer.userId,
+        effectiveFrom: new Date(),
+      };
+      const saved = await tx.nutritionTarget.upsert({
+        where: { userId: dto.clientId },
+        create: { userId: dto.clientId, ...values },
+        update: values,
+      });
+      await tx.nutritionTargetVersion.create({
+        data: {
+          userId: dto.clientId,
+          dailyCalories: dto.dailyCalories,
+          proteinGrams: dto.proteinGrams,
+          carbsGrams: dto.carbsGrams,
+          fatsGrams: dto.fatsGrams,
+          waterMl: dto.waterMl ?? 2500,
+          source: 'TRAINER',
+          assignedByUserId: trainer.userId,
+          note: dto.coachingNote?.trim() || 'Assigned by trainer',
+        },
+      });
+      return saved;
     });
 
     const msg = await this.prisma.spaceMessage.create({
@@ -715,6 +845,93 @@ export class TrainerWorkspaceService {
     this.gateway.emitNewMessage(msg);
 
     return { target, inboxMessageId: msg.id };
+  }
+
+  async assignClientDietPlan(
+    trainer: AuthenticatedUser,
+    dto: AssignClientDietPlanDto,
+  ) {
+    const assignment = await this.assertAssignedClient(
+      trainer.userId,
+      dto.clientId,
+    );
+    const plan = await this.prisma.dietPlan.findUnique({
+      where: { id: dto.dietPlanId },
+    });
+    if (!plan) throw new NotFoundException('Diet plan not found.');
+
+    const note = dto.coachingNote?.trim() || null;
+    const values = {
+      dailyCalories: plan.dailyCalories,
+      proteinGrams: plan.proteinGrams,
+      carbsGrams: plan.carbsGrams,
+      fatsGrams: plan.fatsGrams,
+      source: 'TRAINER',
+      assignedByUserId: trainer.userId,
+      effectiveFrom: new Date(),
+    };
+
+    const target = await this.prisma.$transaction(async (tx) => {
+      const saved = await tx.nutritionTarget.upsert({
+        where: { userId: dto.clientId },
+        create: {
+          userId: dto.clientId,
+          ...values,
+          fiberGrams: plan.fiberGrams,
+          waterMl: 2500,
+        },
+        update: { ...values, fiberGrams: plan.fiberGrams },
+      });
+      await tx.nutritionTargetVersion.create({
+        data: {
+          userId: dto.clientId,
+          dailyCalories: plan.dailyCalories,
+          proteinGrams: plan.proteinGrams,
+          carbsGrams: plan.carbsGrams,
+          fatsGrams: plan.fatsGrams,
+          waterMl: 2500,
+          source: 'TRAINER',
+          assignedByUserId: trainer.userId,
+          note: [`Diet plan: ${plan.title}`, note].filter(Boolean).join(' — '),
+        },
+      });
+      await tx.dietPlanAssignment.updateMany({
+        where: { userId: dto.clientId, active: true },
+        data: { active: false },
+      });
+      await tx.dietPlanAssignment.create({
+        data: {
+          userId: dto.clientId,
+          dietPlanId: plan.id,
+          assignedByUserId: trainer.userId,
+          active: true,
+        },
+      });
+      return saved;
+    });
+
+    const msg = await this.prisma.spaceMessage.create({
+      data: {
+        gymId: assignment.gymId,
+        senderId: trainer.userId,
+        receiverId: dto.clientId,
+        type: 'DIET_CARD',
+        body: `Diet Plan Assigned: ${plan.title} · ${plan.dailyCalories} kcal · P ${plan.proteinGrams}g · C ${plan.carbsGrams}g · F ${plan.fatsGrams}g. Ready in your Nutrition tab.${note ? `\nNote: ${note}` : ''}`,
+        metadataJson: JSON.stringify({
+          dietPlanId: plan.id,
+          dailyCalories: plan.dailyCalories,
+          proteinGrams: plan.proteinGrams,
+        }),
+      },
+    });
+    this.gateway.emitNewMessage(msg);
+
+    return {
+      assignedPlanId: plan.id,
+      assignedPlanTitle: plan.title,
+      target,
+      inboxMessageId: msg.id,
+    };
   }
 
   async listTrainerAppointments(trainer: AuthenticatedUser) {
@@ -1065,8 +1282,10 @@ export class TrainerWorkspaceService {
       data: {
         trainerId: trainer.userId,
         name: dto.name.trim(),
-        splitType: dto.splitType.trim(),
-        scheduledWeekdays: JSON.stringify(dto.scheduledWeekdays ?? []),
+        splitType: this.normalizeSplitType(dto.splitType),
+        scheduledWeekdays: JSON.stringify(
+          this.normalizeWeekdaysToIso(dto.scheduledWeekdays ?? []),
+        ),
         notes: dto.notes?.trim() || null,
         exercisesJson: JSON.stringify(dto.exercises),
       },
@@ -1082,5 +1301,50 @@ export class TrainerWorkspaceService {
     }
     await this.prisma.trainerProgramTemplate.delete({ where: { id: templateId } });
     return { deleted: true, id: templateId };
+  }
+
+  private normalizeWeekdaysToIso(raw: string[]): number[] {
+    const dayMap: Record<string, number> = {
+      MON: 1,
+      MONDAY: 1,
+      TUE: 2,
+      TUESDAY: 2,
+      WED: 3,
+      WEDNESDAY: 3,
+      THU: 4,
+      THURSDAY: 4,
+      FRI: 5,
+      FRIDAY: 5,
+      SAT: 6,
+      SATURDAY: 6,
+      SUN: 7,
+      SUNDAY: 7,
+    };
+    const out = new Set<number>();
+    for (const entry of raw) {
+      const n = Number(entry);
+      if (Number.isInteger(n) && n >= 1 && n <= 7) {
+        out.add(n);
+        continue;
+      }
+      const key = String(entry ?? '').trim().toUpperCase();
+      if (dayMap[key]) out.add(dayMap[key]);
+    }
+    return Array.from(out).sort((a, b) => a - b);
+  }
+
+  private normalizeSplitType(raw: string): string {
+    const clean = raw.trim().toUpperCase();
+    if (clean === 'PUSH' || clean === 'PUSH DAY') return 'PUSH';
+    if (clean === 'PULL' || clean === 'PULL DAY') return 'PULL';
+    if (clean === 'LEGS' || clean === 'LEGS DAY') return 'LEGS';
+    if (clean === 'CARDIO' || clean === 'CONDITIONING') return 'CARDIO';
+    if (clean === 'FULL BODY' || clean === 'FULL_BODY') return 'FULL_BODY';
+    if (clean === 'UPPER / LOWER' || clean === 'UPPER_LOWER') return 'FULL_BODY';
+    if (clean === 'PUSH / PULL / LEGS' || clean === 'PPL') return 'FULL_BODY';
+    if (clean === 'STRENGTH' || clean === 'HYPERTROPHY' || clean === 'CUSTOM') {
+      return 'FULL_BODY';
+    }
+    return clean;
   }
 }

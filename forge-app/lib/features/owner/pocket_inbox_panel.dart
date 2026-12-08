@@ -567,7 +567,7 @@ class _PocketInboxPanelState extends State<PocketInboxPanel> {
                                   var txt = (vers.first['bodyText'] ?? '').toString();
                                   txt = txt
                                       .replaceAll('{{MemberName}}', (conv['title'] ?? 'Member').toString())
-                                      .replaceAll('{{GymName}}', 'FORGE Fitness');
+                                      .replaceAll('{{GymName}}', 'YOUCAN');
                                   replyCtrl.text = txt;
                                 }
                               },

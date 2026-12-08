@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+
 import '../core/config/app_config.dart';
 
 class ApiException implements Exception {
@@ -17,8 +19,9 @@ class ApiException implements Exception {
 }
 
 class UnauthorizedException extends ApiException {
-  UnauthorizedException([String message = 'Session expired. Please sign in again.'])
-      : super(401, message);
+  UnauthorizedException([
+    String message = 'Session expired. Please sign in again.',
+  ]) : super(401, message);
 }
 
 class ForgeApiClient {
@@ -27,8 +30,8 @@ class ForgeApiClient {
     http.Client? httpClient,
     this.tokenProvider,
     this.onUnauthorized,
-  })  : baseUrl = baseUrl ?? AppConfig.apiBaseUrl,
-        _http = httpClient ?? http.Client();
+  }) : baseUrl = baseUrl ?? AppConfig.apiBaseUrl,
+       _http = httpClient ?? http.Client();
 
   final String baseUrl;
   final http.Client _http;
@@ -37,13 +40,12 @@ class ForgeApiClient {
 
   Future<Map<String, dynamic>> _sendCredentials(
     String path,
-    Map<String, String> body,
+    Map<String, dynamic> body,
   ) async {
     final uri = Uri.parse('$baseUrl/auth/$path');
     const localHosts = {'localhost', '127.0.0.1', '::1', '10.0.2.2'};
-    final isLocalDebug = kDebugMode &&
-        uri.scheme == 'http' &&
-        localHosts.contains(uri.host);
+    final isLocalDebug =
+        kDebugMode && uri.scheme == 'http' && localHosts.contains(uri.host);
     if (uri.scheme != 'https' && !isLocalDebug) {
       throw ApiException(0, 'A secure connection is required to sign in.');
     }
@@ -84,19 +86,29 @@ class ForgeApiClient {
   Future<dynamic> _send(
     Future<http.Response> Function() requestFn, {
     bool notifyOn401 = true,
+    Duration timeout = const Duration(seconds: 6),
   }) async {
     http.Response res;
     try {
-      res = await requestFn().timeout(const Duration(seconds: 6));
+      res = await requestFn().timeout(timeout);
     } on TimeoutException {
-      throw ApiException(0, 'Connection timed out. Server may be offline.',
-          isNetworkError: true);
+      throw ApiException(
+        0,
+        'Connection timed out. Server may be offline.',
+        isNetworkError: true,
+      );
     } on SocketException {
-      throw ApiException(0, 'Cannot reach server. Working offline.',
-          isNetworkError: true);
+      throw ApiException(
+        0,
+        'Cannot reach server. Working offline.',
+        isNetworkError: true,
+      );
     } on http.ClientException catch (e) {
-      throw ApiException(0, 'Network error: ${e.message}',
-          isNetworkError: true);
+      throw ApiException(
+        0,
+        'Network error: ${e.message}',
+        isNetworkError: true,
+      );
     }
 
     if (res.statusCode == 401) {
@@ -141,38 +153,20 @@ class ForgeApiClient {
     if (inviteCode != null && inviteCode.isNotEmpty) 'inviteCode': inviteCode,
   });
 
-  Future<Map<String, dynamic>> googleLogin({required String idToken}) async {
-    final headers = await _headers();
-    final data = await _send(
-      () => _http.post(
-        Uri.parse('$baseUrl/auth/google'),
-        headers: headers,
-        body: jsonEncode({'idToken': idToken}),
-      ),
-      notifyOn401: false,
-    );
-    return Map<String, dynamic>.from(data as Map);
-  }
+  Future<Map<String, dynamic>> googleLogin({required String idToken}) =>
+      _sendCredentials('google', {'idToken': idToken});
 
   Future<String?> requestOtp({
     required String target,
     String channel = 'EMAIL',
     String purpose = 'SIGNIN',
   }) async {
-    final headers = await _headers();
-    final data = await _send(
-      () => _http.post(
-        Uri.parse('$baseUrl/auth/otp/request'),
-        headers: headers,
-        body: jsonEncode({
-          'target': target,
-          'channel': channel,
-          'purpose': purpose,
-        }),
-      ),
-      notifyOn401: false,
-    );
-    return (data as Map<String, dynamic>)['devOtpPreview']?.toString();
+    final data = await _sendCredentials('otp/request', {
+      'target': target,
+      'channel': channel,
+      'purpose': purpose,
+    });
+    return data['devOtpPreview']?.toString();
   }
 
   Future<Map<String, dynamic>> verifyOtp({
@@ -180,46 +174,24 @@ class ForgeApiClient {
     required String code,
     String? name,
     String channel = 'EMAIL',
-  }) async {
-    final headers = await _headers();
-    final data = await _send(
-      () => _http.post(
-        Uri.parse('$baseUrl/auth/otp/verify'),
-        headers: headers,
-        body: jsonEncode({
-          'target': target,
-          'channel': channel,
-          'code': code,
-          if (name != null && name.isNotEmpty) 'name': name,
-        }),
-      ),
-      notifyOn401: false,
-    );
-    return Map<String, dynamic>.from(data as Map);
-  }
+  }) => _sendCredentials('otp/verify', {
+    'target': target,
+    'channel': channel,
+    'code': code,
+    if (name != null && name.isNotEmpty) 'name': name,
+  });
 
   Future<Map<String, dynamic>> resetPasswordWithOtp({
     required String target,
     required String code,
     required String newPassword,
     String channel = 'EMAIL',
-  }) async {
-    final headers = await _headers();
-    final data = await _send(
-      () => _http.post(
-        Uri.parse('$baseUrl/auth/otp/reset-password'),
-        headers: headers,
-        body: jsonEncode({
-          'target': target,
-          'channel': channel,
-          'code': code,
-          'newPassword': newPassword,
-        }),
-      ),
-      notifyOn401: false,
-    );
-    return Map<String, dynamic>.from(data as Map);
-  }
+  }) => _sendCredentials('otp/reset-password', {
+    'target': target,
+    'channel': channel,
+    'code': code,
+    'newPassword': newPassword,
+  });
 
   Future<Map<String, dynamic>> getMe() async {
     final headers = await _headers(authenticated: true);
@@ -272,11 +244,15 @@ class ForgeApiClient {
   Future<List<Map<String, dynamic>>> fetchExercises({
     String? section,
     String? query,
+    bool warmup = false,
+    bool cooldown = false,
   }) async {
     final uri = Uri.parse('$baseUrl/exercises').replace(
       queryParameters: {
         if (section != null && section != 'All') 'section': section,
         if (query != null && query.isNotEmpty) 'q': query,
+        if (warmup) 'isWarmup': 'true',
+        if (cooldown) 'isCooldown': 'true',
         'limit': '500',
       },
     );
@@ -285,10 +261,17 @@ class ForgeApiClient {
     return List<Map<String, dynamic>>.from(data as List);
   }
 
+  Uri exerciseMediaUri(String mediaId, {bool thumbnail = false}) =>
+      Uri.parse('$baseUrl/exercises/media/${Uri.encodeComponent(mediaId)}/${thumbnail ? 'thumbnail' : 'stream'}');
+
+  Future<Map<String, String>> exerciseMediaHeaders() =>
+      _headers(authenticated: true);
+
   Future<List<Map<String, dynamic>>> fetchExerciseSections() async {
     final headers = await _headers(authenticated: true);
     final data = await _send(
-      () => _http.get(Uri.parse('$baseUrl/exercises/sections'), headers: headers),
+      () =>
+          _http.get(Uri.parse('$baseUrl/exercises/sections'), headers: headers),
     );
     return List<Map<String, dynamic>>.from(data as List);
   }
@@ -344,6 +327,11 @@ class ForgeApiClient {
     int proteinGrams = 0,
     int carbsGrams = 0,
     int fatsGrams = 0,
+    int? fiberGrams,
+    double? quantity,
+    String? servingLabel,
+    String? source,
+    String? notes,
     String? loggedDate,
   }) async {
     final headers = await _headers(authenticated: true);
@@ -359,6 +347,40 @@ class ForgeApiClient {
           'proteinGrams': proteinGrams,
           'carbsGrams': carbsGrams,
           'fatsGrams': fatsGrams,
+          'fiberGrams': ?fiberGrams,
+          'quantity': ?quantity,
+          'servingLabel': ?servingLabel,
+          'source': ?source,
+          'notes': ?notes,
+          'loggedDate': ?loggedDate,
+        }),
+      ),
+    );
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> updateFoodLog(
+    String id, {
+    String? mealType,
+    String? itemName,
+    int? calories,
+    int? proteinGrams,
+    int? carbsGrams,
+    int? fatsGrams,
+    String? loggedDate,
+  }) async {
+    final headers = await _headers(authenticated: true);
+    final data = await _send(
+      () => _http.patch(
+        Uri.parse('$baseUrl/learn/food-logs/$id'),
+        headers: headers,
+        body: jsonEncode({
+          'mealType': ?mealType,
+          'itemName': ?itemName,
+          'calories': ?calories,
+          'proteinGrams': ?proteinGrams,
+          'carbsGrams': ?carbsGrams,
+          'fatsGrams': ?fatsGrams,
           'loggedDate': ?loggedDate,
         }),
       ),
@@ -424,6 +446,408 @@ class ForgeApiClient {
     return Map<String, dynamic>.from(data as Map);
   }
 
+  // -------------------- Nutrition workspace --------------------
+
+  Future<Map<String, dynamic>> fetchNutritionDay({String? date}) async {
+    final uri = Uri.parse('$baseUrl/nutrition/day').replace(
+      queryParameters: {'date': ?date},
+    );
+    final headers = await _headers(authenticated: true);
+    final data = await _send(() => _http.get(uri, headers: headers));
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> searchNutritionFoods({
+    String? query,
+    String? category,
+    String? tag,
+    bool mine = false,
+    int limit = 30,
+    int offset = 0,
+  }) async {
+    final uri = Uri.parse('$baseUrl/nutrition/foods').replace(
+      queryParameters: {
+        if (query != null && query.trim().isNotEmpty) 'q': query.trim(),
+        'category': ?category,
+        'tag': ?tag,
+        if (mine) 'mine': 'true',
+        'limit': '$limit',
+        'offset': '$offset',
+      },
+    );
+    final headers = await _headers(authenticated: true);
+    final data = await _send(() => _http.get(uri, headers: headers));
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<List<Map<String, dynamic>>> fetchNutritionCategories() async {
+    final headers = await _headers(authenticated: true);
+    final data = await _send(
+      () => _http.get(
+        Uri.parse('$baseUrl/nutrition/categories'),
+        headers: headers,
+      ),
+    );
+    return List<Map<String, dynamic>>.from(data as List);
+  }
+
+  Future<List<Map<String, dynamic>>> fetchNutritionFavorites() async {
+    final headers = await _headers(authenticated: true);
+    final data = await _send(
+      () => _http.get(
+        Uri.parse('$baseUrl/nutrition/favorites'),
+        headers: headers,
+      ),
+    );
+    return List<Map<String, dynamic>>.from(data as List);
+  }
+
+  Future<void> setNutritionFavorite(String foodId, bool favorite) async {
+    final headers = await _headers(authenticated: true);
+    final uri = Uri.parse('$baseUrl/nutrition/favorites/$foodId');
+    await _send(
+      () => favorite
+          ? _http.post(uri, headers: headers)
+          : _http.delete(uri, headers: headers),
+    );
+  }
+
+  Future<List<Map<String, dynamic>>> fetchNutritionMealPresets() async {
+    final headers = await _headers(authenticated: true);
+    final data = await _send(
+      () => _http.get(
+        Uri.parse('$baseUrl/nutrition/meal-presets'),
+        headers: headers,
+      ),
+    );
+    return List<Map<String, dynamic>>.from(data as List);
+  }
+
+  Future<Map<String, dynamic>> createNutritionMealPreset({
+    required String name,
+    required String mealType,
+    required List<Map<String, dynamic>> items,
+  }) async {
+    final headers = await _headers(authenticated: true);
+    final data = await _send(
+      () => _http.post(
+        Uri.parse('$baseUrl/nutrition/meal-presets'),
+        headers: headers,
+        body: jsonEncode({
+          'name': name,
+          'mealType': mealType,
+          'items': items,
+        }),
+      ),
+    );
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<void> deleteNutritionMealPreset(String id) async {
+    final headers = await _headers(authenticated: true);
+    await _send(
+      () => _http.delete(
+        Uri.parse('$baseUrl/nutrition/meal-presets/$id'),
+        headers: headers,
+      ),
+    );
+  }
+
+  Future<Map<String, dynamic>> fetchNutritionFood(String id) async {
+    final headers = await _headers(authenticated: true);
+    final data = await _send(
+      () => _http.get(
+        Uri.parse('$baseUrl/nutrition/foods/$id'),
+        headers: headers,
+      ),
+    );
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> createNutritionFood({
+    required String name,
+    required String category,
+    required double caloriesPer100,
+    required double proteinPer100,
+    required double carbsPer100,
+    required double fatsPer100,
+    double? fiberPer100,
+    String? tamilName,
+    String? brand,
+    String? barcode,
+    List<Map<String, dynamic>>? servings,
+  }) async {
+    final headers = await _headers(authenticated: true);
+    final data = await _send(
+      () => _http.post(
+        Uri.parse('$baseUrl/nutrition/foods'),
+        headers: headers,
+        body: jsonEncode({
+          'name': name,
+          'category': category,
+          'caloriesPer100': caloriesPer100,
+          'proteinPer100': proteinPer100,
+          'carbsPer100': carbsPer100,
+          'fatsPer100': fatsPer100,
+          'fiberPer100': ?fiberPer100,
+          if (tamilName != null && tamilName.isNotEmpty) 'tamilName': tamilName,
+          if (brand != null && brand.isNotEmpty) 'brand': brand,
+          if (barcode != null && barcode.isNotEmpty) 'barcode': barcode,
+          'servings': ?servings,
+        }),
+      ),
+    );
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> logNutritionRecipe({
+    String? clientId,
+    required String recipeId,
+    required double servings,
+    required String mealType,
+    String? loggedDate,
+    String? notes,
+  }) async {
+    final headers = await _headers(authenticated: true);
+    final data = await _send(
+      () => _http.post(
+        Uri.parse('$baseUrl/nutrition/recipes/$recipeId/log'),
+        headers: headers,
+        body: jsonEncode({
+          'clientId': ?clientId,
+          'servings': servings,
+          'mealType': mealType,
+          'loggedDate': ?loggedDate,
+          if (notes != null && notes.isNotEmpty) 'notes': notes,
+        }),
+      ),
+    );
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> logNutritionFood({
+    String? clientId,
+    required String foodId,
+    String? servingId,
+    double quantity = 1,
+    required String mealType,
+    String? itemName,
+    String? notes,
+    String? loggedDate,
+  }) async {
+    final headers = await _headers(authenticated: true);
+    final data = await _send(
+      () => _http.post(
+        Uri.parse('$baseUrl/nutrition/logs'),
+        headers: headers,
+        body: jsonEncode({
+          'clientId': ?clientId,
+          'foodId': foodId,
+          'servingId': ?servingId,
+          'quantity': quantity,
+          'mealType': mealType,
+          if (itemName != null && itemName.isNotEmpty) 'itemName': itemName,
+          if (notes != null && notes.isNotEmpty) 'notes': notes,
+          'loggedDate': ?loggedDate,
+        }),
+      ),
+    );
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> fetchNutritionWater({String? date}) async {
+    final uri = Uri.parse('$baseUrl/nutrition/water').replace(
+      queryParameters: {'date': ?date},
+    );
+    final headers = await _headers(authenticated: true);
+    final data = await _send(() => _http.get(uri, headers: headers));
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> logNutritionWater({
+    String? clientId,
+    required int amountMl,
+    String? loggedDate,
+  }) async {
+    final headers = await _headers(authenticated: true);
+    final data = await _send(
+      () => _http.post(
+        Uri.parse('$baseUrl/nutrition/water'),
+        headers: headers,
+        body: jsonEncode({
+          'clientId': ?clientId,
+          'amountMl': amountMl,
+          'loggedDate': ?loggedDate,
+        }),
+      ),
+    );
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<void> deleteNutritionWater(String id) async {
+    final headers = await _headers(authenticated: true);
+    await _send(
+      () => _http.delete(
+        Uri.parse('$baseUrl/nutrition/water/$id'),
+        headers: headers,
+      ),
+    );
+  }
+
+  Future<Map<String, dynamic>> fetchNutritionTargetState() async {
+    final headers = await _headers(authenticated: true);
+    final data = await _send(
+      () => _http.get(
+        Uri.parse('$baseUrl/nutrition/targets'),
+        headers: headers,
+      ),
+    );
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> updateNutritionTarget({
+    required int dailyCalories,
+    required int proteinGrams,
+    required int carbsGrams,
+    required int fatsGrams,
+    int? fiberGrams,
+    int waterMl = 2500,
+    String? note,
+  }) async {
+    final headers = await _headers(authenticated: true);
+    final data = await _send(
+      () => _http.put(
+        Uri.parse('$baseUrl/nutrition/targets'),
+        headers: headers,
+        body: jsonEncode({
+          'dailyCalories': dailyCalories,
+          'proteinGrams': proteinGrams,
+          'carbsGrams': carbsGrams,
+          'fatsGrams': fatsGrams,
+          'fiberGrams': ?fiberGrams,
+          'waterMl': waterMl,
+          'note': ?note,
+        }),
+      ),
+    );
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> calculateNutritionTarget({
+    required String sex,
+    required int age,
+    required String activityLevel,
+    required String goal,
+    double? heightCm,
+    double? weightKg,
+  }) async {
+    final headers = await _headers(authenticated: true);
+    final data = await _send(
+      () => _http.post(
+        Uri.parse('$baseUrl/nutrition/targets/calculate'),
+        headers: headers,
+        body: jsonEncode({
+          'sex': sex,
+          'age': age,
+          'activityLevel': activityLevel,
+          'goal': goal,
+          'heightCm': ?heightCm,
+          'weightKg': ?weightKg,
+        }),
+      ),
+    );
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> fetchNutritionAnalytics({int days = 7}) async {
+    final uri = Uri.parse('$baseUrl/nutrition/analytics')
+        .replace(queryParameters: {'days': '$days'});
+    final headers = await _headers(authenticated: true);
+    final data = await _send(() => _http.get(uri, headers: headers));
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<List<Map<String, dynamic>>> fetchNutritionRecipes({
+    String? mealType,
+  }) async {
+    final uri = Uri.parse('$baseUrl/nutrition/recipes').replace(
+      queryParameters: {'mealType': ?mealType},
+    );
+    final headers = await _headers(authenticated: true);
+    final data = await _send(() => _http.get(uri, headers: headers));
+    return List<Map<String, dynamic>>.from(data as List);
+  }
+
+  Future<Map<String, dynamic>> fetchNutritionRecipe(String id) async {
+    final headers = await _headers(authenticated: true);
+    final data = await _send(
+      () => _http.get(
+        Uri.parse('$baseUrl/nutrition/recipes/$id'),
+        headers: headers,
+      ),
+    );
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> createNutritionRecipe({
+    required String title,
+    required String mealType,
+    required int servings,
+    required String instructions,
+    required List<Map<String, dynamic>> ingredients,
+    int prepMinutes = 0,
+    int? cookMinutes,
+    String? description,
+    List<String>? tags,
+  }) async {
+    final headers = await _headers(authenticated: true);
+    final data = await _send(
+      () => _http.post(
+        Uri.parse('$baseUrl/nutrition/recipes'),
+        headers: headers,
+        body: jsonEncode({
+          'title': title,
+          'mealType': mealType,
+          'servings': servings,
+          'instructions': instructions,
+          'ingredients': ingredients,
+          'prepMinutes': prepMinutes,
+          'cookMinutes': ?cookMinutes,
+          if (description != null && description.isNotEmpty)
+            'description': description,
+          'tags': ?tags,
+        }),
+      ),
+    );
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> fetchNutritionDietPlans({
+    String? goal,
+    String? dietType,
+  }) async {
+    final uri = Uri.parse('$baseUrl/nutrition/diet-plans').replace(
+      queryParameters: {
+        if (goal != null && goal.isNotEmpty) 'goal': goal,
+        if (dietType != null && dietType.isNotEmpty) 'dietType': dietType,
+      },
+    );
+    final headers = await _headers(authenticated: true);
+    final data = await _send(() => _http.get(uri, headers: headers));
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> assignNutritionPlan(String id) async {
+    final headers = await _headers(authenticated: true);
+    final data = await _send(
+      () => _http.post(
+        Uri.parse('$baseUrl/nutrition/diet-plans/$id/assign'),
+        headers: headers,
+      ),
+    );
+    return Map<String, dynamic>.from(data as Map);
+  }
+
   Future<Map<String, dynamic>> lookupBarcode(String code) async {
     final headers = await _headers(authenticated: true);
     final encoded = Uri.encodeComponent(code.trim());
@@ -432,6 +856,48 @@ class ForgeApiClient {
         Uri.parse('$baseUrl/learn/scan/barcode/$encoded'),
         headers: headers,
       ),
+    );
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> scanNutritionImage({
+    required bool isLabel,
+    required String mimeType,
+    required String imageBase64,
+    String? hint,
+  }) async {
+    final headers = await _headers(authenticated: true);
+    final route = isLabel ? 'scan/label' : 'scan/photo';
+    final data = await _send(
+      () => _http.post(
+        Uri.parse('$baseUrl/learn/$route'),
+        headers: headers,
+        body: jsonEncode({
+          'mimeType': mimeType,
+          'imageBase64': imageBase64,
+          'hint': ?hint,
+        }),
+      ),
+      timeout: const Duration(seconds: 25),
+    );
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> estimateTextMeal({
+    required String description,
+    String? hint,
+  }) async {
+    final headers = await _headers(authenticated: true);
+    final data = await _send(
+      () => _http.post(
+        Uri.parse('$baseUrl/learn/scan/text'),
+        headers: headers,
+        body: jsonEncode({
+          'description': description,
+          'hint': ?hint,
+        }),
+      ),
+      timeout: const Duration(seconds: 20),
     );
     return Map<String, dynamic>.from(data as Map);
   }
@@ -507,10 +973,20 @@ class ForgeApiClient {
   }) async {
     final uri = Uri.parse('$baseUrl/workouts/sessions').replace(
       queryParameters: (from != null || to != null)
-          ? {
-              'from': ?from,
-              'to': ?to,
-            }
+          ? {'from': ?from, 'to': ?to}
+          : null,
+    );
+    final headers = await _headers(authenticated: true);
+    final data = await _send(() => _http.get(uri, headers: headers));
+    return List<Map<String, dynamic>>.from(data as List);
+  }
+
+  Future<List<Map<String, dynamic>>> fetchPersonalRecords({
+    String? exercise,
+  }) async {
+    final uri = Uri.parse('$baseUrl/workouts/prs').replace(
+      queryParameters: (exercise != null && exercise.isNotEmpty)
+          ? {'exercise': exercise}
           : null,
     );
     final headers = await _headers(authenticated: true);
@@ -542,6 +1018,53 @@ class ForgeApiClient {
     );
   }
 
+  Future<List<Map<String, dynamic>>> fetchBodyMeasurements({
+    String? from,
+    String? to,
+    int? limit,
+  }) async {
+    final uri = Uri.parse('$baseUrl/progress/measurements').replace(
+      queryParameters: (from != null || to != null || limit != null)
+          ? {'from': ?from, 'to': ?to, 'limit': ?limit?.toString()}
+          : null,
+    );
+    final headers = await _headers(authenticated: true);
+    final data = await _send(() => _http.get(uri, headers: headers));
+    return List<Map<String, dynamic>>.from(data as List);
+  }
+
+  Future<Map<String, dynamic>> upsertBodyMeasurement(
+    Map<String, dynamic> payload,
+  ) async {
+    final headers = await _headers(authenticated: true);
+    final data = await _send(
+      () => _http.post(
+        Uri.parse('$baseUrl/progress/measurements'),
+        headers: headers,
+        body: jsonEncode(payload),
+      ),
+    );
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<void> deleteBodyMeasurement(String id) async {
+    final headers = await _headers(authenticated: true);
+    await _send(
+      () => _http.delete(
+        Uri.parse('$baseUrl/progress/measurements/$id'),
+        headers: headers,
+      ),
+    );
+  }
+
+  Future<Map<String, dynamic>> fetchNutritionProgress({int days = 30}) async {
+    final uri = Uri.parse('$baseUrl/progress/nutrition')
+        .replace(queryParameters: {'days': '$days'});
+    final headers = await _headers(authenticated: true);
+    final data = await _send(() => _http.get(uri, headers: headers));
+    return Map<String, dynamic>.from(data as Map);
+  }
+
   // ---- Owner OS Phase 1 Endpoints ----
 
   Future<Map<String, dynamic>> fetchOwnerContext() async {
@@ -558,9 +1081,10 @@ class ForgeApiClient {
   }) async {
     final uri = Uri.parse('$baseUrl/owner/organizations/$orgId/overview')
         .replace(
-      queryParameters:
-          branchId != null && branchId.isNotEmpty ? {'branchId': branchId} : null,
-    );
+          queryParameters: branchId != null && branchId.isNotEmpty
+              ? {'branchId': branchId}
+              : null,
+        );
     final headers = await _headers(authenticated: true);
     final data = await _send(() => _http.get(uri, headers: headers));
     if (data is Map) return Map<String, dynamic>.from(data);
@@ -582,9 +1106,7 @@ class ForgeApiClient {
     return Map<String, dynamic>.from(data as Map);
   }
 
-  Future<List<Map<String, dynamic>>> fetchOwnerMemberships(
-    String orgId,
-  ) async {
+  Future<List<Map<String, dynamic>>> fetchOwnerMemberships(String orgId) async {
     final headers = await _headers(authenticated: true);
     final data = await _send(
       () => _http.get(
@@ -616,10 +1138,7 @@ class ForgeApiClient {
       () => _http.post(
         Uri.parse('$baseUrl/owner/organizations/$orgId/messaging/mock-probe'),
         headers: headers,
-        body: jsonEncode({
-          'branchId': branchId,
-          'channelType': channelType,
-        }),
+        body: jsonEncode({'branchId': branchId, 'channelType': channelType}),
       ),
     );
     return Map<String, dynamic>.from(data as Map);
@@ -631,11 +1150,11 @@ class ForgeApiClient {
   }) async {
     final uri = Uri.parse('$baseUrl/owner/organizations/$orgId/audit-logs')
         .replace(
-      queryParameters: {
-        if (branchId != null && branchId.isNotEmpty) 'branchId': branchId,
-        'limit': '30',
-      },
-    );
+          queryParameters: {
+            if (branchId != null && branchId.isNotEmpty) 'branchId': branchId,
+            'limit': '30',
+          },
+        );
     final headers = await _headers(authenticated: true);
     final data = await _send(() => _http.get(uri, headers: headers));
     final map = Map<String, dynamic>.from(data as Map);
@@ -653,8 +1172,9 @@ class ForgeApiClient {
     query?.forEach((k, v) {
       if (v != null && v.isNotEmpty) qp[k] = v;
     });
-    final uri = Uri.parse('$baseUrl/owner/organizations/$orgId/accounting/$subPath')
-        .replace(queryParameters: qp.isEmpty ? null : qp);
+    final uri = Uri.parse(
+      '$baseUrl/owner/organizations/$orgId/accounting/$subPath',
+    ).replace(queryParameters: qp.isEmpty ? null : qp);
     final headers = await _headers(authenticated: true);
     final data = await _send(() => _http.get(uri, headers: headers));
     if (data is Map) return Map<String, dynamic>.from(data);
@@ -681,73 +1201,65 @@ class ForgeApiClient {
     String orgId, {
     String? legalEntityId,
     String? branchId,
-  }) =>
-      _ownerGet(orgId, 'overview', {
-        'legalEntityId': legalEntityId,
-        'branchId': branchId,
-      });
+  }) => _ownerGet(orgId, 'overview', {
+    'legalEntityId': legalEntityId,
+    'branchId': branchId,
+  });
 
   Future<Map<String, dynamic>> initializeAccounting(
     String orgId, {
     String? legalEntityId,
-  }) =>
-      _ownerPost(orgId, 'initialize', {
-        if (legalEntityId != null && legalEntityId.isNotEmpty)
-          'legalEntityId': legalEntityId,
-      });
+  }) => _ownerPost(orgId, 'initialize', {
+    if (legalEntityId != null && legalEntityId.isNotEmpty)
+      'legalEntityId': legalEntityId,
+  });
 
   Future<Map<String, dynamic>> fetchAccountingAccounts(
     String orgId, {
     String? legalEntityId,
     String? type,
     String? search,
-  }) =>
-      _ownerGet(orgId, 'accounts', {
-        'legalEntityId': legalEntityId,
-        'type': type,
-        'search': search,
-      });
+  }) => _ownerGet(orgId, 'accounts', {
+    'legalEntityId': legalEntityId,
+    'type': type,
+    'search': search,
+  });
 
   Future<Map<String, dynamic>> fetchAccountLedger(
     String orgId,
     String accountId, {
     String? legalEntityId,
     String? branchId,
-  }) =>
-      _ownerGet(orgId, 'accounts/$accountId/ledger', {
-        'legalEntityId': legalEntityId,
-        'branchId': branchId,
-      });
+  }) => _ownerGet(orgId, 'accounts/$accountId/ledger', {
+    'legalEntityId': legalEntityId,
+    'branchId': branchId,
+  });
 
   Future<Map<String, dynamic>> fetchAccountingJournals(
     String orgId, {
     String? legalEntityId,
     String? branchId,
     String? status,
-  }) =>
-      _ownerGet(orgId, 'journals', {
-        'legalEntityId': legalEntityId,
-        'branchId': branchId,
-        'status': status,
-      });
+  }) => _ownerGet(orgId, 'journals', {
+    'legalEntityId': legalEntityId,
+    'branchId': branchId,
+    'status': status,
+  });
 
   Future<Map<String, dynamic>> createAccountingJournal(
     String orgId,
     Map<String, dynamic> payload,
-  ) =>
-      _ownerPost(orgId, 'journals', payload);
+  ) => _ownerPost(orgId, 'journals', payload);
 
   Future<Map<String, dynamic>> approveAccountingJournal(
     String orgId,
     String journalId,
-  ) =>
-      _ownerPost(orgId, 'journals/$journalId/approve');
+  ) => _ownerPost(orgId, 'journals/$journalId/approve');
 
   Future<Map<String, dynamic>> postAccountingJournal(
     String orgId,
     String journalId,
-  ) =>
-      _ownerPost(orgId, 'journals/$journalId/post');
+  ) => _ownerPost(orgId, 'journals/$journalId/post');
 
   Future<Map<String, dynamic>> fetchProfitAndLossReport(
     String orgId, {
@@ -755,57 +1267,52 @@ class ForgeApiClient {
     String? branchId,
     String? from,
     String? to,
-  }) =>
-      _ownerGet(orgId, 'reports/profit-and-loss', {
-        'legalEntityId': legalEntityId,
-        'branchId': branchId,
-        'from': from,
-        'to': to,
-      });
+  }) => _ownerGet(orgId, 'reports/profit-and-loss', {
+    'legalEntityId': legalEntityId,
+    'branchId': branchId,
+    'from': from,
+    'to': to,
+  });
 
   Future<Map<String, dynamic>> fetchBalanceSheetReport(
     String orgId, {
     String? legalEntityId,
     String? asOf,
-  }) =>
-      _ownerGet(orgId, 'reports/balance-sheet', {
-        'legalEntityId': legalEntityId,
-        'asOf': asOf,
-      });
+  }) => _ownerGet(orgId, 'reports/balance-sheet', {
+    'legalEntityId': legalEntityId,
+    'asOf': asOf,
+  });
 
   Future<Map<String, dynamic>> fetchCashFlowReport(
     String orgId, {
     String? legalEntityId,
     String? from,
     String? to,
-  }) =>
-      _ownerGet(orgId, 'reports/cash-flow', {
-        'legalEntityId': legalEntityId,
-        'from': from,
-        'to': to,
-      });
+  }) => _ownerGet(orgId, 'reports/cash-flow', {
+    'legalEntityId': legalEntityId,
+    'from': from,
+    'to': to,
+  });
 
   Future<Map<String, dynamic>> fetchTrialBalanceReport(
     String orgId, {
     String? legalEntityId,
     String? to,
-  }) =>
-      _ownerGet(orgId, 'reports/trial-balance', {
-        'legalEntityId': legalEntityId,
-        'to': to,
-      });
+  }) => _ownerGet(orgId, 'reports/trial-balance', {
+    'legalEntityId': legalEntityId,
+    'to': to,
+  });
 
   Future<Map<String, dynamic>> fetchOwnerEquityReport(
     String orgId, {
     String? legalEntityId,
     String? from,
     String? to,
-  }) =>
-      _ownerGet(orgId, 'reports/owner-equity', {
-        'legalEntityId': legalEntityId,
-        'from': from,
-        'to': to,
-      });
+  }) => _ownerGet(orgId, 'reports/owner-equity', {
+    'legalEntityId': legalEntityId,
+    'from': from,
+    'to': to,
+  });
 
   // ==================== OWNER PHASE 3 FINANCE OPS API ====================
 
@@ -818,8 +1325,9 @@ class ForgeApiClient {
     query?.forEach((k, v) {
       if (v != null && v.isNotEmpty) qp[k] = v;
     });
-    final uri = Uri.parse('$baseUrl/owner/organizations/$orgId/finance/$subPath')
-        .replace(queryParameters: qp.isEmpty ? null : qp);
+    final uri = Uri.parse(
+      '$baseUrl/owner/organizations/$orgId/finance/$subPath',
+    ).replace(queryParameters: qp.isEmpty ? null : qp);
     final headers = await _headers(authenticated: true);
     return _send(() => _http.get(uri, headers: headers));
   }
@@ -855,8 +1363,7 @@ class ForgeApiClient {
   Future<Map<String, dynamic>> createCashTransfer(
     String orgId,
     Map<String, dynamic> payload,
-  ) =>
-      _financePost(orgId, 'banking/transfers', payload);
+  ) => _financePost(orgId, 'banking/transfers', payload);
 
   Future<Map<String, dynamic>> fetchDebtOverview(
     String orgId, {
@@ -899,8 +1406,7 @@ class ForgeApiClient {
   Future<Map<String, dynamic>> createFinanceCustomer(
     String orgId,
     Map<String, dynamic> payload,
-  ) =>
-      _financePost(orgId, 'customers', payload);
+  ) => _financePost(orgId, 'customers', payload);
 
   Future<List<Map<String, dynamic>>> fetchExpenseCategories(
     String orgId, {
@@ -927,8 +1433,7 @@ class ForgeApiClient {
   Future<Map<String, dynamic>> createFinanceExpense(
     String orgId,
     Map<String, dynamic> payload,
-  ) =>
-      _financePost(orgId, 'expenses', payload);
+  ) => _financePost(orgId, 'expenses', payload);
 
   Future<Map<String, dynamic>> fetchFinanceInvoices(
     String orgId, {
@@ -945,17 +1450,15 @@ class ForgeApiClient {
   Future<Map<String, dynamic>> createFinanceInvoice(
     String orgId,
     Map<String, dynamic> payload,
-  ) =>
-      _financePost(orgId, 'invoices', payload);
+  ) => _financePost(orgId, 'invoices', payload);
 
   Future<Map<String, dynamic>> generateInvoiceUpiQr(
     String orgId,
     String invoiceId, {
     String? financialAccountId,
-  }) =>
-      _financePost(orgId, 'invoices/$invoiceId/upi-qr', {
-        'financialAccountId': ?financialAccountId,
-      });
+  }) => _financePost(orgId, 'invoices/$invoiceId/upi-qr', {
+    'financialAccountId': ?financialAccountId,
+  });
 
   Future<Uint8List> downloadInvoicePdfBytes(
     String orgId,
@@ -964,7 +1467,9 @@ class ForgeApiClient {
     final headers = await _headers(authenticated: true);
     final res = await _http
         .get(
-          Uri.parse('$baseUrl/owner/organizations/$orgId/finance/invoices/$invoiceId/pdf'),
+          Uri.parse(
+            '$baseUrl/owner/organizations/$orgId/finance/invoices/$invoiceId/pdf',
+          ),
           headers: headers,
         )
         .timeout(const Duration(seconds: 20));
@@ -973,7 +1478,10 @@ class ForgeApiClient {
       throw UnauthorizedException();
     }
     if (res.statusCode >= 400) {
-      throw ApiException(res.statusCode, _extractError(res, 'PDF download failed'));
+      throw ApiException(
+        res.statusCode,
+        _extractError(res, 'PDF download failed'),
+      );
     }
     return res.bodyBytes;
   }
@@ -981,8 +1489,7 @@ class ForgeApiClient {
   Future<Map<String, dynamic>> recordFinancePayment(
     String orgId,
     Map<String, dynamic> payload,
-  ) =>
-      _financePost(orgId, 'payments', payload);
+  ) => _financePost(orgId, 'payments', payload);
 
   Future<Map<String, dynamic>> uploadFinanceAttachmentBytes(
     String orgId, {
@@ -990,12 +1497,13 @@ class ForgeApiClient {
     required String filename,
     String? legalEntityId,
   }) async {
-    final uri = Uri.parse('$baseUrl/owner/organizations/$orgId/finance/attachments')
-        .replace(
-      queryParameters: legalEntityId != null && legalEntityId.isNotEmpty
-          ? {'legalEntityId': legalEntityId}
-          : null,
-    );
+    final uri =
+        Uri.parse('$baseUrl/owner/organizations/$orgId/finance/attachments')
+            .replace(
+              queryParameters: legalEntityId != null && legalEntityId.isNotEmpty
+                  ? {'legalEntityId': legalEntityId}
+                  : null,
+            );
     final req = http.MultipartRequest('POST', uri);
     final authHeaders = await _headers(authenticated: true);
     if (authHeaders['Authorization'] != null) {
@@ -1011,7 +1519,10 @@ class ForgeApiClient {
       throw UnauthorizedException();
     }
     if (res.statusCode >= 400) {
-      throw ApiException(res.statusCode, _extractError(res, 'Receipt upload failed'));
+      throw ApiException(
+        res.statusCode,
+        _extractError(res, 'Receipt upload failed'),
+      );
     }
     return Map<String, dynamic>.from(jsonDecode(res.body) as Map);
   }
@@ -1061,24 +1572,22 @@ class ForgeApiClient {
     String orgId, {
     required String branchId,
     required String qrPayload,
-  }) =>
-      _orgPost(orgId, 'attendance/check-in/qr', {
-        'branchId': branchId,
-        'qrPayload': qrPayload,
-      });
+  }) => _orgPost(orgId, 'attendance/check-in/qr', {
+    'branchId': branchId,
+    'qrPayload': qrPayload,
+  });
 
   Future<Map<String, dynamic>> checkInMemberManual(
     String orgId, {
     required String branchId,
     required String customerId,
     String? overrideReason,
-  }) =>
-      _orgPost(orgId, 'attendance/check-in/manual', {
-        'branchId': branchId,
-        'customerId': customerId,
-        if (overrideReason != null && overrideReason.isNotEmpty)
-          'overrideReason': overrideReason,
-      });
+  }) => _orgPost(orgId, 'attendance/check-in/manual', {
+    'branchId': branchId,
+    'customerId': customerId,
+    if (overrideReason != null && overrideReason.isNotEmpty)
+      'overrideReason': overrideReason,
+  });
 
   Future<Map<String, dynamic>> checkOutMember(String orgId, String checkinId) =>
       _orgPost(orgId, 'attendance/$checkinId/checkout', {});
@@ -1111,36 +1620,33 @@ class ForgeApiClient {
     String orgId,
     String contractId,
     Map<String, dynamic> payload,
-  ) =>
-      _orgPost(orgId, 'membership-contracts/$contractId/renew', payload);
+  ) => _orgPost(orgId, 'membership-contracts/$contractId/renew', payload);
 
   Future<Map<String, dynamic>> freezeContract(
     String orgId,
     String contractId,
     Map<String, dynamic> payload,
-  ) =>
-      _orgPost(orgId, 'membership-contracts/$contractId/freeze', payload);
+  ) => _orgPost(orgId, 'membership-contracts/$contractId/freeze', payload);
 
   Future<Map<String, dynamic>> unfreezeContract(
     String orgId,
     String contractId,
     String actualEndDate,
-  ) =>
-      _orgPost(orgId, 'membership-contracts/$contractId/unfreeze', {
-        'actualEndDate': actualEndDate,
-      });
+  ) => _orgPost(orgId, 'membership-contracts/$contractId/unfreeze', {
+    'actualEndDate': actualEndDate,
+  });
 
   Future<Map<String, dynamic>> approveFreezeRequest(
     String orgId,
     String freezeId,
-  ) =>
-      _orgPost(orgId, 'membership-freezes/$freezeId/approve', {});
+  ) => _orgPost(orgId, 'membership-freezes/$freezeId/approve', {});
 
   Future<Map<String, dynamic>> mintCustomerInvitation(
     String orgId,
     String customerId,
-  ) =>
-      _orgPost(orgId, 'customers/$customerId/invitations', {'expiresInHours': 72});
+  ) => _orgPost(orgId, 'customers/$customerId/invitations', {
+    'expiresInHours': 72,
+  });
 
   Future<Map<String, dynamic>> fetchPtSchedule(
     String orgId, {
@@ -1161,21 +1667,28 @@ class ForgeApiClient {
   Future<Map<String, dynamic>> bookPtAppointment(
     String orgId,
     Map<String, dynamic> payload,
-  ) =>
-      _orgPost(orgId, 'pt/appointments', payload);
+  ) => _orgPost(orgId, 'pt/appointments', payload);
 
   Future<Map<String, dynamic>> completePtAppointment(
     String orgId,
     String appointmentId, {
     String outcome = 'COMPLETED',
     bool chargeNoShow = false,
-  }) =>
-      _orgPost(orgId, 'pt/appointments/$appointmentId/complete', {
-        'outcome': outcome,
-        'chargeNoShow': chargeNoShow,
-      });
+  }) => _orgPost(orgId, 'pt/appointments/$appointmentId/complete', {
+    'outcome': outcome,
+    'chargeNoShow': chargeNoShow,
+  });
 
   // ==================== MEMBER PORTAL API (SELF-SCOPED) ====================
+
+  Future<Map<String, dynamic>> fetchNextMemberAppointment() async {
+    final headers = await _headers(authenticated: true);
+    final data = await _send(() => _http.get(
+      Uri.parse('$baseUrl/member/subscriptions/appointments/next'),
+      headers: headers,
+    ));
+    return _asMap(data);
+  }
 
   Future<Map<String, dynamic>> fetchMemberPortalOverview() async {
     final headers = await _headers(authenticated: true);
@@ -1253,7 +1766,10 @@ class ForgeApiClient {
       throw UnauthorizedException();
     }
     if (res.statusCode >= 400) {
-      throw ApiException(res.statusCode, _extractError(res, 'Invoice PDF failed'));
+      throw ApiException(
+        res.statusCode,
+        _extractError(res, 'Invoice PDF failed'),
+      );
     }
     return res.bodyBytes;
   }
@@ -1262,7 +1778,9 @@ class ForgeApiClient {
     final headers = await _headers(authenticated: true);
     final res = await _http
         .get(
-          Uri.parse('$baseUrl/member/subscriptions/payments/$paymentId/receipt.pdf'),
+          Uri.parse(
+            '$baseUrl/member/subscriptions/payments/$paymentId/receipt.pdf',
+          ),
           headers: headers,
         )
         .timeout(const Duration(seconds: 20));
@@ -1271,7 +1789,10 @@ class ForgeApiClient {
       throw UnauthorizedException();
     }
     if (res.statusCode >= 400) {
-      throw ApiException(res.statusCode, _extractError(res, 'Receipt PDF failed'));
+      throw ApiException(
+        res.statusCode,
+        _extractError(res, 'Receipt PDF failed'),
+      );
     }
     return res.bodyBytes;
   }
@@ -1330,8 +1851,7 @@ class ForgeApiClient {
   Future<Map<String, dynamic>> createCrmLead(
     String orgId,
     Map<String, dynamic> payload,
-  ) =>
-      _orgPost(orgId, 'crm/leads', payload);
+  ) => _orgPost(orgId, 'crm/leads', payload);
 
   Future<Map<String, dynamic>> fetchCrmLeadDetail(
     String orgId,
@@ -1347,12 +1867,11 @@ class ForgeApiClient {
     required String toStageId,
     int? expectedVersion,
     String? reason,
-  }) =>
-      _orgPost(orgId, 'crm/leads/$leadId/move-stage', {
-        'toStageId': toStageId,
-        'expectedVersion': ?expectedVersion,
-        if (reason != null && reason.isNotEmpty) 'reason': reason,
-      });
+  }) => _orgPost(orgId, 'crm/leads/$leadId/move-stage', {
+    'toStageId': toStageId,
+    'expectedVersion': ?expectedVersion,
+    if (reason != null && reason.isNotEmpty) 'reason': reason,
+  });
 
   Future<List<Map<String, dynamic>>> fetchMembershipPlans(
     String orgId, {
@@ -1368,8 +1887,7 @@ class ForgeApiClient {
   Future<Map<String, dynamic>> addCrmActivity(
     String orgId,
     Map<String, dynamic> payload,
-  ) =>
-      _orgPost(orgId, 'crm/activities', payload);
+  ) => _orgPost(orgId, 'crm/activities', payload);
 
   Future<Map<String, dynamic>> fetchCrmTasks(
     String orgId, {
@@ -1386,18 +1904,16 @@ class ForgeApiClient {
   Future<Map<String, dynamic>> createCrmTask(
     String orgId,
     Map<String, dynamic> payload,
-  ) =>
-      _orgPost(orgId, 'crm/tasks', payload);
+  ) => _orgPost(orgId, 'crm/tasks', payload);
 
   Future<Map<String, dynamic>> completeCrmTask(
     String orgId,
     String taskId, {
     String? completionNotes,
-  }) =>
-      _orgPatch(orgId, 'crm/tasks/$taskId', {
-        'status': 'COMPLETED',
-        'completionNotes': ?completionNotes,
-      });
+  }) => _orgPatch(orgId, 'crm/tasks/$taskId', {
+    'status': 'COMPLETED',
+    'completionNotes': ?completionNotes,
+  });
 
   Future<Map<String, dynamic>> fetchCrmTrials(
     String orgId, {
@@ -1410,19 +1926,17 @@ class ForgeApiClient {
   Future<Map<String, dynamic>> bookCrmTrial(
     String orgId,
     Map<String, dynamic> payload,
-  ) =>
-      _orgPost(orgId, 'crm/trials', payload);
+  ) => _orgPost(orgId, 'crm/trials', payload);
 
   Future<Map<String, dynamic>> updateCrmTrialStatus(
     String orgId,
     String trialId, {
     required String status,
     String? notes,
-  }) =>
-      _orgPatch(orgId, 'crm/trials/$trialId/status', {
-        'status': status,
-        if (notes != null && notes.isNotEmpty) 'notes': notes,
-      });
+  }) => _orgPatch(orgId, 'crm/trials/$trialId/status', {
+    'status': status,
+    if (notes != null && notes.isNotEmpty) 'notes': notes,
+  });
 
   Future<Map<String, dynamic>> fetchCrmQuotations(
     String orgId, {
@@ -1436,20 +1950,20 @@ class ForgeApiClient {
     String orgId,
     String leadId,
     Map<String, dynamic> payload,
-  ) =>
-      _orgPost(orgId, 'crm/leads/$leadId/convert', payload);
+  ) => _orgPost(orgId, 'crm/leads/$leadId/convert', payload);
 
   Future<Map<String, dynamic>> simulateCrmInbound(
     String orgId,
     Map<String, dynamic> payload,
-  ) =>
-      _orgPost(orgId, 'crm/comms/simulate-inbound', payload);
+  ) => _orgPost(orgId, 'crm/comms/simulate-inbound', payload);
 
   Future<Map<String, dynamic>> fetchCrmReports(
     String orgId, {
     String? branchId,
   }) async {
-    final data = await _orgGet(orgId, 'crm/reports/summary', {'branchId': branchId});
+    final data = await _orgGet(orgId, 'crm/reports/summary', {
+      'branchId': branchId,
+    });
     return _asMap(data);
   }
 
@@ -1464,11 +1978,10 @@ class ForgeApiClient {
     String orgId, {
     required bool paused,
     String? reason,
-  }) =>
-      _orgPost(orgId, 'communication/emergency-pause', {
-        'paused': paused,
-        if (reason != null && reason.isNotEmpty) 'reason': reason,
-      });
+  }) => _orgPost(orgId, 'communication/emergency-pause', {
+    'paused': paused,
+    if (reason != null && reason.isNotEmpty) 'reason': reason,
+  });
 
   Future<Map<String, dynamic>> fetchCommConversations(
     String orgId, {
@@ -1490,36 +2003,38 @@ class ForgeApiClient {
     String orgId,
     String conversationId,
   ) async {
-    final data =
-        await _orgGet(orgId, 'communication/conversations/$conversationId');
+    final data = await _orgGet(
+      orgId,
+      'communication/conversations/$conversationId',
+    );
     return _asMap(data);
   }
 
   Future<Map<String, dynamic>> simulateCommInbound(
     String orgId,
     Map<String, dynamic> payload,
-  ) =>
-      _orgPost(orgId, 'communication/conversations/simulate-inbound', payload);
+  ) => _orgPost(orgId, 'communication/conversations/simulate-inbound', payload);
 
   Future<Map<String, dynamic>> sendCommMessage(
     String orgId,
     String conversationId,
     Map<String, dynamic> payload,
-  ) =>
-      _orgPost(orgId, 'communication/conversations/$conversationId/messages', payload);
+  ) => _orgPost(
+    orgId,
+    'communication/conversations/$conversationId/messages',
+    payload,
+  );
 
   Future<Map<String, dynamic>> updateCommConversation(
     String orgId,
     String conversationId,
     Map<String, dynamic> payload,
-  ) =>
-      _orgPatch(orgId, 'communication/conversations/$conversationId', payload);
+  ) => _orgPatch(orgId, 'communication/conversations/$conversationId', payload);
 
   Future<Map<String, dynamic>> processCommQueue(
     String orgId, {
     int limit = 20,
-  }) =>
-      _orgPost(orgId, 'communication/queue/process', {'limit': limit});
+  }) => _orgPost(orgId, 'communication/queue/process', {'limit': limit});
 
   Future<Map<String, dynamic>> fetchCommTemplates(String orgId) async {
     final data = await _orgGet(orgId, 'communication/templates');
@@ -1529,14 +2044,15 @@ class ForgeApiClient {
   Future<Map<String, dynamic>> sendDocumentToWhatsapp(
     String orgId,
     Map<String, dynamic> payload,
-  ) =>
-      _orgPost(orgId, 'communication/documents/send', payload);
+  ) => _orgPost(orgId, 'communication/documents/send', payload);
 
   Future<Map<String, dynamic>> fetchCommQueue(
     String orgId, {
     String? branchId,
   }) async {
-    final data = await _orgGet(orgId, 'communication/queue', {'branchId': branchId});
+    final data = await _orgGet(orgId, 'communication/queue', {
+      'branchId': branchId,
+    });
     return _asMap(data);
   }
 
@@ -1562,7 +2078,9 @@ class ForgeApiClient {
     return _asList(data);
   }
 
-  Future<Map<String, dynamic>> fetchTrainerClientOverview(String clientId) async {
+  Future<Map<String, dynamic>> fetchTrainerClientOverview(
+    String clientId,
+  ) async {
     final data = await _send(
       () async => _http.get(
         Uri.parse('$baseUrl/space/trainer/clients/$clientId/overview'),
@@ -1572,7 +2090,9 @@ class ForgeApiClient {
     return _asMap(data);
   }
 
-  Future<Map<String, dynamic>> fetchTrainerClientInsights(String clientId) async {
+  Future<Map<String, dynamic>> fetchTrainerClientInsights(
+    String clientId,
+  ) async {
     final data = await _send(
       () async => _http.get(
         Uri.parse('$baseUrl/intelligence/trainer/clients/$clientId/insights'),
@@ -1664,7 +2184,8 @@ class ForgeApiClient {
           'clientId': clientId,
           'goal': goal,
           'daysPerWeek': daysPerWeek,
-          if (equipmentAvailable != null && equipmentAvailable.trim().isNotEmpty)
+          if (equipmentAvailable != null &&
+              equipmentAvailable.trim().isNotEmpty)
             'equipmentAvailable': equipmentAvailable.trim(),
           if (injuryOrLimitationNotes != null &&
               injuryOrLimitationNotes.trim().isNotEmpty)
@@ -1703,8 +2224,29 @@ class ForgeApiClient {
     return _asMap(data);
   }
 
+  Future<Map<String, dynamic>> assignTrainerClientDietPlan({
+    required String clientId,
+    required String dietPlanId,
+    String? coachingNote,
+  }) async {
+    final data = await _send(
+      () async => _http.post(
+        Uri.parse('$baseUrl/space/trainer/diet-plans'),
+        headers: await _headers(authenticated: true),
+        body: jsonEncode({
+          'clientId': clientId,
+          'dietPlanId': dietPlanId,
+          if (coachingNote != null && coachingNote.trim().isNotEmpty)
+            'coachingNote': coachingNote.trim(),
+        }),
+      ),
+    );
+    return _asMap(data);
+  }
+
   Future<List<Map<String, dynamic>>> fetchTrainerClientNotes(
-      String clientId) async {
+    String clientId,
+  ) async {
     final data = await _send(
       () async => _http.get(
         Uri.parse('$baseUrl/space/trainer/clients/$clientId/notes'),
@@ -1862,7 +2404,8 @@ class ForgeApiClient {
         headers: await _headers(authenticated: true),
         body: jsonEncode({
           'status': status,
-          if (reason != null && reason.trim().isNotEmpty) 'reason': reason.trim(),
+          if (reason != null && reason.trim().isNotEmpty)
+            'reason': reason.trim(),
         }),
       ),
     );
@@ -2007,7 +2550,9 @@ class ForgeApiClient {
   }
 
   Future<Map<String, dynamic>> reactSpaceMessage(
-      String messageId, String emoji) async {
+    String messageId,
+    String emoji,
+  ) async {
     final data = await _send(
       () async => _http.post(
         Uri.parse('$baseUrl/space/messages/$messageId/react'),
@@ -2040,12 +2585,71 @@ class ForgeApiClient {
           'filename': filename,
           'mimeType': mimeType,
           'contentBase64': contentBase64,
-          if (caption != null && caption.trim().isNotEmpty) 'caption': caption.trim(),
+          if (caption != null && caption.trim().isNotEmpty)
+            'caption': caption.trim(),
           'durationSec': ?durationSec,
           'replyToMessageId': ?replyToMessageId,
         }),
       ),
     );
     return _asMap(data);
+  }
+
+  Future<Uint8List> downloadSpaceAttachmentBytes(
+    String downloadPathOrId,
+  ) async {
+    final headers = await _headers(authenticated: true);
+    final raw = downloadPathOrId.trim();
+    final apiOriginUri = Uri.parse(baseUrl);
+    final Uri uri;
+    if (raw.startsWith('http://') || raw.startsWith('https://')) {
+      uri = Uri.parse(raw);
+      final sameOrigin =
+          uri.scheme == apiOriginUri.scheme &&
+          uri.host == apiOriginUri.host &&
+          uri.port == apiOriginUri.port;
+      if (!sameOrigin) {
+        throw ApiException(
+          400,
+          'Refused attachment download from external origin.',
+        );
+      }
+    } else if (raw.startsWith('/')) {
+      uri = apiOriginUri.resolve(raw);
+    } else {
+      uri = Uri.parse('$baseUrl/space/attachments/$raw');
+    }
+    const localHosts = {'localhost', '127.0.0.1', '::1', '10.0.2.2'};
+    final isLocalDebug =
+        kDebugMode && uri.scheme == 'http' && localHosts.contains(uri.host);
+    if (uri.scheme != 'https' && !isLocalDebug) {
+      throw ApiException(
+        0,
+        'A secure connection is required to download attachments.',
+      );
+    }
+    final req = http.Request('GET', uri)
+      ..headers.addAll(headers)
+      ..followRedirects = false;
+    final res = await http.Response.fromStream(
+      await _http.send(req).timeout(const Duration(seconds: 20)),
+    );
+    if (res.statusCode >= 300 && res.statusCode < 400) {
+      throw ApiException(
+        0,
+        'Unexpected redirect blocked for attachment safety.',
+      );
+    }
+    if (res.statusCode == 401) {
+      await onUnauthorized?.call();
+      throw UnauthorizedException();
+    }
+    if (res.statusCode >= 400) {
+      throw ApiException(
+        res.statusCode,
+        _extractError(res, 'Could not download attachment'),
+      );
+    }
+    return res.bodyBytes;
   }
 }

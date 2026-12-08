@@ -210,6 +210,8 @@ class WorkoutSessionRecord {
     required this.exercises,
     this.syncStatus = 'synced',
     this.restTimerEndsAtMs,
+    this.pausedAt,
+    this.pausedDurationMs = 0,
   });
 
   String id;
@@ -229,6 +231,13 @@ class WorkoutSessionRecord {
   List<WorkoutExerciseItem> exercises;
   String syncStatus;
   int? restTimerEndsAtMs;
+  DateTime? pausedAt;
+  int pausedDurationMs;
+
+  int elapsedSecondsAt(DateTime now) => math.max(
+    0,
+    ((pausedAt ?? now).difference(startedAt).inMilliseconds - pausedDurationMs) ~/ 1000,
+  );
 
   void recomputeMetrics({double bodyWeightKg = 70}) {
     var workingSets = 0;
@@ -270,6 +279,8 @@ class WorkoutSessionRecord {
         exercises: exercises.map((e) => e.copy()).toList(),
         syncStatus: syncStatus,
         restTimerEndsAtMs: restTimerEndsAtMs,
+        pausedAt: pausedAt,
+        pausedDurationMs: pausedDurationMs,
       );
 
   Map<String, dynamic> toJson() => {
@@ -290,6 +301,8 @@ class WorkoutSessionRecord {
         'exercises': exercises.map((e) => e.toJson()).toList(),
         'syncStatus': syncStatus,
         'restTimerEndsAtMs': ?restTimerEndsAtMs,
+        if (pausedAt != null) 'pausedAt': pausedAt!.toIso8601String(),
+        if (pausedDurationMs > 0) 'pausedDurationMs': pausedDurationMs,
       };
 
   Map<String, dynamic> toApiJson() => {
@@ -337,6 +350,8 @@ class WorkoutSessionRecord {
           .toList(),
       syncStatus: (json['syncStatus'] ?? 'synced').toString(),
       restTimerEndsAtMs: (json['restTimerEndsAtMs'] as num?)?.toInt(),
+      pausedAt: DateTime.tryParse(json['pausedAt']?.toString() ?? ''),
+      pausedDurationMs: (json['pausedDurationMs'] as num?)?.toInt() ?? 0,
     );
   }
 }
@@ -410,8 +425,74 @@ class WorkoutPlanRecord {
   String syncStatus;
 
   WorkoutCategory get category {
-    if (splitType == 'CUSTOM') return WorkoutCategory.fullBody;
-    return WorkoutCategory.fromApi(splitType);
+    final norm = splitType.trim().toUpperCase();
+    switch (norm) {
+      case 'PUSH':
+      case 'PUSH DAY':
+        return WorkoutCategory.push;
+      case 'PULL':
+      case 'PULL DAY':
+        return WorkoutCategory.pull;
+      case 'LEGS':
+      case 'LEGS DAY':
+        return WorkoutCategory.legs;
+      case 'CARDIO':
+      case 'CONDITIONING':
+        return WorkoutCategory.cardio;
+      case 'CUSTOM':
+      case 'UPPER / LOWER':
+      case 'UPPER_LOWER':
+      case 'PUSH / PULL / LEGS':
+      case 'PPL':
+      case 'STRENGTH':
+      case 'HYPERTROPHY':
+      case 'FULL BODY':
+      case 'FULL_BODY':
+        return WorkoutCategory.fullBody;
+      default:
+        return WorkoutCategory.fromApi(norm);
+    }
+  }
+
+  WorkoutSessionRecord startSession({
+    required String clientId,
+    required String date,
+    List<WorkoutSessionRecord> history = const [],
+  }) {
+    final previousWeights = {
+      for (final record in WorkoutAnalytics.computePersonalRecords(history))
+        if (record.lastSets.isNotEmpty)
+          record.exerciseKey: record.lastSets.last.weightKg,
+    };
+    return WorkoutSessionRecord(
+      id: clientId,
+      clientId: clientId,
+      planId: id,
+      title: name,
+      category: category,
+      status: WorkoutStatus.inProgress,
+      workoutDate: date,
+      startedAt: DateTime.now(),
+      durationSeconds: 0,
+      estimatedCaloriesBurned: 0,
+      totalWorkingSets: 0,
+      totalVolumeKg: 0,
+      exercises: [
+        for (final exercise in exercises)
+          WorkoutExerciseItem(
+            exerciseId: exercise.exerciseId,
+            exerciseName: exercise.exerciseName,
+            restSeconds: exercise.restSeconds,
+            notes: exercise.notes,
+            sets: List.generate(math.max(1, exercise.targetSets), (index) => WorkoutSetItem(
+              setNumber: index + 1,
+              weightKg: previousWeights[exercise.exerciseName.trim().toLowerCase()] ?? 0,
+              reps: exercise.targetReps,
+            )),
+          ),
+      ],
+      syncStatus: 'pending',
+    );
   }
 
   Map<String, dynamic> toJson() => {
@@ -437,16 +518,39 @@ class WorkoutPlanRecord {
   factory WorkoutPlanRecord.fromJson(Map<String, dynamic> json) {
     final rawDays = json['scheduledWeekdays'] as List<dynamic>? ?? [];
     final rawExercises = json['exercises'] as List<dynamic>? ?? [];
+    const weekdayLabels = {
+      'MON': 1,
+      'MONDAY': 1,
+      'TUE': 2,
+      'TUESDAY': 2,
+      'WED': 3,
+      'WEDNESDAY': 3,
+      'THU': 4,
+      'THURSDAY': 4,
+      'FRI': 5,
+      'FRIDAY': 5,
+      'SAT': 6,
+      'SATURDAY': 6,
+      'SUN': 7,
+      'SUNDAY': 7,
+    };
+    final days = <int>{};
+    for (final raw in rawDays) {
+      if (raw is num) {
+        final d = raw.toInt();
+        if (d >= 1 && d <= 7) days.add(d);
+      } else {
+        final key = raw.toString().trim().toUpperCase();
+        final parsed = int.tryParse(key) ?? weekdayLabels[key];
+        if (parsed != null && parsed >= 1 && parsed <= 7) days.add(parsed);
+      }
+    }
     return WorkoutPlanRecord(
       id: (json['id'] ?? json['clientId'] ?? '').toString(),
       clientId: json['clientId']?.toString(),
       name: (json['name'] ?? 'Workout Plan').toString(),
       splitType: (json['splitType'] ?? 'FULL_BODY').toString(),
-      scheduledWeekdays: rawDays
-          .map((d) => (d as num).toInt())
-          .where((d) => d >= 1 && d <= 7)
-          .toList()
-        ..sort(),
+      scheduledWeekdays: days.toList()..sort(),
       notes: json['notes']?.toString(),
       exercises: rawExercises
           .map((e) => WorkoutPlanExerciseItem.fromJson(

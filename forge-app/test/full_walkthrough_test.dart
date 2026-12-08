@@ -96,8 +96,17 @@ void main() {
 
         if (!serverOnline &&
             (path.startsWith('/api/v1/learn/food-logs') ||
-                path.startsWith('/api/v1/workouts'))) {
+                path.startsWith('/api/v1/workouts') ||
+                path.startsWith('/api/v1/nutrition/water'))) {
           throw const SocketException('Simulated offline state');
+        }
+
+        if (request.method == 'GET' &&
+            path == '/api/v1/nutrition/water') {
+          return http.Response(
+            jsonEncode({'loggedDate': '2026-12-08', 'totalMl': 0, 'items': []}),
+            200,
+          );
         }
 
         if (request.method == 'PATCH' && path == '/api/v1/auth/me') {
@@ -533,10 +542,12 @@ void main() {
       expect(find.text('INTERACTIVE MUSCLE CHECK'), findsOneWidget);
       await _tapAsync(
         tester,
-        find.text('Save Feedback & Customize'),
+        find.text('Save Feedback'),
         waitWhile: () =>
-            find.text('Save Feedback & Customize').evaluate().isNotEmpty,
+            find.text('Saved — Tap to Resend').evaluate().isEmpty,
       );
+      await tester.tapAt(const Offset(20, 40));
+      await tester.pumpAndSettle();
       _assertNoError(tester, 'ExercisesTab');
 
       // 5. Tab 3: Learn segments

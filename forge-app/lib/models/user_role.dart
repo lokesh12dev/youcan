@@ -78,7 +78,7 @@ class ForgeSession {
   factory ForgeSession.fromJson(Map<String, dynamic> json) {
     return ForgeSession(
       userId: (json['id'] ?? '').toString(),
-      userName: (json['name'] ?? 'Forge Member').toString(),
+      userName: (json['name'] ?? 'YOUCAN Member').toString(),
       email: json['email']?.toString(),
       phone: json['phone']?.toString(),
       activeGymId: json['activeGymId']?.toString(),

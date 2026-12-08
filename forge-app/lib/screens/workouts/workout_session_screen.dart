@@ -65,8 +65,8 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
       _workout = WorkoutSessionRecord(
         id: cid,
         clientId: cid,
-        title: 'Push Day Workout',
-        category: WorkoutCategory.push,
+        title: 'Freestyle workout',
+        category: WorkoutCategory.fullBody,
         status: WorkoutStatus.inProgress,
         workoutDate: WorkoutAnalytics.formatDateKey(DateTime.now()),
         startedAt: DateTime.now(),
@@ -94,7 +94,7 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
     _syncTimers();
     if (!widget.isEditingPast) {
       _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
-        if (!mounted) return;
+        if (!mounted || _saving) return;
         setState(() {
           _syncTimers();
         });
@@ -109,10 +109,7 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
       _restRemainingSeconds = 0;
       return;
     }
-    _elapsedSeconds = math.max(
-      0,
-      DateTime.now().difference(_workout.startedAt).inSeconds,
-    );
+    _elapsedSeconds = _workout.elapsedSecondsAt(DateTime.now());
     _workout.durationSeconds = _elapsedSeconds;
 
     if (_workout.restTimerEndsAtMs != null) {
@@ -131,7 +128,7 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
   }
 
   Future<void> _persistDraft() async {
-    if (widget.isEditingPast) return;
+    if (widget.isEditingPast || _saving) return;
     _workout.title = _titleCtrl.text.trim().isEmpty
         ? _workout.category.label
         : _titleCtrl.text.trim();
@@ -142,6 +139,21 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
       widget.session.userId,
       _workout.toJson(),
     );
+  }
+
+  Future<void> _togglePause() async {
+    final now = DateTime.now();
+    setState(() {
+      final pausedAt = _workout.pausedAt;
+      if (pausedAt == null) {
+        _workout.pausedAt = now;
+      } else {
+        _workout.pausedDurationMs += math.max(0, now.difference(pausedAt).inMilliseconds);
+        _workout.pausedAt = null;
+      }
+      _syncTimers();
+    });
+    await _persistDraft();
   }
 
   @override
@@ -602,6 +614,7 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
   }
 
   Future<void> _finishWorkout() async {
+    if (_saving) return;
     final cleanTitle = _titleCtrl.text.trim();
     if (cleanTitle.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -622,39 +635,39 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
     }
 
     setState(() => _saving = true);
-    _workout.title = cleanTitle;
-    _workout.notes =
+    final completed = _workout.copy();
+    completed.title = cleanTitle;
+    completed.notes =
         _notesCtrl.text.trim().isEmpty ? null : _notesCtrl.text.trim();
 
     if (_workout.category == WorkoutCategory.rest) {
-      _workout.status = WorkoutStatus.rest;
-      _workout.durationSeconds = 0;
+      completed.status = WorkoutStatus.rest;
+      completed.durationSeconds = 0;
     } else {
-      _workout.status = WorkoutStatus.completed;
+      completed.status = WorkoutStatus.completed;
       if (widget.isEditingPast) {
         final mins = int.tryParse(_manualMinutesCtrl.text.trim()) ?? 0;
-        _workout.durationSeconds = math.max(0, mins * 60);
+        completed.durationSeconds = math.max(0, mins * 60);
       } else {
-        _workout.durationSeconds = math.max(
-          60,
-          DateTime.now().difference(_workout.startedAt).inSeconds,
-        );
+        completed.durationSeconds = _workout.elapsedSecondsAt(DateTime.now());
       }
-      _workout.completedAt ??= DateTime.now();
+      completed.completedAt ??= DateTime.now();
     }
 
-    _workout.restTimerEndsAtMs = null;
-    _workout.recomputeMetrics();
+    completed.restTimerEndsAtMs = null;
+    completed.pausedAt = null;
+    completed.pausedDurationMs = 0;
+    completed.recomputeMetrics();
 
     final prHits = WorkoutAnalytics.detectSessionPrs(
-      _workout,
+      completed,
       widget.historicalSessions,
     );
 
     try {
       final saved = await widget.sync.saveWorkoutOfflineFirst(
         widget.session.userId,
-        _workout,
+        completed,
       );
       if (!widget.isEditingPast) {
         await widget.vault.clearWorkoutDraft(widget.session.userId);
@@ -671,6 +684,12 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
       setState(() => _saving = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Could not save workout: ${e.message}')),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not save workout. Your draft is still available.')),
       );
     }
   }
@@ -807,7 +826,7 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
     return PopScope(
       canPop: widget.isEditingPast,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && !widget.isEditingPast) {
+        if (!didPop && !widget.isEditingPast && !_saving) {
           _confirmDiscardOrKeepDraft();
         }
       },
@@ -825,6 +844,12 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
             style: const TextStyle(fontWeight: FontWeight.w800),
           ),
           actions: [
+            if (!widget.isEditingPast)
+              IconButton(
+                tooltip: _workout.pausedAt == null ? 'Pause workout timer' : 'Resume workout timer',
+                onPressed: _saving ? null : _togglePause,
+                icon: Icon(_workout.pausedAt == null ? Icons.pause : Icons.play_arrow),
+              ),
             IconButton(
               key: const Key('workout-plate-calc-btn'),
               tooltip: 'Plate calculator',
@@ -859,6 +884,11 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+            if (_workout.pausedAt != null && !widget.isEditingPast)
+              const Padding(
+                padding: EdgeInsets.only(bottom: 8),
+                child: Text('Workout timer paused. Rest timer continues.'),
+              ),
             if (_restRemainingSeconds > 0 && !widget.isEditingPast)
               Container(
                 key: const Key('workout-rest-timer-banner'),

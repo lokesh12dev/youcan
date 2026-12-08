@@ -14,8 +14,10 @@ import { HealthController } from './health.controller';
 import { ForgeIntelligenceModule } from './intelligence/forge-intelligence.module';
 import { LearnModule } from './learn/learn.module';
 import { MediaModule } from './media/media.module';
+import { NutritionModule } from './nutrition/nutrition.module';
 import { OwnerModule } from './owner/owner.module';
 import { PrismaModule } from './prisma/prisma.module';
+import { ProgressModule } from './progress/progress.module';
 import { SpaceModule } from './space/space.module';
 import { WorkoutsModule } from './workouts/workouts.module';
 
@@ -27,10 +29,12 @@ import { WorkoutsModule } from './workouts/workouts.module';
     FormModule,
     GymsModule,
     LearnModule,
+    NutritionModule,
     MediaModule,
     WorkoutsModule,
     OwnerModule,
     ForgeIntelligenceModule,
+    ProgressModule,
     SpaceModule,
   ],
   controllers: [HealthController],

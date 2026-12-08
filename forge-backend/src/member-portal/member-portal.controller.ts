@@ -14,7 +14,7 @@ import {
   Res,
 } from '@nestjs/common';
 import { Response } from 'express';
-import { AuthenticatedUser, CurrentUser } from '../auth/decorators';
+import { AuthenticatedUser, CurrentUser, Roles } from '../auth/decorators';
 import { OwnerAuditService } from '../owner/audit/owner-audit.service';
 import { RedeemDocumentAccessDto } from '../owner/communication/communication.dto';
 import { InstagramOAuthIdentityService } from '../owner/communication/instagram-oauth-identity.service';
@@ -282,6 +282,46 @@ export class MemberPortalController {
         branchName: a.branch.name,
         packageName: a.packageContract?.packageNameSnapshot ?? null,
       })),
+    };
+  }
+
+  @Roles('CLIENT')
+  @Get('appointments/next')
+  async getNextAppointment(@CurrentUser() user: AuthenticatedUser) {
+    const activeCustomer = { linkedUserId: user.userId, status: 'ACTIVE' as const };
+    const appointment = await this.prisma.trainingAppointment.findFirst({
+      where: {
+        customer: activeCustomer,
+        status: { in: ['SCHEDULED', 'CHECKED_IN'] },
+        scheduledEndAt: { gt: new Date() },
+      },
+      orderBy: [{ scheduledStartAt: 'asc' }, { id: 'asc' }],
+      select: {
+        id: true,
+        status: true,
+        scheduledStartAt: true,
+        scheduledEndAt: true,
+        trainer: { select: { name: true } },
+        branch: { select: { name: true } },
+      },
+    });
+    if (!appointment) {
+      const customer = await this.prisma.customer.findFirst({
+        where: activeCustomer,
+        select: { id: true },
+      });
+      return { linked: customer !== null, appointment: null };
+    }
+    return {
+      linked: true,
+      appointment: {
+        id: appointment.id,
+        status: appointment.status,
+        scheduledStartAt: appointment.scheduledStartAt.toISOString(),
+        scheduledEndAt: appointment.scheduledEndAt.toISOString(),
+        trainerName: appointment.trainer.name,
+        branchName: appointment.branch.name,
+      },
     };
   }
 

@@ -89,7 +89,7 @@ class _SettingsTabState extends State<SettingsTab> {
       builder: (ctx) => AlertDialog(
         title: const Text('Delete Account?'),
         content: const Text(
-          'This permanently deletes your FORGE FITNESS account, food logs, and encrypted offline vault data on this device.',
+          'This permanently deletes your YOUCAN account, food logs, and encrypted offline vault data on this device.',
         ),
         actions: [
           TextButton(
@@ -168,6 +168,9 @@ class _SettingsTabState extends State<SettingsTab> {
                       builder: (_) => ProfileScreen(
                         api: widget.api,
                         session: widget.session,
+                        vault: widget.vault,
+                        sync: widget.sync,
+                        onSessionUpdated: widget.onSessionUpdated,
                       ),
                     ),
                   );
@@ -190,7 +193,11 @@ class _SettingsTabState extends State<SettingsTab> {
                 onTap: () {
                   Navigator.of(context).push(
                     MaterialPageRoute<void>(
-                      builder: (_) => MemberPortalScreen(api: widget.sync.api),
+                      builder: (_) => MemberPortalScreen(
+                        api: widget.sync.api,
+                        vault: widget.vault,
+                        userId: widget.session.userId,
+                      ),
                     ),
                   );
                 },

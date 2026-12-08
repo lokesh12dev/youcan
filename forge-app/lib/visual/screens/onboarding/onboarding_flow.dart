@@ -199,7 +199,27 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     final saved = widget.vault.loadOnboarding(widget.session.userId);
     if (saved != null) {
       _restore(OnboardingProfile.fromJson(saved));
+    } else {
+      _hydrateFromSession();
     }
+  }
+
+  void _hydrateFromSession() {
+    _goal = _knownGoal(widget.session.onboardingGoal);
+    _experience = _knownExperience(widget.session.onboardingExperience);
+    final days = widget.session.onboardingDaysPerWeek;
+    if (days != null && days >= 1 && days <= 7) {
+      _daysPerWeek = days;
+    }
+    _birthday = _parseDate(widget.session.onboardingBirthday);
+    _heightCm = widget.session.heightCm;
+    _weightKg = widget.session.weightKg;
+    _artworkAvatarId =
+        _avatarOptions.any((a) => a.id == widget.session.artworkAvatarId)
+            ? widget.session.artworkAvatarId
+            : null;
+    if (_heightCm != null && _heightCm! > 0) _writeHeight(_heightCm!);
+    if (_weightKg != null && _weightKg! > 0) _writeWeight(_weightKg!);
   }
 
   @override
@@ -539,7 +559,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
       setState(() {
         _busy = false;
         _error = error.isNetworkError
-            ? 'Couldn’t reach Forge. Check your connection and try again.'
+            ? 'Couldn’t reach YOUCAN. Check your connection and try again.'
             : error.message;
       });
     } catch (_) {
@@ -742,7 +762,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
       children: [
         _heading(
           'What are you training for?',
-          'Pick your main outcome and current lifting level so FORGE tailors '
+          'Pick your main outcome and current lifting level so YOUCAN tailors '
               'your starter plan in under a minute.',
         ),
         for (final option in _goalOptions) ...[
@@ -788,7 +808,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
       children: [
         _heading(
           'Equipment & weekly rhythm',
-          'Tell FORGE where you train and how many days you can show up consistently.',
+          'Tell YOUCAN where you train and how many days you can show up consistently.',
         ),
         Text(
           'AVAILABLE EQUIPMENT',
@@ -874,7 +894,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
       children: [
         _heading(
           'A few body details',
-          'Synced securely to your FORGE profile for calorie & strength calculations.',
+          'Synced securely to your YOUCAN profile for calorie & strength calculations.',
         ),
         Text(
           'UNITS',
@@ -1010,7 +1030,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
             const SizedBox(width: 6),
             Expanded(
               child: Text(
-                'Height, weight, and birthday personalize your FORGE targets.',
+                'Height, weight, and birthday personalize your YOUCAN targets.',
                 style: ForgeVisual.bodyMuted.copyWith(
                   fontSize: 12,
                   color: ForgeVisual.textTertiary,
@@ -1038,7 +1058,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
       children: [
         _heading(
           'Ready to build?',
-          'Your FORGE starter blueprint is tailored below and syncs cleanly to your account.',
+          'Your YOUCAN starter blueprint is tailored below and syncs cleanly to your account.',
         ),
         ForgeCard(
           padding: const EdgeInsets.all(14),
@@ -1166,8 +1186,8 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
   Widget _buildFooter() {
     final note = switch (_step) {
       _Step.review =>
-        'Profile preferences sync to your FORGE account with offline protection.',
-      _ => 'Your setup personalizes FORGE workouts, calorie targets, and coach view.',
+        'Profile preferences sync to your YOUCAN account with offline protection.',
+      _ => 'Your setup personalizes YOUCAN workouts, calorie targets, and coach view.',
     };
     return Container(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
@@ -1475,7 +1495,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     return Semantics(
       button: true,
       selected: selected,
-      label: 'FORGE avatar artwork',
+      label: 'YOUCAN avatar artwork',
       child: GestureDetector(
         key: key,
         onTap: onTap,
@@ -1601,7 +1621,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
 
   String _avatarSummary() {
     if (_artworkAvatarId == null) return 'Initials';
-    return 'FORGE artwork';
+    return 'YOUCAN artwork';
   }
 
   String _dateKey(DateTime date) =>

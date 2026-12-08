@@ -130,11 +130,12 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('NutritionScreen supports Indian IFCT presets and barcode lookup', (tester) async {
+  testWidgets('Nutrition capture keeps missing macros blank and saves a reviewed estimate', (tester) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
     Map<String, dynamic>? logged;
+    Map<String, dynamic>? estimateRequest;
     final api = ForgeApiClient(
       baseUrl: 'https://forge.example/api/v1',
       tokenProvider: () async => 'jwt',
@@ -145,14 +146,27 @@ void main() {
         if (req.url.path.endsWith('/learn/scan/barcode/89012345')) {
           return http.Response(
             jsonEncode({
+              'found': true,
               'itemName': 'Masala Oats',
-              'calories': 280,
-              'proteinGrams': 9,
-              'carbsGrams': 44,
-              'fatsGrams': 6,
+              'servingDescription': '100 g',
+              'calories': 370,
+              'carbsGrams': 62,
             }),
             200,
           );
+        }
+        if (req.url.path.endsWith('/learn/scan/text')) {
+          estimateRequest = jsonDecode(req.body) as Map<String, dynamic>;
+          return http.Response(jsonEncode({
+            'itemName': 'Idli and sambar',
+            'servingDescription': '2 idlis and 1 cup sambar',
+            'calories': 270,
+            'proteinGrams': 10,
+            'carbsGrams': 45,
+            'fatsGrams': 5,
+            'confidence': 'MEDIUM',
+            'requiresUserConfirmation': true,
+          }), 201);
         }
         if (req.method == 'POST' && req.url.path.endsWith('/learn/food-logs')) {
           logged = jsonDecode(req.body) as Map<String, dynamic>;
@@ -175,16 +189,44 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 350));
 
-    await tester.tap(find.byKey(const Key('nutrition-preset-0')));
-    await tester.pump();
-    expect(find.textContaining('Source: IFCT India'), findsOneWidget);
+    Future<void> tapVisible(Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.pumpAndSettle();
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
 
-    await tester.tap(find.text('Save entry'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 100));
+    Finder field(String label) => find.byWidgetPredicate(
+      (widget) => widget is TextField && widget.decoration?.labelText == label,
+    );
 
-    expect(logged?['itemName'], '3 Idli + Sambar');
-    expect(logged?['calories'], 260);
+    await tapVisible(find.text('Manual entry'));
+    await tester.ensureVisible(field('Barcode (optional)'));
+    await tester.enterText(field('Barcode (optional)'), '89012345');
+    await tapVisible(find.text('Lookup'));
+    expect(find.text('Source: Open Food Facts'), findsOneWidget);
+    expect(tester.widget<TextField>(field('Protein g')).controller?.text, '');
+    await tapVisible(find.text('Save entry'));
+    expect(find.textContaining('missing values are zero'), findsOneWidget);
+    expect(logged, isNull);
+
+    await tapVisible(find.text('Describe meal'));
+    await tester.enterText(
+      find.byKey(const Key('nutrition-meal-description')),
+      '2 idli and 1 cup sambar',
+    );
+    await tapVisible(find.text('Get estimate'));
+    expect(estimateRequest?['description'], '2 idli and 1 cup sambar');
+    expect(find.text('Source: AI estimate — verify'), findsOneWidget);
+    expect(logged, isNull);
+
+    await tester.ensureVisible(field('Calories'));
+    await tester.enterText(field('Calories'), '290');
+    await tapVisible(find.text('Save entry'));
+    expect(logged?['itemName'], 'Idli and sambar');
+    expect(logged?['calories'], 290);
+    expect(logged?['source'], 'AI_ESTIMATED');
+    expect(logged?['servingLabel'], '2 idlis and 1 cup sambar');
     expect(tester.takeException(), isNull);
   });
 }

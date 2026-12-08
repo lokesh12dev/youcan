@@ -21,19 +21,24 @@ export interface BarcodeLookupResult {
   requiresUserConfirmation: true;
 }
 
-export interface VisionNutritionScanResult {
-  provider: 'GEMINI_VISION';
-  mode: 'LABEL' | 'PHOTO';
+export interface NutritionScanValues {
   itemName: string;
   servingDescription: string;
-  calories: number;
-  proteinGrams: number;
-  carbsGrams: number;
-  fatsGrams: number;
-  confidence: 'LOW' | 'MEDIUM' | 'HIGH';
+  calories: number | null;
+  proteinGrams: number | null;
+  carbsGrams: number | null;
+  fatsGrams: number | null;
+  confidence: 'LOW' | 'MEDIUM' | 'HIGH' | null;
   notes: string;
   requiresUserConfirmation: true;
 }
+
+export type NutritionScanResult = NutritionScanValues & (
+  { provider: 'GEMINI_VISION'; mode: 'LABEL' | 'PHOTO' } |
+  { provider: 'GEMINI'; mode: 'TEXT' }
+);
+
+const SCAN_FIELDS = 'Return only a JSON object with keys: itemName, servingDescription, calories, proteinGrams, carbsGrams, fatsGrams, confidence ("LOW"|"MEDIUM"|"HIGH"), and notes. Use nonnegative numbers for nutrition, or null for any value you cannot determine. Give all values for the same portion and state that portion. Return a null itemName if there is no identifiable food.';
 
 export interface NutritionAssistantReply {
   provider: 'GEMINI';
@@ -89,6 +94,7 @@ export class NutritionAiService {
       provider: 'GEMINI',
       configured: keyConfigured,
       scannerVisionEnabled: keyConfigured,
+      textMealEstimateEnabled: keyConfigured,
       nutritionAssistantEnabled: keyConfigured,
       barcodeLookupProvider: 'OPEN_FOOD_FACTS',
       dailyLimitPerUser: this.getDailyAiLimit(),
@@ -151,10 +157,23 @@ export class NutritionAiService {
       }
 
       const n = payload.product.nutriments ?? {};
-      const num = (key: string) => {
-        const val = Number(n[key]);
-        return Number.isFinite(val) && val >= 0 ? Math.round(val) : 0;
+      const readNumber = (key: string) => {
+        const raw = n[key];
+        if (raw == null || (typeof raw === 'string' && !raw.trim())) return undefined;
+        const value = Number(raw);
+        return Number.isFinite(value) && value >= 0 ? Math.round(value) : undefined;
       };
+      const nutrients = ['energy-kcal', 'proteins', 'carbohydrates', 'fat'];
+      const perServing = nutrients.map((nutrient) => readNumber(`${nutrient}_serving`));
+      const per100 = nutrients.map((nutrient) => readNumber(`${nutrient}_100g`));
+      const serving = payload.product.serving_size?.trim();
+      const useServing = Boolean(serving) && (
+        perServing.every((value) => value !== undefined) ||
+        (per100.every((value) => value === undefined) &&
+          perServing.some((value) => value !== undefined))
+      );
+      const [calories, proteinGrams, carbsGrams, fatsGrams] =
+        useServing ? perServing : per100;
 
       return {
         found: true,
@@ -162,11 +181,11 @@ export class NutritionAiService {
         source: 'OPEN_FOOD_FACTS',
         itemName: payload.product.product_name?.trim() || `Packaged Item (${code})`,
         brand: payload.product.brands?.trim() || null,
-        servingDescription: payload.product.serving_size?.trim() || '100 g',
-        calories: num('energy-kcal_serving') || num('energy-kcal_100g'),
-        proteinGrams: num('proteins_serving') || num('proteins_100g'),
-        carbsGrams: num('carbohydrates_serving') || num('carbohydrates_100g'),
-        fatsGrams: num('fat_serving') || num('fat_100g'),
+        servingDescription: useServing ? serving : '100 g',
+        calories,
+        proteinGrams,
+        carbsGrams,
+        fatsGrams,
         requiresUserConfirmation: true,
       };
     } catch (err) {
@@ -187,7 +206,7 @@ export class NutritionAiService {
     mimeType: string;
     imageBase64: string;
     hint?: string;
-  }): Promise<VisionNutritionScanResult> {
+  }): Promise<NutritionScanResult> {
     const apiKey = this.getGeminiApiKey();
     if (!apiKey) {
       throw new ServiceUnavailableException(
@@ -203,8 +222,30 @@ export class NutritionAiService {
     }
 
     const strippedBase64 = params.imageBase64.replace(/^data:[^;]+;base64,/, '').trim();
-    if (strippedBase64.length < 32 || strippedBase64.length > 6_000_000) {
+    if (
+      strippedBase64.length < 32 ||
+      strippedBase64.length > 6_000_000 ||
+      strippedBase64.length % 4 !== 0 ||
+      !/^[A-Za-z0-9+/]+={0,2}$/.test(strippedBase64)
+    ) {
       throw new BadRequestException('Image payload must be a valid base64 image under ~4.5 MB.');
+    }
+    const bytes = Buffer.from(strippedBase64, 'base64');
+    const validImage = bytes.length <= 4_500_000 && (
+      (cleanMime === 'image/jpeg' &&
+        bytes.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff])) &&
+        bytes.subarray(-2).equals(Buffer.from([0xff, 0xd9]))) ||
+      (cleanMime === 'image/png' &&
+        bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) &&
+        bytes.toString('ascii', 12, 16) === 'IHDR' &&
+        bytes.toString('ascii', bytes.length - 8, bytes.length - 4) === 'IEND') ||
+      (cleanMime === 'image/webp' &&
+        bytes.toString('ascii', 0, 4) === 'RIFF' &&
+        bytes.toString('ascii', 8, 12) === 'WEBP' &&
+        bytes.readUInt32LE(4) + 8 === bytes.length)
+    );
+    if (!validImage) {
+      throw new BadRequestException('The file does not match its declared image format.');
     }
 
     if (params.userId) {
@@ -213,33 +254,73 @@ export class NutritionAiService {
 
     const instruction =
       params.mode === 'LABEL'
-        ? 'Extract nutrition facts from this packaged food label. Return ONLY valid JSON with keys: itemName (string), servingDescription (string), calories (integer), proteinGrams (integer), carbsGrams (integer), fatsGrams (integer), confidence ("LOW"|"MEDIUM"|"HIGH"), notes (string).'
-        : 'Estimate the food/meal in this photograph with honest uncertainty. Return ONLY valid JSON with keys: itemName (string), servingDescription (string), calories (integer), proteinGrams (integer), carbsGrams (integer), fatsGrams (integer), confidence ("LOW"|"MEDIUM"|"HIGH"), notes (string).';
+        ? 'Read the values as printed on this nutrition label. Do not guess missing or illegible values or mix per-serving and per-100g figures. If there is no readable label, return a null itemName.'
+        : 'Estimate the nutrition of the photographed portion with honest uncertainty.';
+    const values = await this.requestScan(apiKey, [
+      { text: `${instruction}\n${SCAN_FIELDS}\nUser hint: ${params.hint?.trim().slice(0, 140) ?? ''}` },
+      { inlineData: { mimeType: cleanMime, data: strippedBase64 } },
+    ]);
 
-    const promptText = params.hint
-      ? `${instruction} User hint: ${params.hint.slice(0, 140)}`
-      : instruction;
+    return {
+      ...values,
+      provider: 'GEMINI_VISION',
+      mode: params.mode,
+    };
+  }
 
+  async estimateTextMeal(params: {
+    userId: string;
+    description: string;
+    hint?: string;
+  }): Promise<NutritionScanResult> {
+    const description = params.description.trim();
+    if (description.length < 3 || description.length > 500) {
+      throw new BadRequestException(
+        'Meal description must be between 3 and 500 characters.',
+      );
+    }
+
+    const apiKey = this.getGeminiApiKey();
+    if (!apiKey) {
+      throw new ServiceUnavailableException(
+        'Server-side Gemini is not configured on this environment (GEMINI_API_KEY missing). Please enter nutrition values manually.',
+      );
+    }
+
+    this.enforceDailyAiQuota(params.userId);
+
+    const hint = params.hint?.trim().slice(0, 140);
+    const promptText = [
+      'Estimate the nutrition of this described meal with honest uncertainty.',
+      'Use typical Indian portion sizes when quantities are unspecified and explain your assumptions.',
+      SCAN_FIELDS,
+      `Meal description: ${description}`,
+      hint ? `Additional hint: ${hint}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const values = await this.requestScan(apiKey, [{ text: promptText }]);
+    return { ...values, provider: 'GEMINI', mode: 'TEXT' };
+  }
+
+  private async requestScan(
+    apiKey: string,
+    parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }>,
+  ): Promise<NutritionScanValues> {
     const model = process.env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash';
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 12000);
-    let response: Response;
+    let parsed: Record<string, unknown> | null;
     try {
-      response = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+      const response = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
         {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
           signal: controller.signal,
           body: JSON.stringify({
-            contents: [
-              {
-                parts: [
-                  { text: promptText },
-                  { inlineData: { mimeType: cleanMime, data: strippedBase64 } },
-                ],
-              },
-            ],
+            contents: [{ parts }],
             generationConfig: {
               responseMimeType: 'application/json',
               temperature: 0.1,
@@ -247,56 +328,50 @@ export class NutritionAiService {
           }),
         },
       );
+      if (!response.ok) throw new Error(`Gemini HTTP ${response.status}`);
+      const body = (await response.json()) as {
+        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+      };
+      const rawJson = body.candidates?.[0]?.content?.parts?.[0]?.text;
+      parsed = rawJson ? JSON.parse(rawJson) as Record<string, unknown> | null : null;
     } catch {
       throw new ServiceUnavailableException(
-        'Gemini Vision timed out or could not be reached. Please enter nutrition values manually.',
+        'Gemini could not return nutrition values. Try again or enter values manually.',
       );
     } finally {
       clearTimeout(timeout);
     }
 
-    if (!response.ok) {
-      throw new ServiceUnavailableException(
-        `Gemini Vision request failed (HTTP ${response.status}). Please enter nutrition values manually.`,
+    const text = (value: unknown, max: number) =>
+      typeof value === 'string' ? value.trim().slice(0, max) : '';
+    const number = (value: unknown, max: number) =>
+      typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= max
+        ? Math.round(value)
+        : null;
+    const itemName = text(parsed?.itemName, 160);
+    const servingDescription = text(parsed?.servingDescription, 120);
+    const calories = number(parsed?.calories, 20000);
+    const proteinGrams = number(parsed?.proteinGrams, 2000);
+    const carbsGrams = number(parsed?.carbsGrams, 2000);
+    const fatsGrams = number(parsed?.fatsGrams, 2000);
+    const confidence = text(parsed?.confidence, 8).toUpperCase();
+    if (!itemName || !servingDescription ||
+        [calories, proteinGrams, carbsGrams, fatsGrams].every((value) => value === null)) {
+      throw new BadRequestException(
+        'Could not identify the food, portion, or nutrition values. Try a clearer input or enter values manually.',
       );
     }
 
-    const body = (await response.json()) as {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-    };
-    const rawJson = body.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (!rawJson) {
-      throw new ServiceUnavailableException('Gemini Vision returned an empty response.');
-    }
-
-    let parsed: Record<string, unknown>;
-    try {
-      parsed = JSON.parse(rawJson) as Record<string, unknown>;
-    } catch {
-      throw new ServiceUnavailableException('Gemini Vision returned non-JSON output.');
-    }
-
-    const clampInt = (v: unknown, max: number) => {
-      const n = Math.round(Number(v));
-      return Number.isFinite(n) && n >= 0 ? Math.min(n, max) : 0;
-    };
-    const rawConf = String(parsed.confidence || 'MEDIUM').toUpperCase();
-    const confidence: 'LOW' | 'MEDIUM' | 'HIGH' =
-      rawConf === 'HIGH' || rawConf === 'LOW' ? rawConf : 'MEDIUM';
-
     return {
-      provider: 'GEMINI_VISION',
-      mode: params.mode,
-      itemName: String(parsed.itemName || 'Scanned Food Item').slice(0, 140),
-      servingDescription: String(parsed.servingDescription || '1 serving').slice(0, 80),
-      calories: clampInt(parsed.calories, 10000),
-      proteinGrams: clampInt(parsed.proteinGrams, 500),
-      carbsGrams: clampInt(parsed.carbsGrams, 1000),
-      fatsGrams: clampInt(parsed.fatsGrams, 500),
-      confidence,
-      notes: String(
-        parsed.notes || 'Verify serving size and macros before saving to your Food Diary.',
-      ).slice(0, 260),
+      itemName,
+      servingDescription,
+      calories,
+      proteinGrams,
+      carbsGrams,
+      fatsGrams,
+      confidence: confidence === 'LOW' || confidence === 'MEDIUM' || confidence === 'HIGH'
+        ? confidence : null,
+      notes: text(parsed?.notes, 260),
       requiresUserConfirmation: true,
     };
   }

@@ -164,7 +164,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('FORGE Connect'), findsOneWidget);
+    expect(find.text('YOUCAN Connect'), findsOneWidget);
     expect(find.textContaining('Coach Vikram'), findsOneWidget);
     expect(readCalled, isTrue);
 

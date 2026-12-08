@@ -1,7 +1,7 @@
 import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
-import { NextFunction, Request, Response } from 'express';
+import { json, NextFunction, Request, Response } from 'express';
 import * as path from 'path';
 import { AppModule } from './app.module';
 import { getJwtSecret } from './auth/auth.constants';
@@ -38,6 +38,12 @@ async function bootstrap() {
   });
 
   app.setGlobalPrefix('api/v1');
+  // Vision accepts up to 6,000,000 base64 characters. Keep the larger body
+  // limit local to those two routes; other endpoints use Nest's default.
+  app.use(
+    ['/api/v1/learn/scan/label', '/api/v1/learn/scan/photo'],
+    json({ limit: '6mb' }),
+  );
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true,

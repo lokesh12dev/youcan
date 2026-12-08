@@ -3,11 +3,11 @@ import '../../core/storage/offline_vault.dart';
 import '../../core/storage/sync_service.dart';
 import '../../models/user_role.dart';
 import '../../services/api_client.dart';
-import '../exercises/exercises_tab.dart';
 import '../home/home_tab.dart';
 import '../learn/learn_tab.dart';
 import '../settings/settings_tab.dart';
 import '../space/space_tab.dart';
+import '../workouts/train_screen.dart';
 
 class MainShell extends StatefulWidget {
   const MainShell({
@@ -47,7 +47,13 @@ class _MainShellState extends State<MainShell> {
         sync: widget.sync,
         onOpenInbox: () => setState(() => _index = 3),
       ),
-      ExercisesTab(api: widget.api),
+      TrainScreen(
+        key: ValueKey(widget.session.userId),
+        session: widget.session,
+        api: widget.api,
+        vault: widget.vault,
+        sync: widget.sync,
+      ),
       LearnTab(
         api: widget.api,
         sync: widget.sync,

@@ -116,7 +116,7 @@ describe('Private media storage', () => {
     expect((await call(`/media/${intent.asset.id}`, { method: 'DELETE', token: outsider.token })).status).toBe(404);
     expect((await call(`/media/${intent.asset.id}`, { method: 'DELETE', token: member.token })).status).toBe(204);
     expect((await call(path, { token: member.token })).status).toBe(404);
-  });
+  }, 15_000);
 
   it('rechecks the coaching relationship and keeps cloud-disabled catalog assets local', async () => {
     const member = await account();

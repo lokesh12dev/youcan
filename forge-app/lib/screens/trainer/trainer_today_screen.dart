@@ -209,7 +209,7 @@ class TrainerTodayScreenState extends State<TrainerTodayScreen> {
                       width: cardWidth,
                       label: 'Unread Messages',
                       value: '$unreadMsgs',
-                      subtitle: 'FORGE Connect threads',
+                      subtitle: 'YOUCAN Connect threads',
                       icon: Icons.mark_chat_unread_outlined,
                       accent: ForgeColors.warning,
                       onTap: () => widget.onOpenInbox(),

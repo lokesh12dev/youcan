@@ -53,12 +53,38 @@ export class WorkoutsService {
   };
 
   private parseWeekdays(raw: string): number[] {
+    const labelMap: Record<string, number> = {
+      MON: 1,
+      MONDAY: 1,
+      TUE: 2,
+      TUESDAY: 2,
+      WED: 3,
+      WEDNESDAY: 3,
+      THU: 4,
+      THURSDAY: 4,
+      FRI: 5,
+      FRIDAY: 5,
+      SAT: 6,
+      SATURDAY: 6,
+      SUN: 7,
+      SUNDAY: 7,
+    };
     try {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) {
-        return parsed
-          .map((n) => Number(n))
-          .filter((n) => Number.isInteger(n) && n >= 1 && n <= 7);
+        const out = new Set<number>();
+        for (const entry of parsed) {
+          const asNum = Number(entry);
+          if (Number.isInteger(asNum) && asNum >= 1 && asNum <= 7) {
+            out.add(asNum);
+            continue;
+          }
+          const key = String(entry ?? '').trim().toUpperCase();
+          if (labelMap[key]) {
+            out.add(labelMap[key]);
+          }
+        }
+        return Array.from(out).sort((a, b) => a - b);
       }
     } catch (_) {
       // ignore invalid JSON

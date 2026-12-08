@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../core/storage/offline_vault.dart';
+import '../../core/storage/sync_service.dart';
 import '../../models/user_role.dart';
 import '../../models/workout_models.dart';
 import '../../services/api_client.dart';
@@ -272,10 +274,20 @@ class _Stat extends StatelessWidget {
 /// Reference 05 profile screen. Reads `GET /auth/me` plus the user's own
 /// workout sessions; it never substitutes a stock portrait for a real user.
 class ProfileScreen extends StatefulWidget {
-  const ProfileScreen({super.key, required this.api, required this.session});
+  const ProfileScreen({
+    super.key,
+    required this.api,
+    required this.session,
+    this.vault,
+    this.sync,
+    this.onSessionUpdated,
+  });
 
   final ForgeApiClient api;
   final ForgeSession session;
+  final OfflineVault? vault;
+  final SyncService? sync;
+  final Future<void> Function(ForgeSession updated)? onSessionUpdated;
 
   @override
   State<ProfileScreen> createState() => _ProfileScreenState();
@@ -309,6 +321,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       _loading = true;
       _error = null;
     });
+    final vault = widget.vault ?? widget.sync?.vault;
     try {
       final me = await widget.api.getMe();
       final sessions = await widget.api.fetchWorkoutSessions();
@@ -325,10 +338,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
       });
     } on ApiException catch (error) {
       if (!mounted) return;
-      setState(() {
-        _error = error.message;
-        _loading = false;
-      });
+      final cachedWorkouts = vault?.loadWorkouts(widget.session.userId) ?? const [];
+      if (error.isNetworkError && cachedWorkouts.isNotEmpty) {
+        setState(() {
+          _stats = ProfileStats.fromSessions(
+            cachedWorkouts.map(WorkoutSessionRecord.fromJson),
+          );
+          _error = null;
+          _loading = false;
+        });
+      } else {
+        setState(() {
+          _error = error.message;
+          _loading = false;
+        });
+      }
     } catch (_) {
       if (!mounted) return;
       setState(() {
@@ -442,38 +466,60 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   Future<void> _editName() async {
     final controller = TextEditingController(text: _name);
-    final value = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: ForgeVisual.canvasRaised,
-        title: Text('Display name', style: ForgeVisual.headline),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          maxLength: 80,
-          style: ForgeVisual.body,
-          decoration: const InputDecoration(
-            hintText: 'Your name',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () =>
-                Navigator.of(context).pop(controller.text.trim()),
-            child: const Text('Save'),
-          ),
-        ],
-      ),
-    );
-    if (value == null || value.isEmpty || value == _name) return;
+    String? value;
     try {
-      final updated = await widget.api.updateMe(name: value);
+      value = await showDialog<String>(
+        context: context,
+        builder: (context) => AlertDialog(
+          backgroundColor: ForgeVisual.canvasRaised,
+          title: Text('Display name', style: ForgeVisual.headline),
+          content: TextField(
+            controller: controller,
+            autofocus: true,
+            maxLength: 80,
+            style: ForgeVisual.body,
+            decoration: const InputDecoration(
+              hintText: 'Your name',
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              onPressed: () =>
+                  Navigator.of(context).pop(controller.text.trim()),
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      );
+    } finally {
+      controller.dispose();
+    }
+    if (value == null || value.isEmpty || value == _name) return;
+    final vault = widget.vault ?? widget.sync?.vault;
+    try {
+      var savedName = value;
+      if (widget.sync != null) {
+        await widget.sync!.queuePreferenceUpdate(
+          widget.session.userId,
+          {'name': value},
+        );
+      } else {
+        final updated = await widget.api.updateMe(name: value);
+        savedName = '${updated['name'] ?? value}';
+      }
+      widget.session.userName = savedName;
+      if (vault != null) {
+        await vault.saveSession(widget.session);
+      }
+      if (widget.onSessionUpdated != null) {
+        await widget.onSessionUpdated!(widget.session);
+      }
       if (!mounted) return;
-      setState(() => _name = '${updated['name'] ?? value}');
+      setState(() => _name = savedName);
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Display name updated.')),
       );

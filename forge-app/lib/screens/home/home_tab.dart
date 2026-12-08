@@ -9,6 +9,7 @@ import '../../models/workout_models.dart';
 import '../../services/api_client.dart';
 import '../../theme/forge_theme.dart';
 import '../../visual/screens/progress_screen.dart';
+import '../settings/member_portal_screen.dart';
 import '../workouts/workout_history_screen.dart';
 import '../workouts/workout_plans_screen.dart';
 import '../workouts/workout_session_screen.dart';
@@ -44,6 +45,13 @@ class _HomeTabState extends State<HomeTab> {
   List<WorkoutPlanRecord> _plans = [];
   WorkoutSessionRecord? _activeDraft;
   int _waterMl = 0;
+  List<Map<String, dynamic>> _waterItems = const [];
+  bool _waterHasPending = false;
+  bool _waterBusy = false;
+  bool _appointmentLoading = true;
+  bool _appointmentUnavailable = false;
+  bool _membershipLinked = false;
+  Map<String, dynamic>? _nextAppointment;
 
   bool _loading = true;
   int _pendingSyncCount = 0;
@@ -80,6 +88,7 @@ class _HomeTabState extends State<HomeTab> {
   }
 
   Future<void> _loadDashboard() async {
+    final appointment = _loadAppointment();
     setState(() => _loading = true);
     _loadDraftOnly();
 
@@ -91,6 +100,13 @@ class _HomeTabState extends State<HomeTab> {
     final cachedPlans = widget.sync.loadCachedPlans(widget.session.userId);
     final cachedWater =
         widget.vault.loadHydrationMl(widget.session.userId, _selectedDateKey);
+    final cachedWaterItems = widget.vault.loadJsonList(
+      'water_${widget.session.userId}_$_selectedDateKey',
+    );
+    final pendingWater = widget.sync.pendingWaterMl(
+      widget.session.userId,
+      _selectedDateKey,
+    );
 
     if (mounted) {
       setState(() {
@@ -98,6 +114,8 @@ class _HomeTabState extends State<HomeTab> {
         _workouts = cachedWorkouts;
         _plans = cachedPlans;
         _waterMl = cachedWater;
+        _waterItems = cachedWaterItems;
+        _waterHasPending = pendingWater > 0;
         _pendingSyncCount = widget.sync.pendingCount(widget.session.userId);
       });
     }
@@ -110,6 +128,10 @@ class _HomeTabState extends State<HomeTab> {
       final workoutRes =
           await widget.sync.refreshWorkouts(widget.session.userId);
       final planRes = await widget.sync.refreshPlans(widget.session.userId);
+      final waterRes = await widget.sync.refreshHydration(
+        userId: widget.session.userId,
+        loggedDate: _selectedDateKey,
+      );
 
       if (!mounted) return;
       _loadDraftOnly();
@@ -117,13 +139,98 @@ class _HomeTabState extends State<HomeTab> {
         _foodLogs = foodRes.logs;
         _workouts = workoutRes.workouts;
         _plans = planRes.plans;
+        _waterMl = waterRes.totalMl;
+        _waterItems = waterRes.items;
+        _waterHasPending = waterRes.hasPending;
         _pendingSyncCount = widget.sync.pendingCount(widget.session.userId);
-        _syncNotice = foodRes.error ?? workoutRes.error ?? planRes.error;
+        _syncNotice =
+            foodRes.error ?? workoutRes.error ?? planRes.error ?? waterRes.error;
         _loading = false;
       });
     } on UnauthorizedException {
       // Handled globally by ForgeApiClient.onUnauthorized
+    } finally {
+      await appointment;
     }
+  }
+
+  Future<void> _loadAppointment() async {
+    setState(() => _appointmentLoading = true);
+    try {
+      final data = await widget.api.fetchNextMemberAppointment();
+      if (!mounted) return;
+      setState(() {
+        _membershipLinked = data['linked'] == true;
+        _nextAppointment = data['appointment'] as Map<String, dynamic>?;
+        _appointmentUnavailable = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _nextAppointment = null;
+        _appointmentUnavailable = true;
+      });
+    } finally {
+      if (mounted) setState(() => _appointmentLoading = false);
+    }
+  }
+
+  Widget _appointmentCard(BuildContext context) {
+    if (!_appointmentLoading && !_appointmentUnavailable && !_membershipLinked) {
+      return const SizedBox.shrink();
+    }
+    final appointment = _nextAppointment;
+    final start = DateTime.tryParse('${appointment?['scheduledStartAt']}')?.toLocal();
+    final end = DateTime.tryParse('${appointment?['scheduledEndAt']}')?.toLocal();
+    final locale = MaterialLocalizations.of(context);
+    final time = start == null
+        ? null
+        : '${locale.formatMediumDate(start)} · '
+            '${locale.formatTimeOfDay(TimeOfDay.fromDateTime(start))}';
+    final details = switch ((_appointmentLoading, _appointmentUnavailable, time)) {
+      (true, _, _) => 'Checking your appointments…',
+      (_, true, _) => 'Appointments could not be loaded.',
+      (_, _, String time) when end != null && end.isAfter(_now) =>
+        '$time\n${appointment?['trainerName']} · ${appointment?['branchName']}',
+      _ => 'No upcoming personal training appointments.',
+    };
+
+    return Card(
+      key: const Key('home-next-appointment'),
+      margin: const EdgeInsets.only(bottom: 12),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Next personal training appointment',
+              style: TextStyle(fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 6),
+            Text(details),
+            if (_appointmentUnavailable && !_appointmentLoading)
+              TextButton(onPressed: _loadAppointment, child: const Text('Retry appointments'))
+            else if (_membershipLinked && !_appointmentLoading)
+              TextButton(
+                onPressed: () async {
+                  await Navigator.of(context).push<void>(
+                    MaterialPageRoute(
+                      builder: (_) => MemberPortalScreen(
+                        api: widget.api,
+                        vault: widget.vault,
+                        userId: widget.session.userId,
+                      ),
+                    ),
+                  );
+                  if (mounted) await _loadAppointment();
+                },
+                child: const Text('Open gym membership portal'),
+              ),
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _selectDay(DateTime day) async {
@@ -135,17 +242,33 @@ class _HomeTabState extends State<HomeTab> {
           widget.vault.loadFoodLogs(widget.session.userId, _selectedDateKey);
       _waterMl =
           widget.vault.loadHydrationMl(widget.session.userId, _selectedDateKey);
+      _waterItems = widget.vault.loadJsonList(
+        'water_${widget.session.userId}_$_selectedDateKey',
+      );
+      _waterHasPending =
+          widget.sync.pendingWaterMl(
+            widget.session.userId,
+            _selectedDateKey,
+          ) >
+          0;
     });
     try {
       final res = await widget.sync.refreshFoodLogs(
         widget.session.userId,
         _selectedDateKey,
       );
+      final waterRes = await widget.sync.refreshHydration(
+        userId: widget.session.userId,
+        loggedDate: _selectedDateKey,
+      );
       if (!mounted) return;
       setState(() {
         _foodLogs = res.logs;
+        _waterMl = waterRes.totalMl;
+        _waterItems = waterRes.items;
+        _waterHasPending = waterRes.hasPending;
         _pendingSyncCount = widget.sync.pendingCount(widget.session.userId);
-        _syncNotice = res.error;
+        _syncNotice = res.error ?? waterRes.error;
       });
     } on UnauthorizedException {
       // Handled globally
@@ -161,13 +284,77 @@ class _HomeTabState extends State<HomeTab> {
     await _selectDay(DateTime.now());
   }
 
-  Future<void> _addWater(int deltaMl) async {
-    final next = math.max(0, math.min(10000, _waterMl + deltaMl));
-    setState(() => _waterMl = next);
+  Future<void> _logWater(int amountMl) async {
+    if (_waterBusy) return;
+    setState(() => _waterBusy = true);
+    try {
+      final total = await widget.sync.addWaterOfflineFirst(
+        userId: widget.session.userId,
+        loggedDate: _selectedDateKey,
+        amountMl: amountMl,
+      );
+      if (!mounted) return;
+      setState(() {
+        _waterMl = total;
+        _waterItems = widget.vault.loadJsonList(
+          'water_${widget.session.userId}_$_selectedDateKey',
+        );
+        _waterHasPending =
+            widget.sync.pendingWaterMl(
+              widget.session.userId,
+              _selectedDateKey,
+            ) >
+            0;
+        _pendingSyncCount = widget.sync.pendingCount(widget.session.userId);
+        _waterBusy = false;
+      });
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _waterBusy = false);
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
+  Future<void> _undoWater() async {
+    if (_waterBusy || _waterHasPending || _waterItems.isEmpty) return;
+    final last = _waterItems.last;
+    final id = last['id']?.toString();
+    final amount = (last['amountMl'] as num?)?.toInt() ?? 0;
+    if (id == null || id.isEmpty || amount <= 0) return;
+    setState(() => _waterBusy = true);
+    try {
+      await widget.api.deleteNutritionWater(id);
+    } on ApiException catch (e) {
+      // A 404 means the authorized entry is already gone; settle it locally.
+      if (e.statusCode != 404) {
+        if (!mounted) return;
+        setState(() => _waterBusy = false);
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(e.message)));
+        return;
+      }
+    }
+    if (!mounted) return;
+    final nextItems = _waterItems
+        .where((row) => row['id']?.toString() != id)
+        .toList(growable: false);
+    final nextTotal = math.max(0, _waterMl - amount);
+    setState(() {
+      _waterItems = nextItems;
+      _waterMl = nextTotal;
+      _waterBusy = false;
+    });
+    await widget.vault.saveJsonList(
+      'water_${widget.session.userId}_$_selectedDateKey',
+      nextItems,
+    );
     await widget.vault.saveHydrationMl(
       widget.session.userId,
       _selectedDateKey,
-      next,
+      nextTotal,
     );
   }
 
@@ -191,37 +378,11 @@ class _HomeTabState extends State<HomeTab> {
   }
 
   Future<void> _startScheduledPlan(WorkoutPlanRecord plan) async {
-    final cid = widget.sync.generateClientId('workout');
-    final session = WorkoutSessionRecord(
-      id: cid,
-      clientId: cid,
-      planId: plan.id,
-      title: plan.name,
-      category: WorkoutCategory.fromApi(plan.splitType),
-      status: WorkoutStatus.inProgress,
-      workoutDate: _selectedDateKey,
-      startedAt: DateTime.now(),
-      durationSeconds: 0,
-      estimatedCaloriesBurned: 0,
-      totalWorkingSets: 0,
-      totalVolumeKg: 0,
-      exercises: plan.exercises
-          .map(
-            (e) => WorkoutExerciseItem(
-              exerciseId: e.exerciseId,
-              exerciseName: e.exerciseName,
-              restSeconds: e.restSeconds,
-              notes: e.notes,
-              sets: List.generate(
-                math.max(1, e.targetSets),
-                (i) => WorkoutSetItem(setNumber: i + 1, reps: e.targetReps),
-              ),
-            ),
-          )
-          .toList(),
-      syncStatus: 'pending',
-    );
-    await _launchWorkoutRunner(initialWorkout: session);
+    await _launchWorkoutRunner(initialWorkout: plan.startSession(
+      clientId: widget.sync.generateClientId('workout'),
+      date: _selectedDateKey,
+      history: _workouts,
+    ));
   }
 
   Future<void> _openStartWorkoutOptions() async {
@@ -315,13 +476,17 @@ class _HomeTabState extends State<HomeTab> {
     bool isEditingPast = false,
   }) async {
     var seed = initialWorkout;
+    final active = widget.vault.loadWorkoutDraft(widget.session.userId);
+    if (!isEditingPast && active != null) {
+      seed = WorkoutSessionRecord.fromJson(active);
+    }
     if (seed == null && initialDate != null) {
       final cid = widget.sync.generateClientId('workout');
       seed = WorkoutSessionRecord(
         id: cid,
         clientId: cid,
-        title: 'Push Day Workout',
-        category: WorkoutCategory.push,
+        title: 'Freestyle workout',
+        category: WorkoutCategory.fullBody,
         status: WorkoutStatus.inProgress,
         workoutDate: initialDate,
         startedAt: DateTime.now(),
@@ -408,87 +573,114 @@ class _HomeTabState extends State<HomeTab> {
     await _loadDashboard();
   }
 
-  Future<void> _openQuickAddFood() async {
-    final itemCtrl = TextEditingController();
-    final kcalCtrl = TextEditingController();
-    String mealType = 'Breakfast';
-
-    final saved = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: Text('Log Food · $_selectedDateKey'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              DropdownButtonFormField<String>(
-                initialValue: mealType,
-                decoration: const InputDecoration(labelText: 'Meal'),
-                items: const [
-                  DropdownMenuItem(value: 'Breakfast', child: Text('Breakfast')),
-                  DropdownMenuItem(value: 'Lunch', child: Text('Lunch')),
-                  DropdownMenuItem(value: 'Dinner', child: Text('Dinner')),
-                  DropdownMenuItem(value: 'Snack', child: Text('Snack')),
-                ],
-                onChanged: (v) {
-                  if (v != null) setDialogState(() => mealType = v);
-                },
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                key: const Key('home-food-name-field'),
-                controller: itemCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Food item (e.g. Oats & eggs)',
+  Future<void> _openQuickAddFood({Map<String, dynamic>? existing}) async {
+    final isEdit = existing != null;
+    final itemCtrl = TextEditingController(
+      text: existing?['itemName']?.toString() ?? '',
+    );
+    final kcalCtrl = TextEditingController(
+      text: existing != null ? '${existing['calories'] ?? 0}' : '',
+    );
+    const validMeals = ['Breakfast', 'Lunch', 'Dinner', 'Snack'];
+    final existingMeal = existing?['mealType']?.toString() ?? 'Breakfast';
+    var mealType = validMeals.contains(existingMeal) ? existingMeal : 'Breakfast';
+    bool? saved;
+    try {
+      saved = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDialogState) => AlertDialog(
+            title: Text(
+              isEdit ? 'Edit Food · $_selectedDateKey' : 'Log Food · $_selectedDateKey',
+            ),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DropdownButtonFormField<String>(
+                  initialValue: mealType,
+                  decoration: const InputDecoration(labelText: 'Meal'),
+                  items: const [
+                    DropdownMenuItem(value: 'Breakfast', child: Text('Breakfast')),
+                    DropdownMenuItem(value: 'Lunch', child: Text('Lunch')),
+                    DropdownMenuItem(value: 'Dinner', child: Text('Dinner')),
+                    DropdownMenuItem(value: 'Snack', child: Text('Snack')),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setDialogState(() => mealType = v);
+                  },
                 ),
+                const SizedBox(height: 10),
+                TextField(
+                  key: const Key('home-food-name-field'),
+                  controller: itemCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Food item (e.g. Oats & eggs)',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  key: const Key('home-food-kcal-field'),
+                  controller: kcalCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'Calories (kcal)'),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Cancel'),
               ),
-              const SizedBox(height: 10),
-              TextField(
-                key: const Key('home-food-kcal-field'),
-                controller: kcalCtrl,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Calories (kcal)'),
+              FilledButton(
+                key: const Key('home-food-save-btn'),
+                onPressed: () {
+                  final kcal = int.tryParse(kcalCtrl.text.trim());
+                  if (itemCtrl.text.trim().isEmpty || kcal == null || kcal < 0) {
+                    return;
+                  }
+                  Navigator.pop(ctx, true);
+                },
+                child: const Text('Save'),
               ),
             ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              key: const Key('home-food-save-btn'),
-              onPressed: () {
-                final kcal = int.tryParse(kcalCtrl.text.trim());
-                if (itemCtrl.text.trim().isEmpty || kcal == null || kcal < 0) {
-                  return;
-                }
-                Navigator.pop(ctx, true);
-              },
-              child: const Text('Save'),
-            ),
-          ],
         ),
-      ),
-    );
-
-    if (saved == true) {
-      final kcal = int.parse(kcalCtrl.text.trim());
-      try {
-        await widget.sync.logFoodOfflineFirst(
-          userId: widget.session.userId,
-          loggedDate: _selectedDateKey,
-          mealType: mealType,
-          itemName: itemCtrl.text.trim(),
-          calories: kcal,
-        );
-        await _loadDashboard();
-      } on ApiException catch (e) {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.message)),
-        );
+      );
+      if (saved == true) {
+        final kcal = int.parse(kcalCtrl.text.trim());
+        try {
+          if (isEdit) {
+            await widget.sync.updateFoodOfflineFirst(
+              userId: widget.session.userId,
+              loggedDate: _selectedDateKey,
+              existingEntry: existing,
+              mealType: mealType,
+              itemName: itemCtrl.text.trim(),
+              calories: kcal,
+              proteinGrams: (existing['proteinGrams'] as num?)?.toInt() ?? 0,
+              carbsGrams: (existing['carbsGrams'] as num?)?.toInt() ?? 0,
+              fatsGrams: (existing['fatsGrams'] as num?)?.toInt() ?? 0,
+            );
+          } else {
+            await widget.sync.logFoodOfflineFirst(
+              userId: widget.session.userId,
+              loggedDate: _selectedDateKey,
+              mealType: mealType,
+              itemName: itemCtrl.text.trim(),
+              calories: kcal,
+            );
+          }
+          await _loadDashboard();
+        } on ApiException catch (e) {
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(e.message)),
+          );
+        }
       }
+    } finally {
+      itemCtrl.dispose();
+      kcalCtrl.dispose();
     }
   }
 
@@ -571,7 +763,7 @@ class _HomeTabState extends State<HomeTab> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'FORGE  FITNESS',
+                          'YOUCAN',
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w700,
@@ -607,7 +799,12 @@ class _HomeTabState extends State<HomeTab> {
                     onPressed: () {
                       Navigator.of(context).push(
                         MaterialPageRoute<void>(
-                          builder: (_) => ProgressScreen(api: widget.api),
+                          builder: (_) => ProgressScreen(
+                            api: widget.api,
+                            session: widget.session,
+                            vault: widget.vault,
+                            sync: widget.sync,
+                          ),
                         ),
                       );
                     },
@@ -1291,10 +1488,21 @@ class _HomeTabState extends State<HomeTab> {
                               '${f['calories']} kcal · ${f['syncStatus'] == 'pending' ? 'Pending sync' : 'Synced'}',
                               style: const TextStyle(fontSize: 11),
                             ),
-                            trailing: IconButton(
-                              icon: const Icon(Icons.delete_outline, size: 19),
-                              tooltip: 'Delete food log',
-                              onPressed: () => _deleteFood(f),
+                            onTap: () => _openQuickAddFood(existing: f),
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                IconButton(
+                                  icon: const Icon(Icons.edit_outlined, size: 18),
+                                  tooltip: 'Edit food log',
+                                  onPressed: () => _openQuickAddFood(existing: f),
+                                ),
+                                IconButton(
+                                  icon: const Icon(Icons.delete_outline, size: 19),
+                                  tooltip: 'Delete food log',
+                                  onPressed: () => _deleteFood(f),
+                                ),
+                              ],
                             ),
                           ),
                         ),
@@ -1304,7 +1512,8 @@ class _HomeTabState extends State<HomeTab> {
               ),
               const SizedBox(height: 12),
 
-              // 7. Hydration Tracker Card (Vault-persisted per date & user)
+               _appointmentCard(context),
+               // 7. Hydration Tracker Card (server-synced per date & user)
               Card(
                 key: const Key('home-hydration-card'),
                 child: Padding(
@@ -1359,23 +1568,41 @@ class _HomeTabState extends State<HomeTab> {
                         children: [
                           OutlinedButton.icon(
                             key: const Key('home-water-add-250'),
-                            onPressed: () => _addWater(250),
+                            onPressed: _waterBusy ? null : () => _logWater(250),
                             icon: const Icon(Icons.add, size: 16),
                             label: const Text('+250 ml'),
                           ),
                           OutlinedButton.icon(
                             key: const Key('home-water-add-500'),
-                            onPressed: () => _addWater(500),
+                            onPressed: _waterBusy ? null : () => _logWater(500),
                             icon: const Icon(Icons.local_drink_outlined, size: 16),
                             label: const Text('+500 ml'),
                           ),
-                          if (_waterMl > 0)
+                          if (_waterItems.isNotEmpty || _waterHasPending)
                             TextButton(
-                              onPressed: () => _addWater(-250),
-                              child: const Text('-250 ml'),
+                              key: const Key('home-water-undo'),
+                              onPressed:
+                                  (_waterBusy ||
+                                      _waterHasPending ||
+                                      _waterItems.isEmpty)
+                                  ? null
+                                  : _undoWater,
+                              child: const Text('Undo last'),
                             ),
                         ],
                       ),
+                      if (_waterHasPending) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          'Waiting to sync · ${widget.sync.pendingWaterMl(widget.session.userId, _selectedDateKey)} ml pending',
+                          key: const Key('home-water-pending'),
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: cs.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),

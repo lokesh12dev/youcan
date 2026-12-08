@@ -50,6 +50,7 @@ class _ForgeFitnessAppState extends State<ForgeFitnessApp> {
 
   ForgeSession? _session;
   String? _temporaryAccessToken;
+  String? _pendingNewUserId;
   bool _initializing = true;
   bool _preferMemberMode = false;
   bool _onboardingPending = false;
@@ -119,16 +120,19 @@ class _ForgeFitnessAppState extends State<ForgeFitnessApp> {
   /// marker written at sign-up resumes setup after a restart; skipping or
   /// finishing clears it. Only individual members are gated.
   bool _readOnboardingPending(ForgeSession? session) {
-    if (session == null || session.role != UserRole.client) return false;
+    if (session == null ||
+        session.role != UserRole.client ||
+        session.onboardingCompleted) {
+      return false;
+    }
     final raw = _vault.loadOnboarding(session.userId);
     if (raw == null) return false;
     return OnboardingProfile.fromJson(raw).pending;
   }
 
   Future<void> _handleSignedUp(ForgeSession session) async {
-    if (session.role != UserRole.client) return;
-    final profile = OnboardingProfile(pending: true);
-    await _vault.saveOnboarding(session.userId, profile.toJson());
+    if (session.role != UserRole.client || session.onboardingCompleted) return;
+    _pendingNewUserId = session.userId;
   }
 
   Future<void> _completeOnboarding(ForgeSession updated) async {
@@ -144,6 +148,8 @@ class _ForgeFitnessAppState extends State<ForgeFitnessApp> {
 
   Future<void> _handleSessionExpired() async {
     _temporaryAccessToken = null;
+    _pendingNewUserId = null;
+    _vault.setEphemeralSession(false);
     await _tokenStore.clearAccessToken();
     await _vault.clearSession();
     if (!mounted) return;
@@ -158,8 +164,21 @@ class _ForgeFitnessAppState extends State<ForgeFitnessApp> {
     String accessToken,
     bool keepSignedIn,
   ) async {
+    final isPendingNewClient =
+        _pendingNewUserId == session.userId &&
+        session.role == UserRole.client &&
+        !session.onboardingCompleted;
+    _pendingNewUserId = null;
     if (keepSignedIn) {
+      _temporaryAccessToken = null;
+      _vault.setEphemeralSession(false);
       await _vault.saveSession(session);
+      if (isPendingNewClient) {
+        await _vault.saveOnboarding(
+          session.userId,
+          OnboardingProfile(pending: true).toJson(),
+        );
+      }
       try {
         await _tokenStore.saveAccessToken(accessToken);
       } catch (_) {
@@ -169,13 +188,14 @@ class _ForgeFitnessAppState extends State<ForgeFitnessApp> {
     } else {
       await _tokenStore.clearAccessToken();
       await _vault.clearSession();
+      _vault.setEphemeralSession(true);
       _temporaryAccessToken = accessToken;
     }
     if (!mounted) return;
     setState(() {
       _session = session;
       _preferMemberMode = false;
-      _onboardingPending = _readOnboardingPending(session);
+      _onboardingPending = isPendingNewClient || _readOnboardingPending(session);
       _authNotice = null;
     });
   }
@@ -195,6 +215,7 @@ class _ForgeFitnessAppState extends State<ForgeFitnessApp> {
     }
 
     _temporaryAccessToken = null;
+    _vault.setEphemeralSession(false);
     await _tokenStore.clearAccessToken();
     if (deleteAccount && userId != null) {
       await _vault.wipeUserData(userId);
@@ -244,7 +265,7 @@ class _ForgeFitnessAppState extends State<ForgeFitnessApp> {
         _onboardingPending;
 
     return MaterialApp(
-      title: 'Forge Fitness',
+      title: 'YOUCAN',
       debugShowCheckedModeBanner: false,
       theme: buildForgeTheme(),
       darkTheme: buildForgeDarkTheme(),
@@ -296,6 +317,8 @@ class _ForgeFitnessAppState extends State<ForgeFitnessApp> {
           ? TrainerMainShell(
               session: _session!,
               api: _api,
+              vault: _vault,
+              sync: _sync,
               onLogout: ({bool deleteAccount = false}) =>
                   _handleLogout(deleteAccount: deleteAccount),
               onThemeChanged: _updateThemePref,

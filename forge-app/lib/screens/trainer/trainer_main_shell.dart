@@ -1,5 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import '../../core/storage/offline_vault.dart';
+import '../../core/storage/sync_service.dart';
 import '../../models/user_role.dart';
 import '../../services/api_client.dart';
 import '../../theme/forge_theme.dart';
@@ -15,12 +17,16 @@ class TrainerMainShell extends StatefulWidget {
     required this.api,
     required this.onLogout,
     this.onThemeChanged,
+    this.vault,
+    this.sync,
   });
 
   final ForgeSession session;
   final ForgeApiClient api;
   final Future<void> Function({bool deleteAccount}) onLogout;
   final ValueChanged<String>? onThemeChanged;
+  final OfflineVault? vault;
+  final SyncService? sync;
 
   @override
   State<TrainerMainShell> createState() => _TrainerMainShellState();
@@ -58,12 +64,14 @@ class _TrainerMainShellState extends State<TrainerMainShell> {
       SpaceTab(
         api: widget.api,
         session: widget.session,
+        vault: widget.vault,
         initialPeerId: _inboxPeerId,
         initialGymId: _inboxGymId,
       ),
       _TrainerMoreTab(
         session: widget.session,
         api: widget.api,
+        sync: widget.sync,
         onThemeChanged: widget.onThemeChanged,
         onLogout: widget.onLogout,
       ),
@@ -114,11 +122,13 @@ class _TrainerMoreTab extends StatefulWidget {
     required this.session,
     required this.api,
     required this.onLogout,
+    this.sync,
     this.onThemeChanged,
   });
 
   final ForgeSession session;
   final ForgeApiClient api;
+  final SyncService? sync;
   final Future<void> Function({bool deleteAccount}) onLogout;
   final ValueChanged<String>? onThemeChanged;
 
@@ -128,6 +138,7 @@ class _TrainerMoreTab extends StatefulWidget {
 
 class _TrainerMoreTabState extends State<_TrainerMoreTab> {
   Map<String, dynamic>? _profile;
+  String? _profileError;
 
   @override
   void initState() {
@@ -136,10 +147,15 @@ class _TrainerMoreTabState extends State<_TrainerMoreTab> {
   }
 
   Future<void> _loadProfile() async {
+    setState(() => _profileError = null);
     try {
       final p = await widget.api.fetchTrainerProfile();
       if (mounted) setState(() => _profile = p);
-    } catch (_) {}
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _profileError = e.message);
+    } catch (e) {
+      if (mounted) setState(() => _profileError = e.toString());
+    }
   }
 
   Future<void> _openProfileEditor() async {
@@ -186,6 +202,21 @@ class _TrainerMoreTabState extends State<_TrainerMoreTab> {
               fontSize: 24, fontWeight: FontWeight.w800, color: cs.onSurface),
         ),
         const SizedBox(height: 12),
+        if (_profileError != null) ...[
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.cloud_off, color: ForgeColors.warning),
+              title: const Text('Coach profile sync issue'),
+              subtitle: Text(_profileError!,
+                  maxLines: 2, overflow: TextOverflow.ellipsis),
+              trailing: TextButton(
+                onPressed: _loadProfile,
+                child: const Text('Retry'),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+        ],
         Card(
           child: Padding(
             padding: const EdgeInsets.all(14),
@@ -234,6 +265,21 @@ class _TrainerMoreTabState extends State<_TrainerMoreTab> {
           ),
         ),
         const SizedBox(height: 10),
+        if (_profileError != null) ...[
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.cloud_off, color: ForgeColors.warning),
+              title: const Text('Coach profile sync issue'),
+              subtitle: Text(_profileError!,
+                  maxLines: 2, overflow: TextOverflow.ellipsis),
+              trailing: TextButton(
+                onPressed: _loadProfile,
+                child: const Text('Retry'),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+        ],
         Card(
           child: ListTile(
             key: const Key('trainer-edit-profile-btn'),
@@ -253,7 +299,22 @@ class _TrainerMoreTabState extends State<_TrainerMoreTab> {
         ),
         if (widget.onThemeChanged != null) ...[
           const SizedBox(height: 10),
+          if (_profileError != null) ...[
           Card(
+            child: ListTile(
+              leading: const Icon(Icons.cloud_off, color: ForgeColors.warning),
+              title: const Text('Coach profile sync issue'),
+              subtitle: Text(_profileError!,
+                  maxLines: 2, overflow: TextOverflow.ellipsis),
+              trailing: TextButton(
+                onPressed: _loadProfile,
+                child: const Text('Retry'),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+        ],
+        Card(
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: SegmentedButton<String>(
@@ -264,12 +325,47 @@ class _TrainerMoreTabState extends State<_TrainerMoreTab> {
                 selected: {
                   widget.session.preferredTheme == 'LIGHT' ? 'LIGHT' : 'DARK'
                 },
-                onSelectionChanged: (s) => widget.onThemeChanged!(s.first),
+                onSelectionChanged: (s) async {
+                  final next = s.first;
+                  final messenger = ScaffoldMessenger.of(context);
+                  widget.onThemeChanged!(next);
+                  try {
+                    if (widget.sync != null) {
+                      await widget.sync!.queuePreferenceUpdate(
+                        widget.session.userId,
+                        {'preferredTheme': next},
+                      );
+                    } else {
+                      await widget.api.updateMe(preferredTheme: next);
+                    }
+                  } on ApiException catch (e) {
+                    if (mounted) {
+                      messenger.showSnackBar(
+                        SnackBar(content: Text('Theme sync pending: ${e.message}')),
+                      );
+                    }
+                  }
+                },
               ),
             ),
           ),
         ],
         const SizedBox(height: 10),
+        if (_profileError != null) ...[
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.cloud_off, color: ForgeColors.warning),
+              title: const Text('Coach profile sync issue'),
+              subtitle: Text(_profileError!,
+                  maxLines: 2, overflow: TextOverflow.ellipsis),
+              trailing: TextButton(
+                onPressed: _loadProfile,
+                child: const Text('Retry'),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+        ],
         Card(
           child: ListTile(
             key: const Key('trainer-signout-btn'),

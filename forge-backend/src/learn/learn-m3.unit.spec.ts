@@ -8,6 +8,7 @@ describe('M3 Contracts — Nutrition AI Fail-Closed, Barcode Validation & Media 
   const originalUploadsFlag = process.env.FORGE_MEDIA_ENABLE_CLOUDINARY;
 
   afterEach(() => {
+    jest.restoreAllMocks();
     if (originalGeminiKey === undefined) delete process.env.GEMINI_API_KEY;
     else process.env.GEMINI_API_KEY = originalGeminiKey;
     if (originalCloudName === undefined) delete process.env.CLOUDINARY_CLOUD_NAME;
@@ -20,6 +21,56 @@ describe('M3 Contracts — Nutrition AI Fail-Closed, Barcode Validation & Media 
     const svc = new NutritionAiService({} as never);
     await expect(svc.lookupBarcode('not-a-barcode')).rejects.toThrow(BadRequestException);
     await expect(svc.lookupBarcode('123')).rejects.toThrow(BadRequestException);
+  });
+
+  it('keeps barcode nutrients on one serving basis and preserves explicit zeroes', async () => {
+    const service = new NutritionAiService({} as never);
+    const product = {
+      product_name: 'Test label',
+      serving_size: '30 g',
+      nutriments: { 'energy-kcal_serving': 80, fat_serving: 0, 'energy-kcal_100g': 266, fat_100g: 1 },
+    };
+    const reply = () => Response.json({ status: 1, product });
+    const provider = jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce(reply());
+    expect(await service.lookupBarcode('12345678')).toMatchObject({
+      servingDescription: '100 g', calories: 266, fatsGrams: 1, proteinGrams: undefined,
+    });
+
+    Object.assign(product.nutriments, { proteins_serving: 1, carbohydrates_serving: 18 });
+    provider.mockResolvedValueOnce(reply());
+    expect(await service.lookupBarcode('12345678')).toMatchObject({
+      servingDescription: '30 g', calories: 80, fatsGrams: 0, proteinGrams: 1,
+    });
+  });
+
+  it('keeps unreadable values null in scans and rejects unidentifiable estimates', async () => {
+    process.env.GEMINI_API_KEY = 'test-provider-key';
+    const service = new NutritionAiService({} as never);
+    const reply = (text: string) => Response.json({
+      candidates: [{ content: { parts: [{ text }] } }],
+    });
+    const provider = jest.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(reply(JSON.stringify({
+        itemName: 'Test label', servingDescription: '50 g', calories: 190,
+        proteinGrams: null, carbsGrams: 'unreadable', fatsGrams: 0,
+      })))
+      .mockResolvedValueOnce(reply('null'));
+
+    const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l6sAAAAASUVORK5CYII=';
+    await expect(service.scanNutritionImage({
+      userId: 'test-user', mode: 'LABEL', mimeType: 'image/jpeg', imageBase64: png,
+    })).rejects.toThrow(BadRequestException);
+    expect(provider).not.toHaveBeenCalled();
+    expect(await service.scanNutritionImage({
+      userId: 'test-user', mode: 'LABEL', mimeType: 'image/png', imageBase64: png,
+    })).toMatchObject({
+      calories: 190, proteinGrams: null, carbsGrams: null, fatsGrams: 0,
+      confidence: null, requiresUserConfirmation: true,
+    });
+    expect(provider.mock.calls[0][1]?.body).toContain('"inlineData"');
+    await expect(service.estimateTextMeal({
+      userId: 'test-user', description: 'Unidentifiable input',
+    })).rejects.toThrow(BadRequestException);
   });
 
   it('fails closed on Vision scan and Nutrition Assistant when GEMINI_API_KEY is unset', async () => {

@@ -132,7 +132,7 @@ class AuthView extends StatelessWidget {
                                 semanticsLabel: 'Submitting account details',
                               ),
                             )
-                          : Text(signUp ? 'Create Account' : 'Sign In to FORGE'),
+                          : Text(signUp ? 'Create Account' : 'Sign In to YOUCAN'),
                     ),
                     if (showAppleProvider || showGoogleProvider) ...[
                       const SizedBox(height: 20),
@@ -158,7 +158,7 @@ class AuthView extends StatelessWidget {
                             TextSpan(
                               text: signUp
                                   ? 'Already have an account? '
-                                  : 'New to FORGE? ',
+                                  : 'New to YOUCAN? ',
                             ),
                             TextSpan(
                               text: signUp ? 'Log in' : 'Create account',

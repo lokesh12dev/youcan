@@ -14,6 +14,7 @@ import {
 import {
   IsIn,
   IsInt,
+  IsNumber,
   IsOptional,
   IsString,
   Matches,
@@ -66,6 +67,33 @@ export class CreateFoodLogDto {
   fatsGrams?: number;
 
   @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(1000)
+  fiberGrams?: number;
+
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0.1)
+  @Max(50)
+  quantity?: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  servingLabel?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  notes?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  source?: string;
+
+  @IsOptional()
   @Matches(/^\d{4}-\d{2}-\d{2}$/)
   loggedDate?: string;
 }
@@ -106,6 +134,10 @@ export class UpdateFoodLogDto {
   @Min(0)
   @Max(2000)
   fatsGrams?: number;
+
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  loggedDate?: string;
 }
 
 export class UpsertNutritionTargetDto {
@@ -163,6 +195,18 @@ export class ScanNutritionImageDto {
 
   @IsString()
   imageBase64: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(140)
+  hint?: string;
+}
+
+export class EstimateTextMealDto {
+  @IsString()
+  @MinLength(3)
+  @MaxLength(500)
+  description: string;
 
   @IsOptional()
   @IsString()
@@ -244,24 +288,37 @@ export class LearnController {
     if (!plan) {
       throw new NotFoundException('Diet plan not found.');
     }
-    const target = await this.prisma.nutritionTarget.upsert({
-      where: { userId: user.userId },
-      update: {
+    const target = await this.prisma.$transaction(async (tx) => {
+      const values = {
         dailyCalories: plan.dailyCalories,
         proteinGrams: plan.proteinGrams,
         carbsGrams: plan.carbsGrams,
         fatsGrams: plan.fatsGrams,
-        source: 'DIET_PLAN',
-      },
-      create: {
-        userId: user.userId,
-        dailyCalories: plan.dailyCalories,
-        proteinGrams: plan.proteinGrams,
-        carbsGrams: plan.carbsGrams,
-        fatsGrams: plan.fatsGrams,
+        fiberGrams: plan.fiberGrams,
         waterMl: 2500,
         source: 'DIET_PLAN',
-      },
+        assignedByUserId: null,
+        effectiveFrom: new Date(),
+      };
+      const saved = await tx.nutritionTarget.upsert({
+        where: { userId: user.userId },
+        update: values,
+        create: { userId: user.userId, ...values },
+      });
+      await tx.nutritionTargetVersion.create({
+        data: {
+          userId: user.userId,
+          dailyCalories: plan.dailyCalories,
+          proteinGrams: plan.proteinGrams,
+          carbsGrams: plan.carbsGrams,
+          fatsGrams: plan.fatsGrams,
+          fiberGrams: plan.fiberGrams,
+          waterMl: 2500,
+          source: 'DIET_PLAN',
+          note: `Diet plan: ${plan.title}`,
+        },
+      });
+      return saved;
     });
     return { assignedPlanId: plan.id, assignedPlanTitle: plan.title, target };
   }
@@ -269,7 +326,7 @@ export class LearnController {
   @Get('recipes')
   async recipes(@Query('mealType') mealType?: string) {
     return this.prisma.recipe.findMany({
-      where: { ...(mealType ? { mealType } : {}) },
+      where: { isPublished: true, ...(mealType ? { mealType } : {}) },
       orderBy: { mealType: 'asc' },
     });
   }
@@ -278,14 +335,25 @@ export class LearnController {
   async foodLogs(
     @CurrentUser() user: AuthenticatedUser,
     @Query('date') date?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
   ) {
-    const targetDate = date || new Date().toISOString().slice(0, 10);
+    // `date` returns one day; `from`/`to` return a bounded history window so
+    // the app can build recent/frequent foods from real past logs.
+    const loggedDate =
+      from || to
+        ? {
+            ...(from ? { gte: from } : {}),
+            ...(to ? { lte: to } : {}),
+          }
+        : date || new Date().toISOString().slice(0, 10);
     return this.prisma.foodLog.findMany({
       where: {
         userId: user.userId,
-        loggedDate: targetDate,
+        loggedDate,
       },
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ loggedDate: 'desc' }, { createdAt: 'desc' }],
+      take: 500,
     });
   }
 
@@ -295,6 +363,34 @@ export class LearnController {
     @Body() dto: CreateFoodLogDto,
   ) {
     const loggedDate = dto.loggedDate || new Date().toISOString().slice(0, 10);
+    const values = {
+      mealType: dto.mealType.trim(),
+      itemName: dto.itemName.trim(),
+      calories: dto.calories,
+      proteinGrams: dto.proteinGrams ?? 0,
+      carbsGrams: dto.carbsGrams ?? 0,
+      fatsGrams: dto.fatsGrams ?? 0,
+      fiberGrams: dto.fiberGrams ?? null,
+      quantity: dto.quantity ?? 1,
+      servingLabel: dto.servingLabel?.trim() || null,
+      notes: dto.notes?.trim() || null,
+      source: dto.source?.trim() || null,
+      loggedDate,
+    };
+    const data = { ...values, userId: user.userId, clientId: dto.clientId ?? null };
+
+    if (dto.clientId?.startsWith('plan-meal-') && values.source === 'DIET_PLAN') {
+      // Each confirmed meal is a single snapshot. A retry must not replace
+      // what was originally logged (or later edited through the diary).
+      await this.prisma.foodLog.createMany({ data, skipDuplicates: true });
+      const saved = await this.prisma.foodLog.findUniqueOrThrow({
+        where: { clientId: dto.clientId },
+      });
+      if (saved.userId !== user.userId) {
+        throw new ForbiddenException('Cannot modify another user food record.');
+      }
+      return saved;
+    }
 
     if (dto.clientId) {
       const existing = await this.prisma.foodLog.findUnique({
@@ -306,32 +402,12 @@ export class LearnController {
         }
         return this.prisma.foodLog.update({
           where: { id: existing.id },
-          data: {
-            mealType: dto.mealType.trim(),
-            itemName: dto.itemName.trim(),
-            calories: dto.calories,
-            proteinGrams: dto.proteinGrams ?? 0,
-            carbsGrams: dto.carbsGrams ?? 0,
-            fatsGrams: dto.fatsGrams ?? 0,
-            loggedDate,
-          },
+          data: values,
         });
       }
     }
 
-    return this.prisma.foodLog.create({
-      data: {
-        userId: user.userId,
-        clientId: dto.clientId ?? null,
-        mealType: dto.mealType.trim(),
-        itemName: dto.itemName.trim(),
-        calories: dto.calories,
-        proteinGrams: dto.proteinGrams ?? 0,
-        carbsGrams: dto.carbsGrams ?? 0,
-        fatsGrams: dto.fatsGrams ?? 0,
-        loggedDate,
-      },
-    });
+    return this.prisma.foodLog.create({ data });
   }
 
   @Patch('food-logs/:id')
@@ -356,6 +432,7 @@ export class LearnController {
         ...(dto.proteinGrams !== undefined ? { proteinGrams: dto.proteinGrams } : {}),
         ...(dto.carbsGrams !== undefined ? { carbsGrams: dto.carbsGrams } : {}),
         ...(dto.fatsGrams !== undefined ? { fatsGrams: dto.fatsGrams } : {}),
+        ...(dto.loggedDate !== undefined ? { loggedDate: dto.loggedDate } : {}),
       },
     });
   }
@@ -511,6 +588,19 @@ export class LearnController {
       mode: 'PHOTO',
       mimeType: dto.mimeType,
       imageBase64: dto.imageBase64,
+      hint: dto.hint,
+    });
+  }
+
+  @RateLimit(10, 60)
+  @Post('scan/text')
+  estimateTextMeal(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: EstimateTextMealDto,
+  ) {
+    return this.nutritionAi.estimateTextMeal({
+      userId: user.userId,
+      description: dto.description,
       hint: dto.hint,
     });
   }

@@ -317,7 +317,7 @@ class _PocketOwnerShellState extends State<PocketOwnerShell> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              (orgMap['name'] ?? 'FORGE Pocket Owner').toString(),
+              (orgMap['name'] ?? 'YOUCAN Pocket Owner').toString(),
               style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
             ),
             Text(

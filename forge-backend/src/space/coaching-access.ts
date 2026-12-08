@@ -6,6 +6,8 @@ export const SPACE_MESSAGE_TYPES = [
   'MEAL_PHOTO', 'CHECKIN', 'FORM_CLIP', 'VOICE_NOTE', 'DOCUMENT', 'VIDEO',
 ];
 
+export const FOOD_SUMMARY_MESSAGE_TYPE = 'FOOD_SUMMARY';
+
 export function activeCoachingMembership(): Prisma.GymMembershipWhereInput {
   return {
     status: { in: ['TRIAL', 'ACTIVE'] },

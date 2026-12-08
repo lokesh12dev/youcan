@@ -21,6 +21,7 @@ void main() {
     String? reviewedFeedback;
     Map<String, dynamic>? savedNote;
     Map<String, dynamic>? assignedNutrition;
+    Map<String, dynamic>? assignedDietPlan;
     Map<String, dynamic>? assignedProgram;
     final notesStore = <Map<String, dynamic>>[
       {
@@ -135,6 +136,14 @@ void main() {
                     'fatsGrams': 75,
                     'waterMl': 3200,
                   },
+              'activeDietPlan': assignedDietPlan == null
+                  ? null
+                  : {
+                      'assignmentId': 'diet-assignment-1',
+                      'assignedByUserId': 'trainer-1',
+                      'assignedByCurrentTrainer': true,
+                      'plan': assignedDietPlan,
+                    },
               'recentFoodSummary': {
                 'daysLogged7d': 5,
                 'avgDailyCalories': 2410,
@@ -174,6 +183,58 @@ void main() {
         if (req.method == 'POST' && p.endsWith('/space/trainer/nutrition-targets')) {
           assignedNutrition = jsonDecode(req.body) as Map<String, dynamic>;
           return http.Response(jsonEncode({'target': assignedNutrition}), 201);
+        }
+        if (p.endsWith('/nutrition/diet-plans')) {
+          return http.Response(
+            jsonEncode({
+              'items': [
+                {
+                  'id': 'plan-cut',
+                  'title': 'Trainer Cut',
+                  'goal': 'FAT_LOSS',
+                  'dietType': 'HIGH_PROTEIN',
+                  'dailyCalories': 1900,
+                  'proteinGrams': 150,
+                  'carbsGrams': 180,
+                  'fatsGrams': 55,
+                },
+                {
+                  'id': 'plan-bulk',
+                  'title': 'Trainer Bulk',
+                  'goal': 'MUSCLE_GAIN',
+                  'dietType': 'VEGETARIAN',
+                  'dailyCalories': 2800,
+                  'proteinGrams': 160,
+                  'carbsGrams': 340,
+                  'fatsGrams': 80,
+                },
+              ],
+              'active': null,
+            }),
+            200,
+          );
+        }
+        if (req.method == 'POST' && p.endsWith('/space/trainer/diet-plans')) {
+          final body = jsonDecode(req.body) as Map<String, dynamic>;
+          assignedDietPlan = {
+            'id': body['dietPlanId'],
+            'title': 'Trainer Cut',
+            'goal': 'FAT_LOSS',
+            'dietType': 'HIGH_PROTEIN',
+            'dailyCalories': 1900,
+            'proteinGrams': 150,
+            'carbsGrams': 180,
+            'fatsGrams': 55,
+            'coachingNote': body['coachingNote'],
+          };
+          return http.Response(
+            jsonEncode({
+              'assignedPlanId': body['dietPlanId'],
+              'assignedPlanTitle': 'Trainer Cut',
+              'target': {'dailyCalories': 1900, 'source': 'TRAINER'},
+            }),
+            201,
+          );
         }
         if (p.endsWith('/space/trainer/program-templates')) {
           return http.Response(jsonEncode([]), 200);
@@ -282,6 +343,30 @@ void main() {
     await tester.tap(find.byKey(const Key('trainer-nutrition-save-btn')));
     await tester.pumpAndSettle();
     expect(assignedNutrition?['dailyCalories'], 2650);
+
+    // Assign a curated diet plan from the coach console.
+    await tester.tap(find.byKey(const Key('client360-assign-diet-plan-btn')));
+    await tester.pumpAndSettle();
+    expect(find.text('Assign a curated diet plan'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('assign-diet-plan-plan-cut')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('assign-diet-plan-note')),
+      'Start Monday',
+    );
+    await tester.tap(find.byKey(const Key('assign-diet-plan-confirm')));
+    await tester.pumpAndSettle();
+    expect(assignedDietPlan?['id'], 'plan-cut');
+    expect(assignedDietPlan?['coachingNote'], 'Start Monday');
+    expect(find.text('Trainer Cut'), findsWidgets);
+    expect(find.textContaining('Assigned by you'), findsOneWidget);
+
+    // Drain queued assignment snackbars so they cannot cover later taps.
+    tester
+        .state<ScaffoldMessengerState>(find.byType(ScaffoldMessenger).first)
+        .clearSnackBars();
+    await tester.pumpAndSettle();
+    expect(find.byType(SnackBar), findsNothing);
 
     // Pop Client 360 back to shell
     await tester.pageBack();

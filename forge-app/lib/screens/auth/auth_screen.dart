@@ -158,7 +158,7 @@ class _AuthScreenState extends State<AuthScreen> {
         () => _error = switch (error.statusCode) {
           0 =>
             error.isNetworkError
-                ? 'Couldn’t reach Forge. Check your connection and try again.'
+                ? 'Couldn’t reach YOUCAN. Check your connection and try again.'
                 : 'A secure connection is required to continue.',
           401 || 403 =>
             _signUp
@@ -214,7 +214,10 @@ class _AuthScreenState extends State<AuthScreen> {
         api: widget.api,
         initialEmail: initialEmail,
         emailPattern: _emailPattern,
-        onVerified: (session, token) async {
+        onVerified: (session, token, isNewUser) async {
+          if (isNewUser && widget.onSignedUp != null) {
+            await widget.onSignedUp!(session);
+          }
           if (!mounted) return;
           await widget.onAuthenticated(session, token, _keepSignedIn);
         },
@@ -258,7 +261,11 @@ class _OtpRecoverySheet extends StatefulWidget {
   final ForgeApiClient api;
   final String initialEmail;
   final RegExp emailPattern;
-  final Future<void> Function(ForgeSession session, String token) onVerified;
+  final Future<void> Function(
+    ForgeSession session,
+    String token,
+    bool isNewUser,
+  ) onVerified;
 
   @override
   State<_OtpRecoverySheet> createState() => _OtpRecoverySheetState();
@@ -319,7 +326,7 @@ class _OtpRecoverySheetState extends State<_OtpRecoverySheet> {
       if (!mounted) return;
       setState(() {
         _busy = false;
-        _sheetError = 'Unable to reach FORGE server right now.';
+        _sheetError = 'Unable to reach YOUCAN server right now.';
       });
     }
   }
@@ -367,7 +374,8 @@ class _OtpRecoverySheetState extends State<_OtpRecoverySheet> {
       }
       if (!mounted) return;
       Navigator.of(context).pop();
-      await widget.onVerified(ForgeSession.fromJson(user), token);
+      final isNewUser = !_resetMode && response['isNewUser'] == true;
+      await widget.onVerified(ForgeSession.fromJson(user), token, isNewUser);
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() {

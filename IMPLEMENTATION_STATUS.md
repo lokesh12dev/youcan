@@ -1,7 +1,105 @@
 # FORGE FITNESS — Implementation Status Ledger
 
-**Last Updated:** 2026-12-04  
-**Active Phase:** Pilot Stage 1–2 Live + Owner OS Phases 1–6 Complete (`ENABLE_PHASE2_WORKSPACES="false"` in default pilot `.env`)
+**Last Updated:** 2026-12-09  
+**Active Phase:** V6.0 Implementation Restart — Client Nutrition Gaps → Train/Workout Engine (`ENABLE_PHASE2_WORKSPACES="false"` in default pilot `.env`)
+**Current Branch:** `forge/master-integration` at `c6cf651`
+**Storage:** ~16 GiB free (incremental tier)
+
+---
+
+## V5.1 — Client Progress & Body Metrics (2026-12-08)
+
+| Component | Status | Evidence |
+| :--- | :--- | :--- |
+| Body measurement contract (`BodyMeasurement`, migration `0032`, `/progress/measurements`, `/progress/nutrition`) | `VERIFIED — LIMITED CONDITIONS` | `tsc --noEmit` exit `0`; isolated `forge_test` E2E `progress-measurements.e2e-spec.ts` 8/8 (auth, strict DTO, same-date upsert, cross-member isolation, date filters, weight mirror rebuild, explicit-null clearing, logged-days-only nutrition) |
+| Progress UI (weight trend, measurement CRUD sheet, consistency, PRs, nutrition adherence) | `VERIFIED — LIMITED CONDITIONS` | `flutter analyze` clean; `progress_screen_test.dart` 3/3 at 390×844 (online, offline cache, clear-on-edit sends explicit `null`); `phone_viewport_test.dart` 9/9 |
+| Offline measurement queue (`UPSERT_MEASUREMENT` / `DELETE_MEASUREMENT`, cache merge on refresh) | `VERIFIED — LIMITED CONDITIONS` | `progress_offline_sync_test.dart` 3/3: offline write→outbox→single replay, explicit-null clear replay, offline delete replay, `404` settles, rejected delete restores cache/outbox; widget offline fallback test. No device-level restart test yet |
+| Full Flutter regression suite | `FAILED` | 61 passed, 2 deadlocks in pre-existing untracked `v43_fixes_test.dart` (`ProfileScreen edit name`, `MemberPortal freeze`); both use `pumpWidget` inside `runAsync`, isolated run also hangs |
+| Full backend unit + E2E regression suite | `NOT STARTED` (this checkpoint) | Only `tsc` and the new progress E2E were run |
+| Manual iOS simulator pass of Progress add/edit/delete + imperial units | `NOT STARTED` | Pending |
+| OTP lockout behavior | `FAILED` (pre-existing report, not re-verified) | Historical `app.e2e-spec.ts` failure: expected `401`, observed `201` |
+
+**Next task:** Client nutrition provenance/remaining Client gaps, then Trainer visibility polish for the new measurements; keep the Progress screen in the release gate until a simulator pass and full-suite run are recorded.
+
+---
+
+## V5.2 — Client Nutrition Workspace (2026-12-08)
+
+| Component | Status | Evidence |
+| :--- | :--- | :--- |
+| Nutrition data model + migration `20261208051314_nutrition_workspace` (`FoodItem`, `FoodServing`, `FoodFavorite`, `RecipeIngredient`, `MealPreset`, `DietPlanAssignment`, `NutritionTargetVersion`; `Recipe`/`FoodLog`/`DietPlan`/`NutritionTarget` extended) | `VERIFIED — LIMITED CONDITIONS` | Migration applied to `forge_dev` and `forge_test` (33 migrations deployed); `prisma migrate status` clean; Prisma Client regenerated |
+| `/nutrition/*` contract (catalogue search/categories/detail/custom CRUD/favourites, day diary, catalogue + manual logging, log edit/delete, hydration, targets/history, Mifflin-St Jeor calculator, analytics, recipes, diet plans) | `VERIFIED — LIMITED CONDITIONS` | `tsc --noEmit` exit `0`; isolated `forge_test` E2E `nutrition-workspace.e2e-spec.ts` **10/10** (auth on every route, seeded India catalogue, private custom food, server-computed macros + idempotent `clientId`, day diary/hydration, target history + unsafe calculator rejection, trainer target provenance + manual override, calculated recipes, plan assignment/analytics without invented days, ownership isolation) |
+| India-first seeded catalogue with provenance (`prisma/nutrition-catalog.ts`) | `VERIFIED — LIMITED CONDITIONS` | 87 foods / 134 servings / 12 calculated recipes / 50 recipe ingredients / 11 diet plans in `forge_dev`; `source` is one of `IFCT`, `USDA_FDC`, `CALCULATED_RECIPE`, `MANUFACTURER`, `USER_ENTERED`, `AI_ESTIMATED`; missing fiber stays `null`; recipes labelled `CALCULATED_FROM_CATALOGUE` |
+| Nutrition workspace UI (`NutritionScreen` dashboard, meal-group diary, catalogue search, serving/quantity picker, custom food, hydration, 7-day insight, targets editor + estimate, plan/recipe detail) | `VERIFIED — LIMITED CONDITIONS` | `flutter analyze --no-pub` → `No issues found!`; `nutrition_workspace_test.dart` **5/5** at 390×844 (catalogue search → serving → 1.25× → `POST /nutrition/logs`; blank macros refused; hydration add/undo; offline water replay once; screen + sheet layout); `phone_viewport_test.dart` 9/9; legacy `stage3_nutrition_learn_test.dart` 3/3 |
+| Catalogue-aware offline logging (`ADD_FOOD` with `foodId`/`servingId`/quantity/source; `ADD_WATER` coalescing) | `VERIFIED — LIMITED CONDITIONS` | `nutrition_workspace_test.dart` offline hydration outbox replay; `stage3` preset flow and `progress_offline_sync_test.dart` 3/3 remain green. Device restart/relaunch replay still pending |
+| Home hydration uses the server ledger (`GET /nutrition/water`, `addWaterOfflineFirst`, delete-last undo, pending hint) | `VERIFIED — LIMITED CONDITIONS` | `home_hydration_test.dart` **2/2**: server 500 ml + pending 250 ml renders 750 ml without duplication, offline refresh keeps cached total + error, replay settles to one server row; Home widget posts a 250 ml quick-add (1000 ml) with vault cache updated. `full_walkthrough_test.dart` **1/1** still passes with `/nutrition/water` in the offline simulation |
+| Trainer-assigned nutrition provenance (coach name, coaching note, effective date; manual save clears coach attribution) | `VERIFIED — LIMITED CONDITIONS` | Backend adds `assignedByName`/`latestNote`/`latestNoteAt` to `GET /nutrition/targets` and the day target without a migration; E2E proves trainer source + note, cross-user default fallback with no leakage, and manual override clearing attribution. `nutrition_workspace_test.dart` **11/11** (6 nutrition tests + 5 progress/offline/viewport); E2E adds trainer-target test to the 10/10 suite |
+| Recent & frequent foods in add-food sheet | `VERIFIED — LIMITED CONDITIONS` | Computed client-side from food log history; recent = last 10 unique foods logged, frequent = top 10 by count; displayed as horizontal chip strips in catalogue mode at 390×844 |
+| Recipe detail actions (adjust servings, add to diary, watch demo placeholder, grocery list placeholder) | `VERIFIED — LIMITED CONDITIONS` | `_RecipeActions` widget with serving stepper, add-to-diary button, video placeholder, grocery list placeholder; integrated into `_RecipeDetailSheet` |
+| Diet plan actions (use plan, add all meals to diary placeholder) | `VERIFIED — LIMITED CONDITIONS` | `_PlanActions` widget with "Use this plan" (calls assign) and "Add all meals to diary" placeholder; integrated into `_PlanDetailSheet` |
+| Native barcode/meal-photo capture | `BLOCKED` | No scanner/camera package in `forge-app`; barcode lookup remains Open Food Facts and photo/label scan remains Gemini (provider credentials required). Manual entry works without both |
+| Manual iPhone walkthrough of the Nutrition workspace | `NOT STARTED` | Pending; deliberately deferred to a grouped simulator pass |
+| Full Flutter regression suite | `FAILED` | Unchanged pre-existing `v43_fixes_test.dart` `runAsync` deadlocks and two timed-out walkthrough tests; not re-investigated in this slice |
+
+**Next task:** Grouped iPhone simulator walkthrough of Progress + Nutrition (including Home water card, coach-target card, recent/frequent foods, recipe actions, plan actions), then the next Client vertical slice (Home trainer guidance/appointments or Learn metadata gaps).
+
+---
+
+## V6.0 — Client Nutrition Gaps & Train/Workout Engine (2026-12-09 — NOT STARTED)
+
+| Component | Status | Evidence |
+| :--- | :--- | :--- |
+| **§14 Nutrition Gaps** | | |
+| Grocery list integration with recipes & diet plans (auto-add ingredients, consolidate duplicates) | `NOT STARTED` | |
+| Diet plan → diary integration ("Use this plan" assigns target, "Add all meals" logs week) | `NOT STARTED` | |
+| Custom food builder (explicit macro validation, barcode prefill, photo OCR fallback) | `NOT STARTED` | |
+| Custom recipe builder (ingredient search from catalogue, serving calculator, macro roll-up) | `NOT STARTED` | |
+| Recipe serving calculator (stepper recalculates macros, updates diary log) | `NOT STARTED` | |
+| Saved meals (favourite meal groups, one-tap re-log, macro copy) | `NOT STARTED` | |
+| Nutrition analytics (weekly/monthly trends, macro distribution, adherence vs target) | `NOT STARTED` | |
+| Hydration enhancements (reminders, electrolyte tracking, bottle presets) | `NOT STARTED` | |
+| Actual recipe videos (stream from media registry, not placeholder) | `NOT STARTED` | |
+| Trainer sharing (send meal/recipe/plan to client, appears in their inbox) | `NOT STARTED` | |
+| **§15 Train Workspace** | | |
+| Today's Workout (scheduled plan + draft resume + quick start) | `NOT STARTED` | |
+| Active Workout (live runner, rest timer, plate calc, set management, PR alerts) | `PARTIAL` (WorkoutSessionScreen exists) | |
+| Quick Start (freestyle: pick exercises on the fly, no plan required) | `NOT STARTED` | |
+| Saved Routines (browse, start, edit, duplicate, delete) | `PARTIAL` (WorkoutPlansScreen exists) | |
+| Custom Workout Builder (drag-reorder, superset/circuit/drop-set, rest templates) | `NOT STARTED` | |
+| Workout Programs (multi-week periodization, deload, progression rules) | `NOT STARTED` | |
+| Exercise Library (4,500 curated, search, filters, muscle map, equipment) | `PARTIAL` (ExercisesTab exists) | |
+| Muscle Explorer (tap muscle → exercises, 3D anatomy refs) | `NOT STARTED` | |
+| Favorites (star exercises, quick-add in builder) | `NOT STARTED` | |
+| History & PRs (session list, volume charts, 1RM trend, body-weight PRs) | `PARTIAL` (WorkoutHistoryScreen exists) | |
+| Warm-up / Mobility / Recovery (dedicated flows, video demos, timers) | `NOT STARTED` | |
+| AI Form Coach (real pose inference, rep counting, cue overlay, video review) | `MOCK DATA` (Form Simulator exists) | |
+| **§16 Professional Workout Engine** | | |
+| Workout Preview (plan → exercise list → set targets → start) | `NOT STARTED` | |
+| Live Runner (stopwatch, rest countdown, haptics, voice cues, background) | `PARTIAL` (WorkoutSessionScreen) | |
+| Exercise Context (demo video, form cues, previous sets, PR target) | `NOT STARTED` | |
+| Rest Timer (auto-start, manual override, next-exercise prep cue) | `PARTIAL` (in WorkoutSessionScreen) | |
+| Utilities (plate calculator, RPE, tempo, rest presets, unit toggle) | `PARTIAL` (plate calc in WorkoutSessionScreen) | |
+| Session Controls (pause/resume, swap exercise, edit set, skip, end early) | `PARTIAL` (in WorkoutSessionScreen) | |
+| Completion (summary, PRs, volume, calories, RPE avg, share, save draft) | `PARTIAL` (in WorkoutSessionScreen) | |
+| **§17 Trainer Workspace** | | |
+| Client 360 (overview, measurements, nutrition, workouts, PRs, adherence) | `PARTIAL` (TrainerClientsScreen exists) | |
+| Program Studio (periodized builder, templates, progression, clone) | `PARTIAL` (TrainerProgramStudioScreen exists) | |
+| Nutrition Coaching (assign targets, review diary, annotate, message) | `NOT STARTED` | |
+| Check-ins (scheduled forms, photo compare, notes, history) | `NOT STARTED` | |
+| Appointments (calendar, availability, booking, reminders, video link) | `NOT STARTED` | |
+| Form Video Review (inbox, scrubber, draw overlay, voice reply, approve) | `NOT STARTED` | |
+| **§18 Connected Workflows** | | |
+| Program Assignment (trainer → client, appears in Today, tracks adherence) | `NOT STARTED` | |
+| Coached Workouts (trainer sees live/pending sets, sends cues mid-session) | `NOT STARTED` | |
+| Nutrition Targets (trainer assigns, client sees coach banner, override logs) | `PARTIAL` (provenance UI exists) | |
+| Form Review (client submits, trainer reviews, client sees feedback) | `NOT STARTED` | |
+| Check-ins (trainer schedules, client completes, trainer reviews) | `NOT STARTED` | |
+| Appointments (trainer proposes, client confirms, both calendars) | `NOT STARTED` | |
+| Messaging (threaded, rich cards, attachments, read receipts, push) | `PARTIAL` (SpaceTab exists) | |
+
+---
+
+## Stage Summary (Updated for V6.0)
 
 ---
 
@@ -11,7 +109,7 @@
 | :--- | :--- | :--- |
 | **Stage 1** | Secure Foundation | `IMPLEMENTED AND VERIFIED` (Backend + Flutter client automated suite + Web build verified; native APK offline JARs & iOS Xcode build not runnable in this environment) |
 | **Stage 2** | Core Workout Engine | `IMPLEMENTED AND VERIFIED` (Backend `workouts` API + Prisma migration `0003` + encrypted offline drafts/sync + real Home analytics, plans, live runner, rest timer, PRs & progressive overload verified in tests & web release build; native Android/iOS binary compilation pending host SDKs) |
-| **Stage 3** | Nutrition System | `PARTIALLY IMPLEMENTED` (User-scoped `FoodLog` CRUD + `clientId` idempotent sync + encrypted offline vault + Home calendar per-day integration; full DB/search/barcode/recipes nutrition accuracy pending Stage 3) |
+| **Stage 3** | Nutrition System | `PARTIALLY IMPLEMENTED` (V5.2 added a provenance-aware India-first catalogue, `/nutrition` diary/log/targets/hydration/recipes/diet-plan contract, workspace UI and catalogue-aware offline replay — see V5.2 section; native barcode/photo capture and manual walkthrough still pending) |
 | **Stage 4** | Exercise Library (4,500 catalog curation) | `PARTIALLY IMPLEMENTED` (`467` stale rows in `dev.db`; full 4,500-row deduplication & metadata pending Stage 4) |
 | **Stage 5** | Learn & Validated Tools | `INCORRECT IMPLEMENTATION` (broken calculators & minimal static/seeded content pending Stage 5) |
 | **Stage 6** | Design System & Navigation | `PARTIALLY IMPLEMENTED` (`IndexedStack` tab state preservation & `390×844` overflow fixes in Stage 1; full design tokens, themes, and Inbox vs Space finalization pending Stage 6) |

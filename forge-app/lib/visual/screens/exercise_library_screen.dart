@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../core/storage/offline_vault.dart';
 import '../../services/api_client.dart';
 import '../tokens/forge_assets.dart';
 import '../tokens/forge_visual_tokens.dart';
@@ -250,9 +251,10 @@ class ExerciseGridTile extends StatelessWidget {
 
 /// Reference 06/07 exercise library, backed by `GET /exercises`.
 class ExerciseLibraryScreen extends StatefulWidget {
-  const ExerciseLibraryScreen({super.key, required this.api});
+  const ExerciseLibraryScreen({super.key, required this.api, this.vault});
 
   final ForgeApiClient api;
+  final OfflineVault? vault;
 
   @override
   State<ExerciseLibraryScreen> createState() => _ExerciseLibraryScreenState();
@@ -307,6 +309,9 @@ class _ExerciseLibraryScreenState extends State<ExerciseLibraryScreen> {
         section: _section == 'All' ? null : _section,
         query: _search.text.trim().isEmpty ? null : _search.text.trim(),
       );
+      if (_section == 'All' && _search.text.trim().isEmpty) {
+        await widget.vault?.saveJsonList('exercises_all_cache', rows);
+      }
       if (!mounted) return;
       setState(() {
         _exercises = rows.map(ExerciseEntry.fromJson).toList(growable: false);
@@ -314,6 +319,31 @@ class _ExerciseLibraryScreenState extends State<ExerciseLibraryScreen> {
       });
     } on ApiException catch (error) {
       if (!mounted) return;
+      if (error.isNetworkError && widget.vault != null) {
+        var cached = widget.vault!.loadJsonList('exercises_all_cache');
+        if (_section != 'All') {
+          cached = cached
+              .where((r) => (r['section'] ?? '').toString() == _section)
+              .toList();
+        }
+        final q = _search.text.trim().toLowerCase();
+        if (q.isNotEmpty) {
+          cached = cached
+              .where((r) => '${r['name']} ${r['muscleSection']}'
+                  .toLowerCase()
+                  .contains(q))
+              .toList();
+        }
+        if (cached.isNotEmpty) {
+          setState(() {
+            _exercises =
+                cached.map(ExerciseEntry.fromJson).toList(growable: false);
+            _error = null;
+            _loading = false;
+          });
+          return;
+        }
+      }
       setState(() {
         _error = error.message;
         _loading = false;

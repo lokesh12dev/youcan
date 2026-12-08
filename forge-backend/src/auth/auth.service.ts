@@ -260,7 +260,7 @@ export class AuthService {
       user = await this.prisma.user.create({
         data: {
           email,
-          name: tokenInfo.name?.trim() || 'Forge Member',
+          name: tokenInfo.name?.trim() || 'YOUCAN Member',
           googleId: tokenInfo.sub,
           role: 'CLIENT',
         },
@@ -365,13 +365,23 @@ export class AuthService {
       crypto.timingSafeEqual(providedBuf, expectedBuf);
 
     if (!matches) {
-      const nextAttempts = record.attempts + 1;
-      await this.prisma.otpCode.update({
-        where: { id: record.id },
-        data: {
-          attempts: nextAttempts,
-          consumed: nextAttempts >= 5,
+      await this.prisma.otpCode.updateMany({
+        where: {
+          id: record.id,
+          consumed: false,
+          attempts: { lt: 5 },
         },
+        data: {
+          attempts: { increment: 1 },
+        },
+      });
+      await this.prisma.otpCode.updateMany({
+        where: {
+          id: record.id,
+          consumed: false,
+          attempts: { gte: 5 },
+        },
+        data: { consumed: true },
       });
       throw new UnauthorizedException('Invalid or expired OTP.');
     }
@@ -380,6 +390,7 @@ export class AuthService {
       where: {
         id: record.id,
         consumed: false,
+        attempts: { lt: 5 },
         purpose,
       },
       data: { consumed: true },
@@ -393,7 +404,7 @@ export class AuthService {
   }
 
   async verifyOtp(dto: VerifyOtpDto) {
-    const user = await this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       const target = await this.consumeValidOtp(
         dto.target,
         dto.channel,
@@ -402,20 +413,25 @@ export class AuthService {
         tx,
       );
 
+      let isNewUser = false;
       let found = await tx.user.findUnique({ where: { email: target } });
       if (!found) {
+        isNewUser = true;
         found = await tx.user.create({
           data: {
-            name: dto.name?.trim() || 'Forge Member',
+            name: dto.name?.trim() || 'YOUCAN Member',
             email: target,
             role: 'CLIENT',
           },
         });
       }
-      return found;
+      return { user: found, isNewUser };
     });
 
-    return this.signTokens(user);
+    return {
+      ...this.signTokens(result.user),
+      isNewUser: result.isNewUser,
+    };
   }
 
   async resetPasswordWithOtp(dto: ResetPasswordOtpDto) {

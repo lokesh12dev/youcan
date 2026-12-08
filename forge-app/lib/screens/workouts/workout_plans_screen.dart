@@ -5,6 +5,7 @@ import '../../models/user_role.dart';
 import '../../models/workout_models.dart';
 import '../../services/api_client.dart';
 import '../../theme/forge_theme.dart';
+import '../exercises/exercises_tab.dart';
 import 'workout_session_screen.dart';
 
 class WorkoutPlansScreen extends StatefulWidget {
@@ -51,20 +52,25 @@ class _WorkoutPlansScreenState extends State<WorkoutPlansScreen> {
     }
   }
 
-  Future<void> _openPlanEditor({WorkoutPlanRecord? existing}) async {
-    final nameCtrl = TextEditingController(text: existing?.name ?? '');
-    var split = existing?.splitType ?? 'PUSH';
-    final selectedDays = Set<int>.from(existing?.scheduledWeekdays ?? [1, 4]);
-    final exercises = existing != null
-        ? existing.exercises.map((e) => e.copy()).toList()
-        : <WorkoutPlanExerciseItem>[
-            WorkoutPlanExerciseItem(
-              exerciseName: 'Barbell Bench Press',
-              targetSets: 3,
-              targetReps: 8,
-              restSeconds: 90,
-            ),
-          ];
+  Future<({String name, String id})?> _chooseExercise() =>
+      Navigator.of(context).push<({String name, String id})>(MaterialPageRoute(
+        builder: (_) => Scaffold(
+          appBar: AppBar(title: const Text('Select exercise')),
+          body: ExercisesTab(api: widget.api, vault: widget.vault, selectionMode: true),
+        ),
+      ));
+
+  Future<void> _openPlanEditor({WorkoutPlanRecord? existing, WorkoutPlanRecord? duplicate}) async {
+    final source = existing ?? duplicate;
+    final nameCtrl = TextEditingController(text: existing?.name ??
+        (duplicate == null ? '' : '${duplicate.name} (copy)'));
+    final notesCtrl = TextEditingController(text: source?.notes ?? '');
+    var split = source?.splitType ?? 'CUSTOM';
+    final selectedDays = Set<int>.from(source?.scheduledWeekdays ?? const []);
+    final exercises = source?.exercises.map((e) => e.copy()).toList() ?? <WorkoutPlanExerciseItem>[];
+    final clientId = existing?.clientId ?? widget.sync.generateClientId('plan');
+    var saving = false;
+    String? error;
 
     final exInputCtrl = TextEditingController();
     final saved = await showModalBottomSheet<bool>(
@@ -100,10 +106,16 @@ class _WorkoutPlansScreenState extends State<WorkoutPlansScreen> {
                 TextField(
                   key: const Key('plan-name-field'),
                   controller: nameCtrl,
+                  maxLength: 120,
                   decoration: const InputDecoration(
                     labelText: 'Plan Name (e.g. Upper Push)',
                     border: OutlineInputBorder(),
                   ),
+                ),
+                TextField(
+                  controller: notesCtrl,
+                  maxLength: 1000,
+                  decoration: const InputDecoration(labelText: 'Routine notes'),
                 ),
                 const SizedBox(height: 10),
                 Wrap(
@@ -181,20 +193,59 @@ class _WorkoutPlansScreenState extends State<WorkoutPlansScreen> {
                     subtitle: Text(
                       '${ex.targetSets} sets × ${ex.targetReps} reps · ${ex.restSeconds}s rest',
                     ),
-                    trailing: IconButton(
-                      icon: const Icon(Icons.delete_outline, size: 18),
-                      onPressed: () =>
-                          setSheetState(() => exercises.removeAt(i)),
+                    onTap: saving ? null : () async {
+                      final updated = await showDialog<WorkoutPlanExerciseItem>(
+                        context: ctx,
+                        builder: (_) => _ExercisePrescriptionDialog(exercise: ex),
+                      );
+                      if (ctx.mounted && updated != null) setSheetState(() => exercises[i] = updated);
+                    },
+                    trailing: PopupMenuButton<String>(
+                      tooltip: 'Options for ${ex.exerciseName}',
+                      enabled: !saving,
+                      onSelected: (action) async {
+                        if (action == 'replace') {
+                          final pick = await _chooseExercise();
+                          if (pick != null && ctx.mounted) setSheetState(() {
+                            ex.exerciseName = pick.name;
+                            ex.exerciseId = pick.id;
+                          });
+                          return;
+                        }
+                        setSheetState(() {
+                          exercises.removeAt(i);
+                          if (action == 'up') exercises.insert(i - 1, ex);
+                          if (action == 'down') exercises.insert(i + 1, ex);
+                        });
+                      },
+                      itemBuilder: (_) => [
+                        const PopupMenuItem(value: 'replace', child: Text('Replace exercise')),
+                        if (i > 0) const PopupMenuItem(value: 'up', child: Text('Move up')),
+                        if (i < exercises.length - 1) const PopupMenuItem(value: 'down', child: Text('Move down')),
+                        const PopupMenuItem(value: 'remove', child: Text('Remove')),
+                      ],
                     ),
                   );
                 }),
+                OutlinedButton.icon(
+                  onPressed: saving || exercises.length >= 40 ? null : () async {
+                    final pick = await _chooseExercise();
+                    if (pick != null && ctx.mounted) setSheetState(() {
+                      exercises.add(WorkoutPlanExerciseItem(exerciseId: pick.id, exerciseName: pick.name));
+                    });
+                  },
+                  icon: const Icon(Icons.search),
+                  label: const Text('Browse exercise library'),
+                ),
                 Row(
                   children: [
                     Expanded(
                       child: TextField(
                         controller: exInputCtrl,
+                        maxLength: 160,
                         decoration: const InputDecoration(
-                          hintText: 'Add exercise name...',
+                          hintText: 'Custom exercise name',
+                          counterText: '',
                           isDense: true,
                           border: OutlineInputBorder(),
                         ),
@@ -206,7 +257,7 @@ class _WorkoutPlansScreenState extends State<WorkoutPlansScreen> {
                         backgroundColor: ForgeColors.surfaceMuted,
                         foregroundColor: ForgeColors.charcoal,
                       ),
-                      onPressed: () {
+                       onPressed: saving || exercises.length >= 40 ? null : () {
                         final txt = exInputCtrl.text.trim();
                         if (txt.isEmpty) return;
                         setSheetState(() {
@@ -226,6 +277,7 @@ class _WorkoutPlansScreenState extends State<WorkoutPlansScreen> {
                   ],
                 ),
                 const SizedBox(height: 16),
+                if (error != null) Text(error!, style: TextStyle(color: Theme.of(ctx).colorScheme.error)),
                 SizedBox(
                   width: double.infinity,
                   child: FilledButton(
@@ -234,13 +286,41 @@ class _WorkoutPlansScreenState extends State<WorkoutPlansScreen> {
                       backgroundColor: ForgeColors.charcoal,
                       foregroundColor: Colors.white,
                     ),
-                    onPressed: () {
-                      if (nameCtrl.text.trim().isEmpty || exercises.isEmpty) {
-                        return;
-                      }
-                      Navigator.pop(ctx, true);
-                    },
-                    child: const Text('Save Plan'),
+                     onPressed: saving ? null : () async {
+                       if (nameCtrl.text.trim().isEmpty || exercises.isEmpty) {
+                         setSheetState(() => error = 'Name the routine and add at least one exercise.');
+                         return;
+                       }
+                       final plan = WorkoutPlanRecord(
+                         id: existing?.id ?? clientId,
+                         clientId: clientId,
+                         name: nameCtrl.text.trim(),
+                         splitType: split,
+                         scheduledWeekdays: selectedDays.toList()..sort(),
+                         exercises: exercises,
+                         notes: notesCtrl.text.trim(),
+                         syncStatus: 'pending',
+                       );
+                       setSheetState(() {
+                         saving = true;
+                         error = null;
+                       });
+                       try {
+                         await widget.sync.savePlanOfflineFirst(widget.session.userId, plan);
+                         if (ctx.mounted) Navigator.pop(ctx, true);
+                       } on ApiException catch (failure) {
+                         if (ctx.mounted) setSheetState(() {
+                           saving = false;
+                           error = failure.message;
+                         });
+                       } catch (_) {
+                         if (ctx.mounted) setSheetState(() {
+                           saving = false;
+                           error = 'Could not save this routine. Try again.';
+                         });
+                       }
+                     },
+                     child: Text(saving ? 'Saving…' : 'Save Plan'),
                   ),
                 ),
               ],
@@ -250,66 +330,20 @@ class _WorkoutPlansScreenState extends State<WorkoutPlansScreen> {
       ),
     );
 
-    if (saved == true) {
-      final clientId = existing?.clientId ?? widget.sync.generateClientId('plan');
-      final plan = WorkoutPlanRecord(
-        id: existing?.id ?? clientId,
-        clientId: clientId,
-        name: nameCtrl.text.trim(),
-        splitType: split,
-        scheduledWeekdays: selectedDays.toList()..sort(),
-        exercises: exercises,
-        syncStatus: 'pending',
-      );
-      await widget.sync.savePlanOfflineFirst(widget.session.userId, plan);
-      await _loadPlans();
-    }
+    if (saved == true && mounted) await _loadPlans();
   }
 
   Future<void> _startWorkoutFromPlan(WorkoutPlanRecord plan) async {
-    final prMap = {
-      for (final pr in WorkoutAnalytics.computePersonalRecords(
-        widget.historicalSessions,
-      ))
-        pr.exerciseKey: pr,
-    };
-
-    final cid = widget.sync.generateClientId('workout');
-    final draft = WorkoutSessionRecord(
-      id: cid,
-      clientId: cid,
-      planId: plan.id,
-      title: plan.name,
-      category: plan.category,
-      status: WorkoutStatus.inProgress,
-      workoutDate: WorkoutAnalytics.formatDateKey(DateTime.now()),
-      startedAt: DateTime.now(),
-      durationSeconds: 0,
-      estimatedCaloriesBurned: 0,
-      totalWorkingSets: 0,
-      totalVolumeKg: 0,
-      exercises: plan.exercises.map((pe) {
-        final pr = prMap[pe.exerciseName.trim().toLowerCase()];
-        final lastWeight =
-            pr != null && pr.lastSets.isNotEmpty ? pr.lastSets.last.weightKg : 0.0;
-        return WorkoutExerciseItem(
-          exerciseId: pe.exerciseId,
-          exerciseName: pe.exerciseName,
-          restSeconds: pe.restSeconds,
-          notes: pe.notes,
-          sets: List.generate(
-            pe.targetSets,
-            (i) => WorkoutSetItem(
-              setNumber: i + 1,
-              setType: SetType.working,
-              weightKg: lastWeight,
-              reps: pe.targetReps,
-              completed: false,
-            ),
-          ),
-        );
-      }).toList(),
-      syncStatus: 'pending',
+    if (widget.vault.loadWorkoutDraft(widget.session.userId) != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Finish or discard the active workout before starting another.')),
+      );
+      return;
+    }
+    final draft = plan.startSession(
+      clientId: widget.sync.generateClientId('workout'),
+      date: WorkoutAnalytics.formatDateKey(DateTime.now()),
+      history: widget.historicalSessions,
     );
 
     final result = await Navigator.push<WorkoutSessionRecord?>(
@@ -448,10 +482,14 @@ class _WorkoutPlansScreenState extends State<WorkoutPlansScreen> {
                                   icon: const Icon(Icons.play_arrow, size: 18),
                                   label: const Text('Start Workout'),
                                 ),
-                                OutlinedButton(
+                                 OutlinedButton(
                                   onPressed: () => _openPlanEditor(existing: p),
-                                  child: const Text('Edit'),
-                                ),
+                                   child: const Text('Edit'),
+                                 ),
+                                 OutlinedButton(
+                                   onPressed: () => _openPlanEditor(duplicate: p),
+                                   child: const Text('Duplicate'),
+                                 ),
                                 IconButton(
                                   tooltip: 'Delete plan',
                                   icon: const Icon(Icons.delete_outline),
@@ -502,4 +540,78 @@ class _WorkoutPlansScreenState extends State<WorkoutPlansScreen> {
             ),
     );
   }
+}
+
+class _ExercisePrescriptionDialog extends StatefulWidget {
+  const _ExercisePrescriptionDialog({required this.exercise});
+
+  final WorkoutPlanExerciseItem exercise;
+
+  @override
+  State<_ExercisePrescriptionDialog> createState() => _ExercisePrescriptionDialogState();
+}
+
+class _ExercisePrescriptionDialogState extends State<_ExercisePrescriptionDialog> {
+  final _form = GlobalKey<FormState>();
+  late final _sets = TextEditingController(text: '${widget.exercise.targetSets}');
+  late final _reps = TextEditingController(text: '${widget.exercise.targetReps}');
+  late final _rest = TextEditingController(text: '${widget.exercise.restSeconds}');
+  late final _notes = TextEditingController(text: widget.exercise.notes);
+
+  @override
+  void dispose() {
+    _sets.dispose();
+    _reps.dispose();
+    _rest.dispose();
+    _notes.dispose();
+    super.dispose();
+  }
+
+  Widget _number(String label, TextEditingController controller, int min, int max) =>
+      TextFormField(
+        controller: controller,
+        decoration: InputDecoration(labelText: label),
+        keyboardType: TextInputType.number,
+        validator: (value) {
+          final number = int.tryParse(value?.trim() ?? '');
+          return number == null || number < min || number > max ? 'Enter $min–$max' : null;
+        },
+      );
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(widget.exercise.exerciseName),
+    scrollable: true,
+    content: Form(
+      key: _form,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _number('Sets', _sets, 1, 20),
+          _number('Reps per set', _reps, 1, 200),
+          _number('Rest (seconds)', _rest, 0, 600),
+          TextFormField(
+            controller: _notes,
+            maxLength: 400,
+            decoration: const InputDecoration(labelText: 'Exercise notes'),
+          ),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+      FilledButton(
+        onPressed: () {
+          if (!_form.currentState!.validate()) return;
+          final edited = widget.exercise.copy()
+            ..targetSets = int.parse(_sets.text.trim())
+            ..targetReps = int.parse(_reps.text.trim())
+            ..restSeconds = int.parse(_rest.text.trim())
+            ..notes = _notes.text.trim();
+          Navigator.pop(context, edited);
+        },
+        child: const Text('Apply'),
+      ),
+    ],
+  );
 }

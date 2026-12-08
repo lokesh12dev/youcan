@@ -847,6 +847,18 @@ describe('FORGE Owner Phase 4 — Memberships Lifecycle, Attendance, PT Ops, Mem
     );
     expect(apptRes.status).toBe(201);
 
+    const nextPath = '/member/subscriptions/appointments/next';
+    expect((await api('GET', nextPath)).status).toBe(401);
+    const nextAppointment = await api('GET', nextPath, { token: member1Token });
+    expect(nextAppointment.status).toBe(200);
+    expect(nextAppointment.body).toMatchObject({
+      linked: true,
+      appointment: { id: apptRes.body.id, scheduledStartAt: okStart, status: 'SCHEDULED' },
+    });
+    const unrelated = await api('GET', nextPath, { token: member2Token });
+    expect(unrelated.status).toBe(200);
+    expect(unrelated.body).toEqual({ linked: false, appointment: null });
+
     // Complete session as Trainer -> 201 + GL entry created!
     const compRes = await api<{ status: string }>(
       'POST',
@@ -855,6 +867,8 @@ describe('FORGE Owner Phase 4 — Memberships Lifecycle, Attendance, PT Ops, Mem
     );
     expect(compRes.status).toBe(201);
     expect(compRes.body.status).toBe('COMPLETED');
+    expect((await api('GET', nextPath, { token: member1Token })).body)
+      .toEqual({ linked: true, appointment: null });
 
     // Verify P&L / PT Ledger reflects ₹1,000 earned & ₹9,000 deferred!
     const ptLedger = await api<{ availableSessions: number; recognizedRevenue: { amountPaiseStr: string }; remainingDeferredLiability: { amountPaiseStr: string } }>(

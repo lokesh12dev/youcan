@@ -66,14 +66,78 @@ class _TrainerProgramStudioScreenState extends State<TrainerProgramStudioScreen>
   String? _selectedClientId;
 
   static const _splits = [
-    'Push / Pull / Legs',
+    'Push Day',
+    'Pull Day',
+    'Legs Day',
     'Upper / Lower',
+    'Push / Pull / Legs',
     'Full Body',
     'Strength',
     'Hypertrophy',
     'Conditioning',
   ];
   static const _days = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
+  static const _dayToIso = <String, String>{
+    'MON': '1',
+    'TUE': '2',
+    'WED': '3',
+    'THU': '4',
+    'FRI': '5',
+    'SAT': '6',
+    'SUN': '7',
+  };
+  static const _isoToDay = <String, String>{
+    '1': 'MON',
+    '2': 'TUE',
+    '3': 'WED',
+    '4': 'THU',
+    '5': 'FRI',
+    '6': 'SAT',
+    '7': 'SUN',
+  };
+
+  String _toApiSplit(String label) {
+    switch (label) {
+      case 'Push Day':
+        return 'PUSH';
+      case 'Pull Day':
+        return 'PULL';
+      case 'Legs Day':
+        return 'LEGS';
+      case 'Conditioning':
+        return 'CARDIO';
+      default:
+        return 'FULL_BODY';
+    }
+  }
+
+  String _fromApiSplit(String raw) {
+    final up = raw.trim().toUpperCase();
+    if (_splits.contains(raw)) return raw;
+    switch (up) {
+      case 'PUSH':
+        return 'Push Day';
+      case 'PULL':
+        return 'Pull Day';
+      case 'LEGS':
+        return 'Legs Day';
+      case 'CARDIO':
+        return 'Conditioning';
+      case 'FULL_BODY':
+        return 'Full Body';
+      default:
+        return _splitType;
+    }
+  }
+
+  List<String> _toIsoWeekdays() {
+    final mapped = _weekdays
+        .map((d) => _dayToIso[d] ?? d)
+        .toSet()
+        .toList()
+      ..sort();
+    return mapped;
+  }
 
   @override
   void initState() {
@@ -303,8 +367,8 @@ class _TrainerProgramStudioScreenState extends State<TrainerProgramStudioScreen>
     try {
       await widget.api.createTrainerProgramTemplate(
         name: name,
-        splitType: _splitType,
-        scheduledWeekdays: _weekdays.toList(),
+        splitType: _toApiSplit(_splitType),
+        scheduledWeekdays: _toIsoWeekdays(),
         notes: _notesCtrl.text.trim(),
         exercises: _exercises.map((e) => e.toPayload()).toList(),
       );
@@ -345,8 +409,8 @@ class _TrainerProgramStudioScreenState extends State<TrainerProgramStudioScreen>
       await widget.api.createTrainerProgram(
         clientId: _selectedClientId!,
         name: name,
-        splitType: _splitType,
-        scheduledWeekdays: _weekdays.toList(),
+        splitType: _toApiSplit(_splitType),
+        scheduledWeekdays: _toIsoWeekdays(),
         notes: _notesCtrl.text.trim(),
         exercises: _exercises.map((e) => e.toPayload()).toList(),
       );
@@ -387,10 +451,13 @@ class _TrainerProgramStudioScreenState extends State<TrainerProgramStudioScreen>
       _nameCtrl.text = tpl['name']?.toString() ?? '';
       _notesCtrl.text = tpl['notes']?.toString() ?? '';
       final split = tpl['splitType']?.toString() ?? '';
-      if (_splits.contains(split)) _splitType = split;
+      _splitType = _fromApiSplit(split);
       _weekdays
         ..clear()
-        ..addAll(decodedDays.map((e) => e.toString()));
+        ..addAll(decodedDays.map((e) {
+          final key = e.toString().trim().toUpperCase();
+          return _isoToDay[key] ?? key;
+        }).where((d) => _days.contains(d)));
       _exercises
         ..clear()
         ..addAll(decodedEx.whereType<Map>().map((e) => _DraftExercise(
@@ -652,6 +719,17 @@ class _TrainerProgramStudioScreenState extends State<TrainerProgramStudioScreen>
                                         ex.restSeconds = v.clamp(15, 300)),
                                   ),
                                 ],
+                              ),
+                              const SizedBox(height: 8),
+                              TextFormField(
+                                key: ValueKey('studio-ex-note-$i-${ex.exerciseName}'),
+                                initialValue: ex.notes,
+                                onChanged: (v) => ex.notes = v,
+                                decoration: const InputDecoration(
+                                  isDense: true,
+                                  labelText: 'Coaching cue / tempo note (optional)',
+                                  hintText: 'e.g. 3-1-1 tempo, RPE 8',
+                                ),
                               ),
                             ],
                           ),

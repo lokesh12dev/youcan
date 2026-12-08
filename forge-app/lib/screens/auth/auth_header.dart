@@ -86,7 +86,7 @@ class AuthHeader extends StatelessWidget {
                   const SizedBox(width: 12),
                   const Flexible(
                     child: Text(
-                      'FORGE FITNESS',
+                      'YOUCAN',
                       style: TextStyle(
                         fontSize: 13,
                         letterSpacing: 2.1,
@@ -119,7 +119,7 @@ class AuthHeader extends StatelessWidget {
                     const SizedBox(height: 9),
                     Text(
                       signUp
-                          ? 'Start training and track your progress with Forge.'
+                          ? 'Start training and track your progress with YOUCAN.'
                           : 'Log in to continue your training, track progress, and stay consistent.',
                       style: const TextStyle(
                         color: Color(0xFFA1A1AA),

@@ -1,15 +1,53 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
+import '../../core/storage/offline_vault.dart';
 import '../../services/api_client.dart';
 import '../../theme/forge_theme.dart';
 import '../../visual/screens/exercise_library_screen.dart';
 import '../../visual/tokens/forge_assets.dart';
 import '../ai_coach/ai_form_coach_screen.dart';
 
+List<String> _parseListValues(dynamic raw) {
+  if (raw == null) return const [];
+  if (raw is List) {
+    return raw
+        .map((e) => e is Map ? (e['label'] ?? e['text'] ?? e['name'] ?? e).toString().trim() : e.toString().trim())
+        .where((s) => s.isNotEmpty && s != 'null')
+        .toList();
+  }
+  final text = raw.toString().trim();
+  if (text.isEmpty || text == 'null') return const [];
+  if (text.startsWith('[')) {
+    try {
+      final decoded = jsonDecode(text);
+      if (decoded is List) return _parseListValues(decoded);
+    } catch (_) {}
+  }
+  return text
+      .split(RegExp(r'\r?\n|;\s*|,\s*'))
+      .map((s) => s.trim())
+      .where((s) => s.isNotEmpty)
+      .toList();
+}
+
 class ExercisesTab extends StatefulWidget {
-  const ExercisesTab({super.key, required this.api});
+  const ExercisesTab({
+    super.key,
+    required this.api,
+    this.vault,
+    this.initialSection = 'All',
+    this.selectionMode = false,
+    this.warmup = false,
+    this.cooldown = false,
+  });
 
   final ForgeApiClient api;
+  final OfflineVault? vault;
+  final String initialSection;
+  final bool selectionMode;
+  final bool warmup;
+  final bool cooldown;
 
   @override
   State<ExercisesTab> createState() => _ExercisesTabState();
@@ -17,7 +55,7 @@ class ExercisesTab extends StatefulWidget {
 
 class _ExercisesTabState extends State<ExercisesTab> {
   final _searchController = TextEditingController();
-  String _selectedSection = 'All';
+  late String _selectedSection = widget.initialSection;
   bool _loading = false;
   String? _errorText;
 
@@ -37,6 +75,7 @@ class _ExercisesTabState extends State<ExercisesTab> {
 
   List<Map<String, dynamic>> _exercises = [];
   String _selectedEquipment = 'All';
+  int _loadGeneration = 0;
 
   static const _equipmentFilters = <String>[
     'All',
@@ -91,33 +130,82 @@ class _ExercisesTabState extends State<ExercisesTab> {
   Future<void> _loadSections() async {
     try {
       final rows = await widget.api.fetchExerciseSections();
-      if (rows.isNotEmpty && mounted) {
-        setState(() {
-          _sections = ['All', ...rows.map((r) => r['section'].toString())];
-        });
+      if (rows.isNotEmpty) {
+        await widget.vault?.saveJsonList('exercise_sections_cache', rows);
+        if (mounted) {
+          setState(() {
+            _sections = ['All', ...rows.map((r) => r['section'].toString())];
+          });
+        }
       }
     } on ApiException {
-      // Keep default section list offline; surface error in _loadExercises.
+      final cached = widget.vault?.loadJsonList('exercise_sections_cache') ?? const [];
+      if (cached.isNotEmpty && mounted) {
+        setState(() {
+          _sections = ['All', ...cached.map((r) => r['section'].toString())];
+        });
+      }
     }
   }
 
   Future<void> _loadExercises() async {
+    final generation = ++_loadGeneration;
     setState(() {
       _loading = true;
       _errorText = null;
     });
+    final section = _selectedSection;
+    final query = _searchController.text.trim();
     try {
       final rows = await widget.api.fetchExercises(
-        section: _selectedSection,
-        query: _searchController.text.trim(),
+        section: section,
+        query: query,
+        warmup: widget.warmup,
+        cooldown: widget.cooldown,
       );
-      if (!mounted) return;
+      if (!widget.warmup && !widget.cooldown && query.isEmpty) {
+        await widget.vault?.saveJsonList(
+          section == 'All' ? 'exercises_all_cache' : 'exercises_sec_$section',
+          rows,
+        );
+      }
+      if (!mounted || generation != _loadGeneration) return;
       setState(() {
         _exercises = rows;
         _loading = false;
       });
     } on ApiException catch (e) {
-      if (!mounted) return;
+      if (!mounted || generation != _loadGeneration) return;
+      if (e.isNetworkError && widget.vault != null) {
+        var cached = widget.vault!.loadJsonList(
+          section == 'All' ? 'exercises_all_cache' : 'exercises_sec_$section',
+        );
+        if (cached.isEmpty && section != 'All') {
+          cached = widget.vault!.loadJsonList('exercises_all_cache').where((row) {
+            return (row['section'] ?? '').toString() == section;
+          }).toList();
+        }
+        if (query.isNotEmpty) {
+          final q = query.toLowerCase();
+          cached = cached.where((row) {
+            final hay = [row['name'], row['muscleSection'], row['analysis']]
+                .whereType<Object>()
+                .map((x) => x.toString().toLowerCase())
+                .join(' ');
+            return hay.contains(q);
+          }).toList();
+        }
+        if (widget.warmup) cached = cached.where((row) => row['isWarmup'] == true).toList();
+        if (widget.cooldown) cached = cached.where((row) => row['isCooldown'] == true).toList();
+        if (cached.isNotEmpty) {
+          setState(() {
+            _exercises = cached;
+            _errorText = 'Offline mode — showing cached exercises.';
+            _loading = false;
+          });
+          return;
+        }
+      }
       setState(() {
         _errorText = e.message;
         _loading = false;
@@ -125,17 +213,28 @@ class _ExercisesTabState extends State<ExercisesTab> {
     }
   }
 
-  String _cleanSectionLabel(String raw) => raw.replaceFirst(RegExp(r'^\d+\s+'), '');
-
-  String? _buildVideoUrl(String videoPath) {
-    if (videoPath.isEmpty || !videoPath.toLowerCase().endsWith('.mp4')) return null;
-    final stripped = videoPath.startsWith('Exercise Library/')
-        ? videoPath.substring('Exercise Library/'.length)
-        : videoPath;
-    final encoded = stripped.split('/').map(Uri.encodeComponent).join('/');
-    final origin = widget.api.baseUrl.replaceFirst(RegExp(r'/api/v\d+/?$'), '');
-    return '$origin/media/exercises/$encoded';
+  String _deriveJointWarning(String section, String target, Map<String, dynamic> ex) {
+    final customJson = _parseListValues(ex['commonMistakesJson']);
+    if (customJson.isNotEmpty) return customJson.first;
+    final custom = ex['commonMistakes']?.toString().trim();
+    if (custom != null && custom.isNotEmpty) return custom;
+    final hay = '$section $target'.toLowerCase();
+    if (hay.contains('chest') || hay.contains('shoulder')) {
+      return 'anterior shoulder & flared elbows';
+    }
+    if (hay.contains('back') || hay.contains('deadlift')) {
+      return 'lumbar rounding or shrugging upper traps';
+    }
+    if (hay.contains('leg') || hay.contains('glute') || hay.contains('squat')) {
+      return 'knee valgus & heel lift at depth';
+    }
+    if (hay.contains('arm')) {
+      return 'elbow drift & torso swing';
+    }
+    return 'momentum & core brace loss';
   }
+
+  String _cleanSectionLabel(String raw) => raw.replaceFirst(RegExp(r'^\d+\s+'), '');
 
   void _openFeelFeedbackSheet(
     BuildContext context,
@@ -192,7 +291,13 @@ class _ExercisesTabState extends State<ExercisesTab> {
                       runSpacing: 8,
                       children: [
                         ChoiceChip(
-                          label: Text('Target: $target'),
+                          label: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 280),
+                            child: Text(
+                              'Target: $target',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
                           selected: selectedZone == target,
                           selectedColor: ForgeColors.crimsonDeep,
                           labelStyle: TextStyle(
@@ -204,7 +309,13 @@ class _ExercisesTabState extends State<ExercisesTab> {
                           onSelected: (_) => setSheetState(() => selectedZone = target),
                         ),
                         ChoiceChip(
-                          label: Text('Pain/Strain: $warning'),
+                          label: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 280),
+                            child: Text(
+                              'Pain / Red-Flag: $warning',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
                           selected: selectedZone == warning,
                           selectedColor: ForgeColors.danger.withValues(alpha: 0.25),
                           labelStyle: TextStyle(
@@ -231,8 +342,8 @@ class _ExercisesTabState extends State<ExercisesTab> {
                       child: Text(
                         serverCue ??
                             (isWarning
-                                ? 'Joint strain flagged: reduce load by 20%, slow the eccentric tempo, or consult a trainer/clinician if discomfort persists.'
-                                : 'Target muscle activation looks solid. Keep steady control and apply progressive overload when reps feel smooth.'),
+                                ? 'Stop this exercise if you feel sharp pain, numbness, or dizziness. Do not push through joint strain — seek trainer or medical assessment if pain persists.'
+                                : 'Target muscle effort noted. Feeling the muscle work or general fatigue does not confirm ideal technique or readiness to add weight.'),
                         style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
@@ -257,15 +368,12 @@ class _ExercisesTabState extends State<ExercisesTab> {
                             );
                             if (!ctx.mounted) return;
                             setSheetState(() => serverCue = cue);
-                            Future.delayed(const Duration(milliseconds: 900), () {
-                              if (ctx.mounted) Navigator.pop(ctx);
-                            });
                           } on ApiException catch (e) {
                             if (!ctx.mounted) return;
                             setSheetState(() => serverCue = 'Could not save feedback: ${e.message}');
                           }
                         },
-                        child: const Text('Save Feedback & Customize'),
+                        child: Text(serverCue != null ? 'Saved — Tap to Resend' : 'Save Feedback'),
                       ),
                     ),
                   ],
@@ -282,7 +390,7 @@ class _ExercisesTabState extends State<ExercisesTab> {
   Widget build(BuildContext context) {
     return Column(
       children: [
-        Padding(
+        if (!widget.selectionMode) Padding(
           padding: const EdgeInsets.fromLTRB(18, 12, 18, 8),
           child: SizedBox(
             width: double.infinity,
@@ -308,8 +416,10 @@ class _ExercisesTabState extends State<ExercisesTab> {
                       onPressed: () {
                         Navigator.of(context).push(
                           MaterialPageRoute<void>(
-                            builder: (_) =>
-                                ExerciseLibraryScreen(api: widget.api),
+                            builder: (_) => ExerciseLibraryScreen(
+                              api: widget.api,
+                              vault: widget.vault,
+                            ),
                           ),
                         );
                       },
@@ -441,13 +551,15 @@ class _ExercisesTabState extends State<ExercisesTab> {
                         ),
                       ),
                     )
-                  : ListView.builder(
+                   : _visibleExercises.isEmpty
+                   ? const Center(child: Text('No exercises match these filters.'))
+                   : ListView.builder(
                   padding: const EdgeInsets.fromLTRB(18, 4, 18, 24),
                   itemCount: _visibleExercises.length,
                   itemBuilder: (context, index) {
                     final cs = Theme.of(context).colorScheme;
                     final ex = _visibleExercises[index];
-                    final id = (ex['id'] ?? 'ex-$index').toString();
+                     final id = ex['id']?.toString() ?? '';
                     final assetId = (ex['assetId'] ?? '').toString();
                     final thumbAsset = ForgeAssets.exercisePhotoById(assetId);
                     final name = (ex['name'] ?? 'Exercise').toString();
@@ -457,11 +569,28 @@ class _ExercisesTabState extends State<ExercisesTab> {
                     final metaLine = target.toLowerCase() == section.toLowerCase()
                         ? (equipmentLabel.isNotEmpty ? '$section · $equipmentLabel' : section)
                         : '$section · $target';
-                    final warning = 'Lower Back / Joints';
+                    final warning = _deriveJointWarning(section, target, ex);
                     final cue = (ex['analysis'] ?? 'Control eccentric tempo and maintain neutral spine.').toString();
-                    final videoUrl = _buildVideoUrl((ex['videoPath'] ?? '').toString());
+                     final videos = (ex['mediaAssets'] as List? ?? const [])
+                         .whereType<Map<String, dynamic>>()
+                         .where((asset) =>
+                           asset['reviewStatus'] == 'APPROVED' &&
+                           asset['playbackStatus'] == 'VERIFIED' &&
+                           asset['mediaType']?.toString().toUpperCase() == 'VIDEO' &&
+                           asset['mediaId'] is String &&
+                           (asset['mediaId'] as String).isNotEmpty,
+                         ).toList();
 
-                    return Card(
+                     if (widget.selectionMode) {
+                       return ListTile(
+                         title: Text(name),
+                         subtitle: Text(metaLine),
+                         trailing: const Icon(Icons.add_circle_outline),
+                         enabled: id.isNotEmpty,
+                         onTap: () => Navigator.of(context).pop((name: name, id: id)),
+                       );
+                     }
+                     return Card(
                       margin: const EdgeInsets.only(bottom: 12),
                       child: InkWell(
                         borderRadius: BorderRadius.circular(20),
@@ -475,15 +604,16 @@ class _ExercisesTabState extends State<ExercisesTab> {
                             ),
                             builder: (_) => _ExerciseDetailSheet(
                               exerciseId: id,
+                              exerciseData: ex,
                               name: name,
                               section: section,
                               target: target,
                               equipment: equipmentLabel,
                               warning: warning,
                               cue: cue,
-                              videoUrl: videoUrl,
+                               videos: videos,
                               api: widget.api,
-                              onOpenFeelFeedback: () => _openFeelFeedbackSheet(
+                               onOpenFeelFeedback: () => _openFeelFeedbackSheet(
                                 context,
                                 id,
                                 name,
@@ -506,7 +636,7 @@ class _ExercisesTabState extends State<ExercisesTab> {
                                       width: 52,
                                       height: 52,
                                       decoration: BoxDecoration(
-                                        color: videoUrl != null
+                                         color: videos.isNotEmpty
                                             ? ForgeColors.crimsonDeep.withValues(alpha: 0.22)
                                             : cs.surfaceContainerHighest,
                                       ),
@@ -524,7 +654,7 @@ class _ExercisesTabState extends State<ExercisesTab> {
                                             child: Icon(
                                               Icons.play_circle_fill,
                                               size: 26,
-                                              color: videoUrl != null
+                                              color: videos.isNotEmpty
                                                   ? ForgeColors.crimson
                                                   : cs.onSurfaceVariant,
                                             ),
@@ -711,7 +841,7 @@ class _BodyMapFeedbackSelector extends StatelessWidget {
                         const SizedBox(width: 6),
                         Expanded(
                           child: Text(
-                            'Strain Zone: $warningLabel',
+                            'Pain / Red-Flag: $warningLabel',
                             style: TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w700,
@@ -722,6 +852,11 @@ class _BodyMapFeedbackSelector extends StatelessWidget {
                       ],
                     ),
                   ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Muscle effort/fatigue is normal. Sharp pain, numbness, or dizziness is a red flag — stop immediately.',
+                  style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
                 ),
               ],
             ),
@@ -788,25 +923,27 @@ class _AnatomyDiagramPainter extends CustomPainter {
 class _ExerciseDetailSheet extends StatefulWidget {
   const _ExerciseDetailSheet({
     required this.exerciseId,
+    required this.exerciseData,
     required this.name,
     required this.section,
     required this.target,
     required this.equipment,
     required this.warning,
     required this.cue,
-    required this.videoUrl,
+    required this.videos,
     required this.api,
     required this.onOpenFeelFeedback,
   });
 
   final String exerciseId;
+  final Map<String, dynamic> exerciseData;
   final String name;
   final String section;
   final String target;
   final String equipment;
   final String warning;
   final String cue;
-  final String? videoUrl;
+  final List<Map<String, dynamic>> videos;
   final ForgeApiClient api;
   final VoidCallback onOpenFeelFeedback;
 
@@ -818,23 +955,55 @@ class _ExerciseDetailSheetState extends State<_ExerciseDetailSheet> {
   VideoPlayerController? _controller;
   bool _ready = false;
   bool _failed = false;
+  int _videoIndex = 0;
+  int _loadId = 0;
+  double _speed = 1;
+  Map<String, String>? _mediaHeaders;
 
   @override
   void initState() {
     super.initState();
-    if (widget.videoUrl != null) {
-      _controller = VideoPlayerController.networkUrl(Uri.parse(widget.videoUrl!))
-        ..setLooping(true)
-        ..initialize().then((_) {
-          if (!mounted) return;
-          setState(() => _ready = true);
-          _controller?.play();
-        }).catchError((_) {
-          if (!mounted) return;
-          setState(() => _failed = true);
+    if (widget.videos.isNotEmpty) _loadVideo(0);
+  }
+
+  Future<void> _loadVideo(int index) async {
+    final loadId = ++_loadId;
+    final previous = _controller;
+    setState(() {
+      _controller = null;
+      _videoIndex = index;
+      _ready = false;
+      _failed = false;
+    });
+    try {
+      await previous?.dispose();
+      final headers = await widget.api.exerciseMediaHeaders();
+      if (!mounted || loadId != _loadId) return;
+      final asset = widget.videos[index];
+      final player = VideoPlayerController.networkUrl(
+        widget.api.exerciseMediaUri(asset['mediaId'] as String),
+        httpHeaders: headers,
+      );
+      setState(() {
+        _mediaHeaders = headers;
+        _controller = player;
+      });
+      await player.initialize();
+      if (!mounted || loadId != _loadId) return;
+      await player.setLooping(true);
+      if (mounted && loadId == _loadId) {
+        player.addListener(() {
+          if (mounted && loadId == _loadId && player.value.hasError && !_failed) {
+            setState(() => _failed = true);
+          }
         });
-    } else {
-      _failed = true;
+        setState(() {
+          _ready = true;
+          _speed = 1;
+        });
+      }
+    } catch (_) {
+      if (mounted && loadId == _loadId) setState(() => _failed = true);
     }
   }
 
@@ -844,9 +1013,58 @@ class _ExerciseDetailSheetState extends State<_ExerciseDetailSheet> {
     super.dispose();
   }
 
+  void _fullScreen(VideoPlayerController controller) {
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      fullscreenDialog: true,
+      builder: (_) => Scaffold(
+        backgroundColor: Colors.black,
+        appBar: AppBar(title: Text(widget.name)),
+        body: Center(child: AspectRatio(
+          aspectRatio: controller.value.aspectRatio,
+          child: VideoPlayer(controller),
+        )),
+      ),
+    ));
+  }
+
+  List<String> _parseListField(dynamic raw) => _parseListValues(raw);
+
+  String _beginnerDetailSummary() {
+    final primary = (widget.exerciseData['primaryMuscles'] ?? widget.target).toString().trim();
+    final secondary = _parseListField(widget.exerciseData['secondaryMusclesJson']);
+    final stabilizing = _parseListField(widget.exerciseData['stabilizingMusclesJson']);
+    final parts = <String>[
+      if (primary.isNotEmpty) 'Primary: $primary',
+      if (secondary.isNotEmpty) 'Secondary: ${secondary.join(', ')}',
+      if (stabilizing.isNotEmpty) 'Stabilizers: ${stabilizing.join(', ')}',
+    ];
+    return parts.isEmpty ? widget.target : parts.join(' · ');
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final ex = widget.exerciseData;
+    final difficulty = (ex['difficulty'] ?? '').toString().trim();
+    final pattern = (ex['movementPattern'] ?? '').toString().trim();
+    final instructions = _parseListField(ex['instructionsJson']);
+    final mistakes = _parseListField(ex['commonMistakesJson']);
+    final corrective = _parseListField(ex['correctiveCuesJson']);
+
+    final setupText = instructions.isNotEmpty
+        ? instructions.first
+        : 'Set a stable stance, align joints evenly, and brace your core before starting ${widget.target}.';
+    final executionSteps = instructions.length > 1 ? instructions.skip(1).toList() : const <String>[];
+    final executionText = executionSteps.isNotEmpty
+        ? executionSteps.asMap().entries.map((e) => '${e.key + 1}. ${e.value}').join('\n')
+        : widget.cue;
+    final mistakesText = mistakes.isNotEmpty
+        ? mistakes.join(' · ')
+        : 'Using momentum or letting ${widget.warning} compensate instead of ${widget.target}.';
+    final beginnerModText = corrective.isNotEmpty
+        ? corrective.join(' · ')
+        : 'Start with a lighter load or bodyweight variation, slow 3-1-1 tempo, and shorter range of motion while keeping form crisp.';
+
     return SafeArea(
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(20),
@@ -859,19 +1077,35 @@ class _ExerciseDetailSheetState extends State<_ExerciseDetailSheet> {
               style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: cs.onSurface),
             ),
             Text(
-              widget.equipment.isNotEmpty
-                  ? '${widget.section} · ${widget.target} · ${widget.equipment}'
-                  : '${widget.section} · Target: ${widget.target}',
+              [
+                widget.section,
+                widget.target,
+                if (widget.equipment.isNotEmpty) widget.equipment,
+                if (difficulty.isNotEmpty) difficulty,
+                if (pattern.isNotEmpty) pattern,
+              ].join(' · '),
               style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12),
             ),
             const SizedBox(height: 12),
-            ClipRRect(
+             if (widget.videos.length > 1)
+               Wrap(
+                 spacing: 8,
+                 children: [
+                   for (final (index, video) in widget.videos.indexed)
+                     ChoiceChip(
+                       label: Text('${video['cameraAngle'] ?? video['variation'] ?? 'Demo ${index + 1}'}'),
+                       selected: index == _videoIndex,
+                       onSelected: (selected) { if (selected) _loadVideo(index); },
+                     ),
+                 ],
+               ),
+             if (widget.videos.isNotEmpty) ClipRRect(
               borderRadius: BorderRadius.circular(16),
               child: Container(
                 height: 200,
                 width: double.infinity,
                 color: ForgeColors.darkBackground,
-                child: _ready && _controller != null
+                 child: _ready && !_failed && _controller != null
                     ? Stack(
                         alignment: Alignment.center,
                         children: [
@@ -879,49 +1113,67 @@ class _ExerciseDetailSheetState extends State<_ExerciseDetailSheet> {
                             aspectRatio: _controller!.value.aspectRatio,
                             child: VideoPlayer(_controller!),
                           ),
-                          Positioned(
-                            bottom: 8,
-                            right: 8,
-                            child: IconButton.filled(
-                              style: IconButton.styleFrom(backgroundColor: Colors.black54),
-                              icon: Icon(
-                                _controller!.value.isPlaying ? Icons.pause : Icons.play_arrow,
-                                color: ForgeColors.crimson,
-                              ),
-                              onPressed: () {
-                                setState(() {
-                                  _controller!.value.isPlaying
-                                      ? _controller!.pause()
-                                      : _controller!.play();
-                                });
-                              },
-                            ),
-                          ),
                         ],
                       )
-                    : Center(
-                        child: _failed
-                            ? const Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Icon(Icons.play_circle_filled, color: ForgeColors.crimson, size: 42),
-                                  SizedBox(height: 6),
-                                  Text(
-                                    'Demo video preview unavailable offline',
-                                    style: TextStyle(color: Colors.white70, fontSize: 11),
-                                  ),
-                                ],
-                              )
-                            : const CircularProgressIndicator(color: ForgeColors.crimson),
-                      ),
-              ),
-            ),
-            const SizedBox(height: 14),
-            _CueRow(title: 'Setup & Alignment', body: 'Set stable stance and brace core before initiating ${widget.target}.'),
-            _CueRow(title: 'Execution Cue', body: widget.cue),
-            _CueRow(title: 'Breathing', body: 'Inhale under controlled lowering; exhale through the primary press/pull.'),
-            _CueRow(title: 'Common Mistakes', body: 'Using momentum or letting ${widget.warning} compensate instead of ${widget.target}.', isWarning: true),
-            _CueRow(title: 'Progression / Regression', body: 'Regress with lighter load or slower 3-1-1 tempo; progress load only when all reps stay crisp.'),
+                     : Stack(
+                         fit: StackFit.expand,
+                         children: [
+                           if (_mediaHeaders != null && widget.videos[_videoIndex]['thumbnailKey'] is String)
+                             Image.network(
+                               widget.api.exerciseMediaUri(
+                                 widget.videos[_videoIndex]['mediaId'] as String,
+                                 thumbnail: true,
+                               ).toString(),
+                               headers: _mediaHeaders,
+                               fit: BoxFit.contain,
+                               errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                             ),
+                           Center(child: _failed
+                               ? FilledButton.tonal(
+                                   onPressed: () => _loadVideo(_videoIndex),
+                                   child: const Text('Demo unavailable · Retry'),
+                                 )
+                               : const CircularProgressIndicator()),
+                         ],
+                       ),
+             if (_ready && !_failed && _controller != null)
+               ValueListenableBuilder(
+                 valueListenable: _controller!,
+                 builder: (context, value, _) {
+                   final controller = _controller!;
+                   return Wrap(
+                     spacing: 8,
+                     children: [
+                       IconButton(
+                         tooltip: value.isPlaying ? 'Pause demo' : 'Play demo',
+                         icon: Icon(value.isPlaying ? Icons.pause : Icons.play_arrow),
+                         onPressed: () => value.isPlaying ? controller.pause() : controller.play(),
+                       ),
+                       TextButton(
+                         onPressed: () async {
+                           final speed = _speed == 1 ? 0.5 : 1.0;
+                           await controller.setPlaybackSpeed(speed);
+                           if (mounted && identical(controller, _controller)) setState(() => _speed = speed);
+                         },
+                         child: Text(_speed == 1 ? 'Slow motion' : 'Normal speed'),
+                       ),
+                       IconButton(
+                         tooltip: 'Full screen',
+                         icon: const Icon(Icons.fullscreen),
+                         onPressed: () => _fullScreen(controller),
+                       ),
+                     ],
+                   );
+                 },
+               ),
+             const SizedBox(height: 14),
+            _CueRow(title: 'Primary & Secondary Muscles', body: _beginnerDetailSummary()),
+            _CueRow(title: 'Setup & Starting Position', body: setupText),
+            _CueRow(title: 'Execution', body: executionText),
+            _CueRow(title: 'Breathing', body: 'Inhale under controlled lowering; exhale smoothly through the working effort without breath-holding if lightheaded.'),
+            _CueRow(title: 'Common Mistakes', body: mistakesText, isWarning: true),
+            _CueRow(title: 'Beginner Modification', body: beginnerModText),
+            _CueRow(title: 'Alternative & Precautions', body: 'Use a machine, cable, or lighter regression if stability limits form. Stop immediately on sharp pain, numbness, or dizziness and seek qualified guidance.', isWarning: true),
             const SizedBox(height: 14),
             Row(
               children: [

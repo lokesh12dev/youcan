@@ -287,6 +287,105 @@ describe('Private coaching workspace', () => {
     expect(tplList.status).toBe(200);
     expect(tplList.body.length).toBeGreaterThanOrEqual(1);
 
+    // Program Assignment -> Client WorkoutPlan weekday/split normalization + Personal Records in Client 360
+    const assignRes = await request('/space/trainer/programs', trainer.token, {
+      clientId: member.id,
+      name: 'Push Peak Block',
+      splitType: 'Push Day',
+      scheduledWeekdays: ['MON', 'THU'],
+      notes: 'Keep 2 RIR on accessories',
+      exercises: [
+        {
+          exerciseName: 'Barbell Bench Press',
+          targetSets: 3,
+          targetReps: 8,
+          restSeconds: 120,
+          notes: '3-1-1 eccentric pause',
+        },
+      ],
+    });
+    expect(assignRes.status).toBe(201);
+    expect(assignRes.body.plan.splitType).toBe('PUSH');
+
+    const clientPlansRes = await request('/workouts/plans', member.token);
+    expect(clientPlansRes.status).toBe(200);
+    expect(clientPlansRes.body).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: assignRes.body.plan.id,
+          splitType: 'PUSH',
+          scheduledWeekdays: [1, 4],
+          exercises: expect.arrayContaining([
+            expect.objectContaining({
+              exerciseName: 'Barbell Bench Press',
+              notes: '3-1-1 eccentric pause',
+            }),
+          ]),
+        }),
+      ]),
+    );
+
+    // Client completes a workout session -> Trainer Client 360 exposes personalRecords
+    const completedWorkoutRes = await request('/workouts/sessions', member.token, {
+      title: 'Push Peak Block',
+      category: 'PUSH',
+      status: 'COMPLETED',
+      workoutDate: '2026-12-07',
+      startedAt: '2026-12-07T08:00:00.000Z',
+      completedAt: '2026-12-07T08:45:00.000Z',
+      durationSeconds: 2700,
+      exercises: [
+        {
+          exerciseName: 'Barbell Bench Press',
+          sets: [
+            {
+              setNumber: 1,
+              setType: 'WORKING',
+              weightKg: 80,
+              reps: 8,
+              completed: true,
+            },
+          ],
+        },
+      ],
+    });
+    expect(completedWorkoutRes.status).toBe(201);
+
+    const overviewRes = await request(
+      `/space/trainer/clients/${member.id}/overview`,
+      trainer.token,
+    );
+    expect(overviewRes.status).toBe(200);
+    expect(overviewRes.body).not.toHaveProperty('recentFoodSummary');
+    expect(overviewRes.body.personalRecords).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          exerciseName: 'Barbell Bench Press',
+          maxWeightKg: 80,
+        }),
+      ]),
+    );
+
+    // Negative isolation checks on trainer program assign & overview
+    expect(
+      (
+        await request('/space/trainer/programs', member.token, {
+          clientId: member.id,
+          name: 'Self Assign Attempt',
+          splitType: 'PUSH',
+          exercises: [{ exerciseName: 'Push-up', targetSets: 3, targetReps: 10 }],
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await request(
+          `/space/trainer/clients/${member.id}/overview`,
+          otherTrainer.token,
+        )
+      ).status,
+    ).toBe(403);
+
     const delNote = await request(
       `/space/trainer/clients/${member.id}/notes/${createdNote.body.id}`,
       trainer.token,
@@ -295,11 +394,150 @@ describe('Private coaching workspace', () => {
     );
     expect(delNote.status).toBe(200);
 
+    const share = { receiverId: trainer.id, gymId: gym.id, loggedDate: '2026-12-08' };
+    expect((await request('/space/share-food-summary', member.token, share)).status).toBe(400);
+    expect((await request('/space/share-food-summary', member.token, {
+      ...share, loggedDate: '2026-02-31',
+    })).status).toBe(400);
+    expect((await request('/space/share-food-summary', trainer.token, {
+      ...share, receiverId: member.id,
+    })).status).toBe(403);
+    expect((await request('/learn/food-logs', member.token, {
+      loggedDate: share.loggedDate,
+      mealType: 'Lunch', itemName: 'Private food name',
+      calories: 350, proteinGrams: 18,
+    })).status).toBe(201);
+    const overviewPath = `/space/trainer/clients/${member.id}/overview`;
+    const privateOverview = await request(overviewPath, trainer.token);
+    expect(privateOverview.body.sharedDietCards).toEqual([]);
+    expect(privateOverview.body).not.toHaveProperty('recentFoodSummary');
+    const shared = await request('/space/share-food-summary', member.token, share);
+    expect(shared.status).toBe(201);
+    expect(shared.body.type).toBe('FOOD_SUMMARY');
+    expect(shared.body.body).toContain('350 kcal');
+    expect(shared.body.body).not.toContain('Private food name');
+    const repeated = await request('/space/share-food-summary', member.token, share);
+    expect(repeated.status).toBe(201);
+    expect(repeated.body.id).toBe(shared.body.id);
+    expect((await request(overviewPath, trainer.token)).body.sharedDietCards)
+      .toEqual([expect.objectContaining({ id: shared.body.id })]);
+
     await prisma.gymMembership.update({
       where: { id: membership.id }, data: { expiresAt: new Date(0) },
     });
     expect((await request('/space/trainer/roster', trainer.token)).body).toEqual([]);
     expect((await request(path, member.token)).status).toBe(403);
     expect((await request(readPath, member.token, {})).status).toBe(403);
+    expect((await request(overviewPath, trainer.token)).status).toBe(403);
+    expect((await request('/space/share-food-summary', member.token, share)).status).toBe(403);
+    expect((await request(`/space/messages/${shared.body.id}/read`, trainer.token, {})).status).toBe(403);
+  });
+
+  it('lets only the assigned trainer assign a curated diet plan and surfaces it to the client', async () => {
+    const trainer = await createAccount('TRAINER');
+    const otherTrainer = await createAccount('TRAINER');
+    const member = await createAccount('CLIENT');
+    const gym = await prisma.gym.create({
+      data: { name: 'Diet assignment gym', inviteCode: randomUUID() },
+    });
+    await prisma.gymMembership.create({
+      data: { gymId: gym.id, userId: member.id, trainerId: trainer.id },
+    });
+
+    const previousPlan = await prisma.dietPlan.create({
+      data: {
+        title: `Previous plan ${randomUUID()}`,
+        goal: 'MAINTENANCE',
+        dietType: 'VEGETARIAN',
+        dailyCalories: 1600,
+        proteinGrams: 90,
+        carbsGrams: 190,
+        fatsGrams: 45,
+        summary: 'Plan that should be replaced by the trainer assignment.',
+      },
+    });
+    await prisma.dietPlanAssignment.create({
+      data: { userId: member.id, dietPlanId: previousPlan.id, active: true },
+    });
+    const plan = await prisma.dietPlan.create({
+      data: {
+        title: `Trainer diet plan ${randomUUID()}`,
+        goal: 'FAT_LOSS',
+        dietType: 'HIGH_PROTEIN',
+        dailyCalories: 1800,
+        proteinGrams: 120,
+        carbsGrams: 200,
+        fatsGrams: 50,
+        fiberGrams: 30,
+        summary: 'Trainer-assigned plan for the e2e suite.',
+        mealsJson: JSON.stringify([]),
+      },
+    });
+
+    const payload = { clientId: member.id, dietPlanId: plan.id, coachingNote: 'Start on Monday' };
+    expect(
+      (await request('/space/trainer/diet-plans', member.token, payload)).status,
+    ).toBe(403);
+    expect(
+      (await request('/space/trainer/diet-plans', otherTrainer.token, payload)).status,
+    ).toBe(403);
+    expect(
+      (
+        await request('/space/trainer/diet-plans', trainer.token, {
+          clientId: member.id,
+          dietPlanId: 'missing-plan',
+        })
+      ).status,
+    ).toBe(404);
+
+    const assigned = await request('/space/trainer/diet-plans', trainer.token, payload);
+    expect(assigned.status).toBe(201);
+    expect(assigned.body.assignedPlanId).toBe(plan.id);
+    expect(assigned.body.target).toEqual(
+      expect.objectContaining({
+        dailyCalories: 1800,
+        proteinGrams: 120,
+        source: 'TRAINER',
+      }),
+    );
+    expect(assigned.body.inboxMessageId).toEqual(expect.any(String));
+
+    const assignments = await prisma.dietPlanAssignment.findMany({
+      where: { userId: member.id },
+      orderBy: { assignedAt: 'asc' },
+    });
+    const active = assignments.filter((row) => row.active);
+    expect(active).toHaveLength(1);
+    expect(active[0].dietPlanId).toBe(plan.id);
+    expect(active[0].assignedByUserId).toBe(trainer.id);
+    expect(assignments.find((row) => row.id !== active[0].id)?.dietPlanId).toBe(
+      previousPlan.id,
+    );
+
+    const version = await prisma.nutritionTargetVersion.findFirst({
+      where: { userId: member.id },
+      orderBy: { effectiveFrom: 'desc' },
+    });
+    expect(version?.source).toBe('TRAINER');
+    expect(version?.assignedByUserId).toBe(trainer.id);
+    expect(version?.note).toContain(plan.title);
+    expect(version?.note).toContain('Start on Monday');
+
+    const clientPlans = await request('/nutrition/diet-plans', member.token);
+    expect(clientPlans.status).toBe(200);
+    expect(clientPlans.body.active.plan.id).toBe(plan.id);
+
+    const overview = await request(
+      `/space/trainer/clients/${member.id}/overview`,
+      trainer.token,
+    );
+    expect(overview.status).toBe(200);
+    expect(overview.body.activeDietPlan.plan.id).toBe(plan.id);
+
+    const card = await prisma.spaceMessage.findFirst({
+      where: { receiverId: member.id, senderId: trainer.id, type: 'DIET_CARD' },
+      orderBy: { createdAt: 'desc' },
+    });
+    expect(card?.body).toContain(plan.title);
   });
 });

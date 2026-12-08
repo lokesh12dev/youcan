@@ -68,7 +68,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('FORGE FITNESS'), findsOneWidget);
+    expect(find.text('YOUCAN'), findsOneWidget);
     expect(find.text('Welcome back'), findsOneWidget);
     expect(_submit.hitTestable(), findsOneWidget);
     // Unconfigured Apple/Google OAuth buttons must remain hidden from normal users
@@ -155,7 +155,7 @@ void main() {
       );
 
       await _tap(tester, _submit);
-      expect(find.textContaining('Couldn’t reach Forge'), findsOneWidget);
+      expect(find.textContaining('Couldn’t reach YOUCAN'), findsOneWidget);
       expect(find.textContaining('sensitive internals'), findsNothing);
       expect(requests, 2);
       expect(sessions, 0);

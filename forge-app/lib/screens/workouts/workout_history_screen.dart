@@ -73,6 +73,12 @@ class _WorkoutHistoryScreenState extends State<WorkoutHistoryScreen> {
   }
 
   Future<void> _repeatWorkout(WorkoutSessionRecord template) async {
+    if (widget.vault.loadWorkoutDraft(widget.session.userId) != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Finish or discard the active workout before repeating another.')),
+      );
+      return;
+    }
     final cid = widget.sync.generateClientId('workout');
     final clone = WorkoutSessionRecord(
       id: cid,
@@ -89,17 +95,21 @@ class _WorkoutHistoryScreenState extends State<WorkoutHistoryScreen> {
       estimatedCaloriesBurned: 0,
       totalWorkingSets: 0,
       totalVolumeKg: 0,
+      notes: template.notes,
       exercises: template.exercises
           .map((e) => WorkoutExerciseItem(
                 exerciseId: e.exerciseId,
                 exerciseName: e.exerciseName,
-                restSeconds: e.restSeconds,
+                 restSeconds: e.restSeconds,
+                 notes: e.notes,
+                 supersetGroup: e.supersetGroup,
                 sets: e.sets
                     .map((s) => WorkoutSetItem(
                           setNumber: s.setNumber,
                           setType: s.setType,
                           weightKg: s.weightKg,
-                          reps: s.reps,
+                           reps: s.reps,
+                           rpe: s.rpe,
                           completed: false,
                         ))
                     .toList(),

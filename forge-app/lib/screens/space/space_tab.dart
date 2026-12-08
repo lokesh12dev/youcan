@@ -1,12 +1,15 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:socket_io_client/socket_io_client.dart' as io;
 import '../../core/storage/offline_vault.dart';
 import '../../models/user_role.dart';
 import '../../services/api_client.dart';
+import '../../services/native_file_service.dart';
 import '../../theme/forge_theme.dart';
 import '../gyms/find_gym_screen.dart';
+import '../nutrition/share_food_summary_dialog.dart';
 
 class _ConnectThread {
   const _ConnectThread({
@@ -84,6 +87,17 @@ class _SpaceTabState extends State<SpaceTab> {
   @override
   void didUpdateWidget(covariant SpaceTab oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.session?.userId != oldWidget.session?.userId) {
+      _socket?.dispose();
+      _socket = null;
+      _socketConnected = false;
+      _activeThread = null;
+      _messages = const [];
+      _loadOutbox();
+      _loadThreads();
+      _connectSocket();
+      return;
+    }
     if (widget.initialPeerId != null &&
         widget.initialPeerId != oldWidget.initialPeerId) {
       _selectPeerIfPresent(widget.initialPeerId!, widget.initialGymId);
@@ -139,6 +153,10 @@ class _SpaceTabState extends State<SpaceTab> {
         if (!mounted) return;
         setState(() => _socketConnected = true);
         _flushPendingOutbox();
+        final active = _activeThread;
+        if (active != null) {
+          unawaited(_refreshMessagesOnReconnect(active));
+        }
       });
       socket.onDisconnect((_) {
         if (mounted) setState(() => _socketConnected = false);
@@ -172,7 +190,28 @@ class _SpaceTabState extends State<SpaceTab> {
       });
 
       _socket = socket;
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('Space socket connection deferred: $e');
+    }
+  }
+
+  Future<void> _refreshMessagesOnReconnect(_ConnectThread thread) async {
+    try {
+      final list = await widget.api.fetchSpaceMessages(
+        peerId: thread.peerId,
+        gymId: thread.gymId.isEmpty ? null : thread.gymId,
+        limit: 40,
+        search: _searchQuery,
+      );
+      if (!mounted || _activeThread?.peerId != thread.peerId) return;
+      setState(() {
+        _messages = list;
+        _hasMoreEarlier = list.length >= 40;
+      });
+      _markUnreadIncoming(list, thread.peerId);
+    } on ApiException {
+      // Keep current messages until next manual refresh or reconnect.
+    }
   }
 
   void _onIncomingSocketMessage(dynamic payload) {
@@ -361,7 +400,9 @@ class _SpaceTabState extends State<SpaceTab> {
                 if (!mounted) return;
                 setState(() {
                   _messages = _messages
-                      .map((cur) => cur['id']?.toString() == id ? updated : cur)
+                      .map((cur) => cur['id']?.toString() == id
+                          ? {...cur, ...updated}
+                          : cur)
                       .toList();
                 });
               })
@@ -605,7 +646,7 @@ class _SpaceTabState extends State<SpaceTab> {
                 leading: const Icon(Icons.play_circle_outline,
                     color: ForgeColors.crimson),
                 title: const Text('Exercise Demo Card'),
-                subtitle: const Text('Pick from FORGE curated exercise library'),
+                subtitle: const Text('Pick from YOUCAN curated exercise library'),
                 onTap: () {
                   Navigator.of(ctx).pop();
                   _pickAndSendExerciseCard();
@@ -619,14 +660,24 @@ class _SpaceTabState extends State<SpaceTab> {
                   title: const Text('Authorize Daily Nutrition Summary'),
                   subtitle: const Text(
                       'Share today\'s logged macros with your coach'),
-                  onTap: () async {
-                    Navigator.of(ctx).pop();
-                    try {
-                      await widget.api.shareFoodSummary(
-                        receiverId: active.peerId,
-                        gymId: active.gymId.isEmpty ? null : active.gymId,
-                      );
-                      await _loadMessages(active);
+                   onTap: () async {
+                     Navigator.of(ctx).pop();
+                     final date = DateTime.now().toIso8601String().substring(0, 10);
+                     final confirmed = await confirmFoodSummaryShare(
+                       context,
+                       coachName: active.peerName,
+                       date: date,
+                     );
+                     if (!mounted || !confirmed) return;
+                     try {
+                       await widget.api.shareFoodSummary(
+                         receiverId: active.peerId,
+                         gymId: active.gymId.isEmpty ? null : active.gymId,
+                         loggedDate: date,
+                       );
+                       if (mounted && _activeThread == active) {
+                         await _loadMessages(active);
+                       }
                     } catch (e) {
                       if (!mounted) return;
                       ScaffoldMessenger.of(context).showSnackBar(
@@ -649,9 +700,31 @@ class _SpaceTabState extends State<SpaceTab> {
                 ),
               ],
               ListTile(
+                key: const Key('attach-photo'),
+                leading: const Icon(Icons.photo_library_outlined,
+                    color: ForgeColors.crimson),
+                title: const Text('Upload Photo (Meal / Form Check)'),
+                subtitle: const Text('Pick an image from your library'),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  _pickAndUploadNativeAttachment('PHOTO');
+                },
+              ),
+              ListTile(
+                key: const Key('attach-pdf-file'),
+                leading: const Icon(Icons.picture_as_pdf_outlined,
+                    color: ForgeColors.crimson),
+                title: const Text('Upload PDF or Text File'),
+                subtitle: const Text('Pick a file from Files / Drive'),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  _pickAndUploadNativeAttachment('DOCUMENT');
+                },
+              ),
+              ListTile(
                 key: const Key('attach-doc-note'),
                 leading: const Icon(Icons.description_outlined),
-                title: const Text('Upload Coaching Note Document (.txt)'),
+                title: const Text('Write Coaching Note Document (.txt)'),
                 subtitle:
                     const Text('Stores encrypted coaching attachment via server'),
                 onTap: () {
@@ -726,6 +799,33 @@ class _SpaceTabState extends State<SpaceTab> {
     );
   }
 
+  Future<void> _pickAndUploadNativeAttachment(String kind) async {
+    final active = _activeThread;
+    if (active == null) return;
+    final picked = await NativeFileService.pickAttachment(kind: kind);
+    if (picked == null || !mounted) return;
+    try {
+      await widget.api.uploadSpaceAttachment(
+        receiverId: active.peerId,
+        gymId: active.gymId.isEmpty ? null : active.gymId,
+        kind: kind,
+        filename: picked.filename,
+        mimeType: picked.mimeType,
+        contentBase64: base64Encode(picked.bytes),
+        caption: picked.filename,
+        replyToMessageId: _replyTo?['id']?.toString(),
+      );
+      if (!mounted) return;
+      setState(() => _replyTo = null);
+      await _loadMessages(active);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Attachment upload failed: $e')),
+      );
+    }
+  }
+
   Future<void> _openTextDocAttachmentDialog() async {
     final active = _activeThread;
     if (active == null) return;
@@ -766,10 +866,8 @@ class _SpaceTabState extends State<SpaceTab> {
             .where((o) => o['peerId']?.toString() == active.peerId)
             .toList();
 
-    return Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
-      child: Column(
-        children: [
+    return Column(
+      children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(18, 12, 14, 8),
             child: Row(
@@ -779,7 +877,7 @@ class _SpaceTabState extends State<SpaceTab> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Text(
-                        'FORGE Connect',
+                        'YOUCAN Connect',
                         style: TextStyle(
                             fontSize: 23, fontWeight: FontWeight.w800),
                       ),
@@ -934,8 +1032,8 @@ class _SpaceTabState extends State<SpaceTab> {
                                     _error != null
                                         ? 'Coaching workspace status: $_error'
                                         : _isTrainer
-                                            ? 'Once clients are assigned to you at a FORGE partner gym, private coaching threads appear here automatically.'
-                                            : 'Join a FORGE partner gym and pair with a personal trainer to unlock 1-on-1 workout cards, nutrition sharing, and check-ins.',
+                                            ? 'Once clients are assigned to you at a YOUCAN partner gym, private coaching threads appear here automatically.'
+                                            : 'Join a YOUCAN partner gym and pair with a personal trainer to unlock 1-on-1 workout cards, nutrition sharing, and check-ins.',
                                     style: TextStyle(
                                       fontSize: 13.5,
                                       height: 1.45,
@@ -1022,6 +1120,7 @@ class _SpaceTabState extends State<SpaceTab> {
                                       }
                                     }
                                     return _MessageBubble(
+                                      api: widget.api,
                                       msg: msg,
                                       isMine: isMine,
                                       replyPreview: replyPreview,
@@ -1184,23 +1283,34 @@ class _SpaceTabState extends State<SpaceTab> {
             ),
           ],
         ],
-      ),
-    );
+      );
   }
 }
 
 class _MessageBubble extends StatelessWidget {
   const _MessageBubble({
+    required this.api,
     required this.msg,
     required this.isMine,
     required this.onLongPress,
     this.replyPreview,
   });
 
+  final ForgeApiClient api;
   final Map<String, dynamic> msg;
   final bool isMine;
   final String? replyPreview;
   final VoidCallback onLongPress;
+
+  Map<String, dynamic>? _parseMetadata() {
+    final raw = msg['metadataJson']?.toString();
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) return Map<String, dynamic>.from(decoded);
+    } catch (_) {}
+    return null;
+  }
 
   List<String> _parseReactions() {
     final raw = msg['reactionsJson']?.toString();
@@ -1223,6 +1333,12 @@ class _MessageBubble extends StatelessWidget {
     final type = msg['type']?.toString() ?? 'TEXT';
     final isCard = type != 'TEXT';
     final reactions = _parseReactions();
+    final metadata = _parseMetadata();
+    final imageUrl = metadata?['imageUrl']?.toString();
+    final downloadPath = metadata?['downloadPath']?.toString();
+    final attachmentName = metadata?['filename']?.toString();
+    final attachmentBytes = (metadata?['bytes'] as num?)?.toInt();
+    final durationSec = (metadata?['durationSec'] as num?)?.toInt();
     final readAt = msg['readAt'];
     final created = msg['createdAt']?.toString() ?? '';
     final timeDisplay = created.length >= 16 ? created.substring(11, 16) : '';
@@ -1297,6 +1413,24 @@ class _MessageBubble extends StatelessWidget {
                   color: isMine ? Colors.white : cs.onSurface,
                 ),
               ),
+              if (imageUrl != null && imageUrl.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                _SpaceAttachmentPhoto(
+                  api: api,
+                  path: imageUrl,
+                  filename: attachmentName ?? 'photo.jpg',
+                ),
+              ] else if (downloadPath != null && downloadPath.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                _SpaceAttachmentFileChip(
+                  api: api,
+                  path: downloadPath,
+                  filename: attachmentName ?? 'attachment',
+                  bytes: attachmentBytes,
+                  durationSec: durationSec,
+                  isMine: isMine,
+                ),
+              ],
               const SizedBox(height: 6),
               Row(
                 mainAxisSize: MainAxisSize.min,
@@ -1539,6 +1673,179 @@ class _TextDocDialogState extends State<_TextDocDialog> {
           child: const Text('Upload'),
         ),
       ],
+    );
+  }
+}
+
+class _SpaceAttachmentPhoto extends StatefulWidget {
+  const _SpaceAttachmentPhoto({
+    required this.api,
+    required this.path,
+    required this.filename,
+  });
+
+  final ForgeApiClient api;
+  final String path;
+  final String filename;
+
+  @override
+  State<_SpaceAttachmentPhoto> createState() => _SpaceAttachmentPhotoState();
+}
+
+class _SpaceAttachmentPhotoState extends State<_SpaceAttachmentPhoto> {
+  late Future<Uint8List> _bytesFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _bytesFuture = widget.api.downloadSpaceAttachmentBytes(widget.path);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<Uint8List>(
+      future: _bytesFuture,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const SizedBox(
+            height: 120,
+            child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+          );
+        }
+        if (!snapshot.hasData || snapshot.hasError) {
+          return _SpaceAttachmentFileChip(
+            api: widget.api,
+            path: widget.path,
+            filename: widget.filename,
+            isMine: true,
+          );
+        }
+        final bytes = snapshot.data!;
+        return GestureDetector(
+          onTap: () => NativeFileService.saveAndShareBytes(
+            bytes: bytes,
+            filename: widget.filename,
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: Image.memory(
+              bytes,
+              height: 160,
+              width: 240,
+              fit: BoxFit.cover,
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _SpaceAttachmentFileChip extends StatefulWidget {
+  const _SpaceAttachmentFileChip({
+    required this.api,
+    required this.path,
+    required this.filename,
+    required this.isMine,
+    this.bytes,
+    this.durationSec,
+  });
+
+  final ForgeApiClient api;
+  final String path;
+  final String filename;
+  final bool isMine;
+  final int? bytes;
+  final int? durationSec;
+
+  @override
+  State<_SpaceAttachmentFileChip> createState() =>
+      _SpaceAttachmentFileChipState();
+}
+
+class _SpaceAttachmentFileChipState extends State<_SpaceAttachmentFileChip> {
+  bool _downloading = false;
+
+  Future<void> _download() async {
+    setState(() => _downloading = true);
+    try {
+      final bytes = await widget.api.downloadSpaceAttachmentBytes(widget.path);
+      final saved = await NativeFileService.saveAndShareBytes(
+        bytes: bytes,
+        filename: widget.filename,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            saved.shared
+                ? 'Opened ${widget.filename} in share sheet.'
+                : 'Saved ${widget.filename} to ${saved.path}',
+          ),
+        ),
+      );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.message)));
+    } finally {
+      if (mounted) setState(() => _downloading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final sizeLabel = widget.bytes != null
+        ? ' · ${(widget.bytes! / 1024).toStringAsFixed(1)} KB'
+        : '';
+    final durLabel =
+        widget.durationSec != null ? ' · ${widget.durationSec}s' : '';
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.22),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            widget.durationSec != null
+                ? Icons.graphic_eq
+                : Icons.attach_file,
+            size: 16,
+            color: widget.isMine ? Colors.white : ForgeColors.crimson,
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              '${widget.filename}$sizeLabel$durLabel',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12,
+                color: widget.isMine ? Colors.white : cs.onSurface,
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          InkWell(
+            onTap: _downloading ? null : _download,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              child: Text(
+                _downloading ? '...' : 'Open',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                  color: widget.isMine ? Colors.white : ForgeColors.crimson,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

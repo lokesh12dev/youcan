@@ -33,10 +33,13 @@ class _LearnTabState extends State<LearnTab> {
   bool _isFemale = false;
   double _activityFactor = 1.55;
   double _waistCm = 82;
+  double _hipCm = 94;
   double _neckCm = 37;
   double _liftWeight = 60;
   int _liftReps = 8;
+  double _plateTargetKg = 80;
   String _goal = 'Maintain';
+  String? _syncNotice;
 
   String _articleSearch = '';
   String _articleCategory = 'All';
@@ -213,20 +216,39 @@ class _LearnTabState extends State<LearnTab> {
   }
 
   Future<void> _syncFromBackend() async {
+    final vault = widget.sync.vault;
     try {
       final w = await widget.api.fetchLearnList('workouts');
       final a = await widget.api.fetchLearnList('articles');
       final d = await widget.api.fetchLearnList('diet-plans');
       final r = await widget.api.fetchLearnList('recipes');
+      if (w.isNotEmpty) await vault.saveJsonList('learn_workouts_cache', w);
+      if (a.isNotEmpty) await vault.saveJsonList('learn_articles_cache', a);
+      if (d.isNotEmpty) await vault.saveJsonList('learn_diets_cache', d);
+      if (r.isNotEmpty) await vault.saveJsonList('recipes_cache', r);
       if (!mounted) return;
       setState(() {
+        _syncNotice = null;
         if (w.isNotEmpty) _workouts = w;
         if (a.isNotEmpty) _articles = a;
         if (d.isNotEmpty) _diets = d;
         if (r.isNotEmpty) _recipes = r;
       });
-    } on ApiException {
-      // Keep bundled curriculum offline.
+    } on ApiException catch (e) {
+      final cw = vault.loadJsonList('learn_workouts_cache');
+      final ca = vault.loadJsonList('learn_articles_cache');
+      final cd = vault.loadJsonList('learn_diets_cache');
+      final cr = vault.loadJsonList('recipes_cache');
+      if (!mounted) return;
+      setState(() {
+        if (cw.isNotEmpty) _workouts = cw;
+        if (ca.isNotEmpty) _articles = ca;
+        if (cd.isNotEmpty) _diets = cd;
+        if (cr.isNotEmpty) _recipes = cr;
+        _syncNotice = e.isNetworkError
+            ? 'Offline mode — showing built-in & cached library.'
+            : e.message;
+      });
     }
   }
 
@@ -238,9 +260,39 @@ class _LearnTabState extends State<LearnTab> {
       _goal == 'Cut' ? _tdee - 400 : _goal == 'Bulk' ? _tdee + 350 : _tdee;
   double get _estimated1Rm => _liftWeight * (1 + _liftReps / 30);
   double get _bodyFatPct {
+    if (_isFemale) {
+      final diff = math.max(10.0, _waistCm + _hipCm - _neckCm);
+      final bf =
+          495 /
+              (1.29579 -
+                  0.35004 * (math.log(diff) / math.ln10) +
+                  0.22100 * (math.log(_heightCm) / math.ln10)) -
+          450;
+      return bf.clamp(8.0, 50.0);
+    }
     final diff = math.max(10.0, _waistCm - _neckCm);
-    final bf = 495 / (1.0324 - 0.19077 * (math.log(diff) / math.ln10) + 0.15456 * (math.log(_heightCm) / math.ln10)) - 450;
+    final bf =
+        495 /
+            (1.0324 -
+                0.19077 * (math.log(diff) / math.ln10) +
+                0.15456 * (math.log(_heightCm) / math.ln10)) -
+        450;
     return bf.clamp(5.0, 45.0);
+  }
+
+  String _plateBreakdown(double targetKg) {
+    final perSide = math.max(0.0, (targetKg - 20.0) / 2.0);
+    var rem = (perSide * 100).round() / 100.0;
+    const plates = [20.0, 15.0, 10.0, 5.0, 2.5, 1.25];
+    final picked = <String>[];
+    for (final p in plates) {
+      while (rem + 0.001 >= p) {
+        picked.add(p == p.roundToDouble() ? '${p.round()}' : '$p');
+        rem -= p;
+      }
+    }
+    if (picked.isEmpty) return 'Empty 20kg bar';
+    return '${perSide.toStringAsFixed(1)}kg/side (${picked.join('+')})';
   }
 
   @override
@@ -273,7 +325,12 @@ class _LearnTabState extends State<LearnTab> {
                 onPressed: () {
                   Navigator.of(context).push(
                     MaterialPageRoute<void>(
-                      builder: (_) => NutritionScreen(api: widget.api),
+                      builder: (_) => NutritionScreen(
+                        api: widget.api,
+                        session: widget.session,
+                        sync: widget.sync,
+                        vault: widget.sync.vault,
+                      ),
                     ),
                   );
                 },
@@ -283,6 +340,14 @@ class _LearnTabState extends State<LearnTab> {
             ],
           ),
         ),
+        if (_syncNotice != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 0, 18, 6),
+            child: Text(
+              _syncNotice!,
+              style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
+            ),
+          ),
         SizedBox(
           height: 44,
           child: ListView.separated(
@@ -748,7 +813,6 @@ class _LearnTabState extends State<LearnTab> {
     final proteinG = (_weightKg * 1.8).round();
     final fatsG = (_targetCalories * 0.25 / 9).round();
     final carbsG = math.max(0, ((_targetCalories - (proteinG * 4) - (fatsG * 9)) / 4).round());
-    final platePerSide = math.max(0, (_estimated1Rm - 20) / 2);
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(18, 4, 18, 24),
@@ -811,6 +875,17 @@ class _LearnTabState extends State<LearnTab> {
                   activeColor: ForgeColors.crimson,
                   onChanged: (v) => setState(() => _neckCm = v),
                 ),
+                if (_isFemale) ...[
+                  Text('Hip circumference: ${_hipCm.round()} cm'),
+                  Slider(
+                    key: const Key('learn-hip-slider'),
+                    value: _hipCm,
+                    min: 70,
+                    max: 140,
+                    activeColor: ForgeColors.crimson,
+                    onChanged: (v) => setState(() => _hipCm = v),
+                  ),
+                ],
                 const SizedBox(height: 6),
                 SegmentedButton<double>(
                   segments: const [
@@ -841,8 +916,13 @@ class _LearnTabState extends State<LearnTab> {
                     _ToolPill(label: 'TDEE', value: '${_tdee.round()} kcal'),
                     _ToolPill(label: 'Target', value: '${_targetCalories.round()} kcal'),
                     _ToolPill(label: 'Macros (P/C/F)', value: '$proteinG/$carbsG/${fatsG}g'),
-                    _ToolPill(label: 'Est. Body Fat', value: '${_bodyFatPct.toStringAsFixed(1)}%'),
+                    _ToolPill(label: 'Est. Body Fat (US Navy)', value: '${_bodyFatPct.toStringAsFixed(1)}%'),
                   ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'US Navy circumference formula is an educational estimate only, not a clinical or DEXA measurement.',
+                  style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant),
                 ),
                 const SizedBox(height: 12),
                 SizedBox(
@@ -856,26 +936,45 @@ class _LearnTabState extends State<LearnTab> {
                     onPressed: () async {
                       final messenger = ScaffoldMessenger.of(context);
                       try {
-                        await widget.sync.queuePreferenceUpdate(
-                          widget.session.userId,
-                          {'weightKg': _weightKg, 'heightCm': _heightCm},
-                        );
                         widget.session.weightKg = _weightKg;
                         widget.session.heightCm = _heightCm;
-                        await widget.api.saveNutritionTargets(
+                        await widget.sync.vault.saveSession(widget.session);
+                        final savedTargets = await widget.sync.saveNutritionTargetsOfflineFirst(
+                          userId: widget.session.userId,
                           dailyCalories: _targetCalories.round(),
                           proteinGrams: proteinG,
                           carbsGrams: carbsG,
                           fatsGrams: fatsG,
                           source: 'CALCULATOR',
                         );
+                        String? prefWarn;
+                        try {
+                          await widget.sync.queuePreferenceUpdate(
+                            widget.session.userId,
+                            {'weightKg': _weightKg, 'heightCm': _heightCm},
+                          );
+                        } on ApiException catch (e) {
+                          prefWarn = e.message;
+                        }
                         if (!mounted) return;
-                        messenger.showSnackBar(
-                          const SnackBar(content: Text('Updated profile measurements and daily calorie targets.')),
-                        );
+                        final offline = savedTargets['syncStatus'] == 'pending';
+                        final msg = prefWarn != null
+                            ? 'Targets saved, profile sync failed: $prefWarn'
+                            : offline
+                                ? 'Targets & measurements saved offline — will sync when online.'
+                                : 'Updated profile measurements and daily calorie targets.';
+                        messenger.showSnackBar(SnackBar(content: Text(msg)));
                       } on ApiException catch (e) {
                         if (!mounted) return;
                         messenger.showSnackBar(SnackBar(content: Text(e.message)));
+                      } catch (e, st) {
+                        debugPrint('LearnTab save targets unexpected error: $e\n$st');
+                        if (!mounted) return;
+                        messenger.showSnackBar(
+                          const SnackBar(
+                            content: Text('Could not save profile measurements and targets.'),
+                          ),
+                        );
                       }
                     },
                     icon: const Icon(Icons.check, size: 18),
@@ -915,6 +1014,16 @@ class _LearnTabState extends State<LearnTab> {
                   activeColor: ForgeColors.crimson,
                   onChanged: (v) => setState(() => _liftReps = v.round()),
                 ),
+                Text('Target Barbell Load: ${_plateTargetKg.toStringAsFixed(1)} kg'),
+                Slider(
+                  key: const Key('learn-plate-target-slider'),
+                  value: _plateTargetKg,
+                  min: 20,
+                  max: 220,
+                  divisions: 80,
+                  activeColor: ForgeColors.crimson,
+                  onChanged: (v) => setState(() => _plateTargetKg = v),
+                ),
                 Container(
                   width: double.infinity,
                   padding: const EdgeInsets.all(12),
@@ -923,7 +1032,7 @@ class _LearnTabState extends State<LearnTab> {
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Text(
-                    'Est. 1RM: ${_estimated1Rm.toStringAsFixed(1)} kg  |  Plate Calc (20kg bar): ${platePerSide.toStringAsFixed(1)} kg per side',
+                    'Est. 1RM: ${_estimated1Rm.toStringAsFixed(1)} kg  |  Plates: ${_plateBreakdown(_plateTargetKg)}',
                     style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12, color: cs.onSurface),
                   ),
                 ),
