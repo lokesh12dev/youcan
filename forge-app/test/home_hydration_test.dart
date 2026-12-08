@@ -7,6 +7,7 @@ import 'package:forge_app/core/storage/offline_vault.dart';
 import 'package:forge_app/core/storage/secure_token_store.dart';
 import 'package:forge_app/core/storage/sync_service.dart';
 import 'package:forge_app/models/user_role.dart';
+import 'package:forge_app/models/workout_models.dart';
 import 'package:forge_app/screens/home/home_tab.dart';
 import 'package:forge_app/services/api_client.dart';
 import 'package:forge_app/theme/forge_theme.dart';
@@ -14,7 +15,9 @@ import 'package:hive_ce/hive.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
-const _date = '2026-12-08';
+// HomeTab defaults to today, so pin the fixtures to the current date key
+// instead of a calendar date that silently expires.
+final _date = WorkoutAnalytics.formatDateKey(DateTime.now());
 const _userId = 'u-home-water';
 
 http.Response _json(Object value, [int status = 200]) =>

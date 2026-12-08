@@ -616,7 +616,15 @@ void main() {
     await tester.pump();
     await tester.pumpAndSettle(const Duration(milliseconds: 50));
 
-    expect(find.text('Repeat yesterday?'), findsOneWidget);
+    // The dialog names the relative day, which depends on today's date.
+    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.textContaining('Repeat '),
+      ),
+      findsOneWidget,
+    );
     await tester.tap(find.text('Add to diary'));
     await tester.pump();
     await tester.pumpAndSettle(const Duration(milliseconds: 50));

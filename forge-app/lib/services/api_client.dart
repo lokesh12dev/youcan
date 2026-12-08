@@ -276,6 +276,27 @@ class ForgeApiClient {
     return List<Map<String, dynamic>>.from(data as List);
   }
 
+  Future<List<Map<String, dynamic>>> fetchExerciseFavorites() async {
+    final headers = await _headers(authenticated: true);
+    final data = await _send(
+      () => _http.get(
+        Uri.parse('$baseUrl/exercises/favorites/mine'),
+        headers: headers,
+      ),
+    );
+    return List<Map<String, dynamic>>.from(data as List);
+  }
+
+  Future<void> setExerciseFavorite(String exerciseId, bool favorite) async {
+    final headers = await _headers(authenticated: true);
+    final uri = Uri.parse('$baseUrl/exercises/$exerciseId/favorite');
+    await _send(
+      () => favorite
+          ? _http.put(uri, headers: headers)
+          : _http.delete(uri, headers: headers),
+    );
+  }
+
   Future<String> submitFeelFeedback({
     required String exerciseId,
     required String feltZone,

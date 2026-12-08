@@ -1,12 +1,14 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Headers,
   HttpException,
   NotFoundException,
   Param,
   Post,
+  Put,
   Query,
   Res,
   StreamableFile,
@@ -132,6 +134,43 @@ export class ExercisesController {
       orderBy: { createdAt: 'desc' },
       take: 50,
     });
+  }
+
+  @Get('favorites/mine')
+  async myFavorites(@CurrentUser() user: AuthenticatedUser) {
+    return this.prisma.exerciseFavorite.findMany({
+      where: { userId: user.userId },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  @Put(':id/favorite')
+  async addFavorite(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+  ) {
+    const ex = await this.prisma.exercise.findUnique({ where: { id } });
+    if (!ex) {
+      throw new NotFoundException('Exercise not found.');
+    }
+    return this.prisma.exerciseFavorite.upsert({
+      where: {
+        userId_exerciseId: { userId: user.userId, exerciseId: id },
+      },
+      update: {},
+      create: { userId: user.userId, exerciseId: id },
+    });
+  }
+
+  @Delete(':id/favorite')
+  async removeFavorite(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+  ) {
+    await this.prisma.exerciseFavorite.deleteMany({
+      where: { userId: user.userId, exerciseId: id },
+    });
+    return { ok: true };
   }
 
   @Get('media/:mediaId/stream')

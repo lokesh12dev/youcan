@@ -97,6 +97,20 @@ http.Response _json(Object value, [int status = 200]) =>
     http.Response(jsonEncode(value), status);
 
 void main() {
+  setUpAll(() {
+    FlutterError.onError = (details) {
+      print('=== FLUTTER RENDER ERROR ===');
+      print(details.exceptionAsString());
+      if (details.stack != null) {
+        print('Stack: ${details.stack}');
+      }
+      if (details.context != null) {
+        print('Context: ${details.context}');
+      }
+      print('=== END FLUTTER ERROR ===');
+    };
+  });
+
   testWidgets('catalogue search picks a serving and logs measured macros',
       (tester) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));
@@ -610,7 +624,22 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 80));
 
-    expect(tester.takeException(), isNull);
+    final exception = tester.takeException();
+    if (exception != null) {
+      print('=== EXCEPTION CAPTURED ===');
+      print('Type: ${exception.runtimeType}');
+      if (exception is FlutterErrorDetails) {
+        print('Exception: ${exception.exception}');
+        print('Stack: ${exception.stack}');
+        print('Library: ${exception.library}');
+        print('Context: ${exception.context}');
+        print('InformationCollector: ${exception.informationCollector}');
+      } else {
+        print(exception.toString());
+      }
+      print('=== END ===');
+    }
+    expect(exception, isNull);
 
     await tester.tap(find.byType(FloatingActionButton));
     await tester.pump();

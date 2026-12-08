@@ -1531,10 +1531,11 @@ class _NutritionScreenState extends State<NutritionScreen> {
             ),
             if (_analytics != null) ...[
               const SizedBox(height: 24),
-              const ForgeSectionHeader('Last 7 days'),
-              _WeekInsight(
-                analytics: _analytics!,
+              _NutritionAnalytics(
+                initialAnalytics: _analytics!,
                 targetCalories: widget.calorieGoal ?? _serverCalorieGoal,
+                api: widget.api,
+                session: widget.session,
               ),
             ],
             if (_plans.isNotEmpty) ...[
@@ -3629,114 +3630,6 @@ class _HydrationCard extends StatelessWidget {
   }
 }
 
-/// Seven-day summary built from `GET /nutrition/analytics`. Unlogged days are
-/// rendered as empty slots and never counted as zero-calorie days.
-class _WeekInsight extends StatelessWidget {
-  const _WeekInsight({required this.analytics, this.targetCalories});
-
-  final Map<String, dynamic> analytics;
-  final int? targetCalories;
-
-  @override
-  Widget build(BuildContext context) {
-    final summary = analytics['summary'] is Map
-        ? Map<String, dynamic>.from(analytics['summary'] as Map)
-        : const <String, dynamic>{};
-    final series = (analytics['series'] as List? ?? const [])
-        .whereType<Map>()
-        .map((row) => Map<String, dynamic>.from(row))
-        .toList(growable: false);
-    final loggedDays = (summary['loggedDays'] as num?)?.toInt() ?? 0;
-    final totalDays = (summary['totalDays'] as num?)?.toInt() ?? series.length;
-    final avgCalories = (summary['avgCalories'] as num?)?.toInt();
-    final avgProtein = (summary['avgProteinGrams'] as num?)?.toInt();
-    final avgWater = (summary['averageWaterMl'] as num?)?.toInt();
-    final within = (summary['daysWithinTarget'] as num?)?.toInt() ?? 0;
-    final streak = (summary['currentStreak'] as num?)?.toInt() ?? 0;
-
-    var maxBar = targetCalories ?? 0;
-    for (final day in series) {
-      final totals = day['totals'] is Map ? day['totals'] as Map : null;
-      final kcal = (totals?['calories'] as num?)?.toInt() ?? 0;
-      if (kcal > maxBar) maxBar = kcal;
-    }
-    if (maxBar <= 0) maxBar = 1;
-
-    return ForgeCard(
-      border: ForgeVisual.hairline.withValues(alpha: 0.6),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            height: 72,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                for (final day in series)
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 3),
-                      child: _DayBar(
-                        day: day,
-                        maxCalories: maxBar,
-                        targetCalories: targetCalories,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              _InsightStat(
-                label: 'Logged',
-                value: '$loggedDays/$totalDays days',
-              ),
-              _InsightStat(
-                label: 'Avg',
-                value: avgCalories == null ? '—' : '$avgCalories kcal',
-              ),
-              _InsightStat(
-                label: 'Within target',
-                value: '$within days',
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              _InsightStat(
-                label: 'Protein avg',
-                value: avgProtein == null ? '—' : '$avgProtein g',
-              ),
-              _InsightStat(
-                label: 'Water avg',
-                value: avgWater == null
-                    ? '—'
-                    : '${(avgWater / 1000).toStringAsFixed(1)} L',
-              ),
-              _InsightStat(label: 'Streak', value: '$streak days'),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Text(
-            loggedDays == 0
-                ? 'No days logged in this window, so nothing is estimated.'
-                : 'Averages use only the $loggedDays logged '
-                    '${loggedDays == 1 ? 'day' : 'days'}. '
-                    'Unlogged days stay empty.',
-            style: ForgeVisual.label.copyWith(
-              color: ForgeVisual.textTertiary,
-              fontSize: 11,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _DayBar extends StatelessWidget {
   const _DayBar({
     required this.day,
@@ -3823,6 +3716,612 @@ class _InsightStat extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Enhanced nutrition analytics with multi-range trends, macro distribution,
+/// and adherence tracking.
+class _NutritionAnalytics extends StatefulWidget {
+  const _NutritionAnalytics({
+    required this.initialAnalytics,
+    required this.targetCalories,
+    required this.api,
+    required this.session,
+  });
+
+  final Map<String, dynamic> initialAnalytics;
+  final int? targetCalories;
+  final ForgeApiClient api;
+  final ForgeSession? session;
+
+  @override
+  State<_NutritionAnalytics> createState() => _NutritionAnalyticsState();
+}
+
+class _NutritionAnalyticsState extends State<_NutritionAnalytics> {
+  late Map<String, dynamic> _analytics;
+  int _selectedDays = 7;
+  bool _loading = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _analytics = widget.initialAnalytics;
+  }
+
+  Future<void> _loadAnalytics(int days) async {
+    if (_loading) return;
+    setState(() {
+      _loading = true;
+      _error = null;
+      _selectedDays = days;
+    });
+    try {
+      final userId = widget.session?.userId;
+      if (userId == null || userId.isEmpty) {
+        throw StateError('No signed-in user.');
+      }
+      final data = await widget.api.fetchNutritionAnalytics(days: days);
+      if (!mounted) return;
+      setState(() {
+        _analytics = data;
+        _loading = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = 'Could not load analytics: $error';
+        _loading = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final summary = _analytics['summary'] is Map
+        ? Map<String, dynamic>.from(_analytics['summary'] as Map)
+        : const <String, dynamic>{};
+    final series = (_analytics['series'] as List? ?? const [])
+        .whereType<Map>()
+        .map((row) => Map<String, dynamic>.from(row))
+        .toList(growable: false);
+    final loggedDays = (summary['loggedDays'] as num?)?.toInt() ?? 0;
+    final totalDays = (summary['totalDays'] as num?)?.toInt() ?? series.length;
+    final avgCalories = (summary['avgCalories'] as num?)?.toInt();
+    final avgProtein = (summary['avgProteinGrams'] as num?)?.toInt();
+    final avgCarbs = (summary['avgCarbsGrams'] as num?)?.toInt();
+    final avgFats = (summary['avgFatsGrams'] as num?)?.toInt();
+    final avgWater = (summary['averageWaterMl'] as num?)?.toInt();
+    final within = (summary['daysWithinTarget'] as num?)?.toInt() ?? 0;
+    final streak = (summary['currentStreak'] as num?)?.toInt() ?? 0;
+    final longestStreak = (summary['longestStreak'] as num?)?.toInt() ?? 0;
+
+    // Calculate macro totals for distribution
+    int totalProtein = 0, totalCarbs = 0, totalFats = 0;
+    for (final day in series) {
+      if (day['logged'] == true) {
+        final totals = day['totals'] is Map ? day['totals'] as Map : null;
+        totalProtein += (totals?['proteinGrams'] as num?)?.toInt() ?? 0;
+        totalCarbs += (totals?['carbsGrams'] as num?)?.toInt() ?? 0;
+        totalFats += (totals?['fatsGrams'] as num?)?.toInt() ?? 0;
+      }
+    }
+    final totalMacros = totalProtein + totalCarbs + totalFats;
+    final proteinPct = totalMacros > 0 ? (totalProtein * 4 / (totalProtein * 4 + totalCarbs * 4 + totalFats * 9) * 100).round() : 0;
+    final carbsPct = totalMacros > 0 ? (totalCarbs * 4 / (totalProtein * 4 + totalCarbs * 4 + totalFats * 9) * 100).round() : 0;
+    final fatsPct = totalMacros > 0 ? (totalFats * 9 / (totalProtein * 4 + totalCarbs * 4 + totalFats * 9) * 100).round() : 0;
+
+    var maxBar = widget.targetCalories ?? 0;
+    for (final day in series) {
+      final totals = day['totals'] is Map ? day['totals'] as Map : null;
+      final kcal = (totals?['calories'] as num?)?.toInt() ?? 0;
+      if (kcal > maxBar) maxBar = kcal;
+    }
+    if (maxBar <= 0) maxBar = 1;
+
+    return ForgeCard(
+      border: ForgeVisual.hairline.withValues(alpha: 0.6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Header with range selector
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Nutrition analytics',
+                  style: ForgeVisual.headline.copyWith(fontSize: 16),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const SizedBox(width: 8),
+              _RangeSelector(
+                selectedDays: _selectedDays,
+                onChanged: (days) => _loadAnalytics(days),
+                loading: _loading,
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+
+          // Calorie trend chart
+          SizedBox(
+            height: 80,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                for (final day in series)
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 3),
+                      child: _DayBar(
+                        day: day,
+                        maxCalories: maxBar,
+                        targetCalories: widget.targetCalories,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+
+          // Key stats row 1
+          Row(
+            children: [
+              _InsightStat(
+                label: 'Logged',
+                value: '$loggedDays/$totalDays days',
+              ),
+              _InsightStat(
+                label: 'Avg calories',
+                value: avgCalories == null ? '—' : '$avgCalories kcal',
+              ),
+              _InsightStat(
+                label: 'Within ±10%',
+                value: '$within days',
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+
+          // Key stats row 2
+          Row(
+            children: [
+              _InsightStat(
+                label: 'Protein avg',
+                value: avgProtein == null ? '—' : '$avgProtein g',
+              ),
+              _InsightStat(
+                label: 'Carbs avg',
+                value: avgCarbs == null ? '—' : '$avgCarbs g',
+              ),
+              _InsightStat(
+                label: 'Fats avg',
+                value: avgFats == null ? '—' : '$avgFats g',
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+
+          // Key stats row 3
+          Row(
+            children: [
+              _InsightStat(
+                label: 'Water avg',
+                value: avgWater == null
+                    ? '—'
+                    : '${(avgWater / 1000).toStringAsFixed(1)} L',
+              ),
+              _InsightStat(label: 'Streak', value: '$streak days'),
+              _InsightStat(label: 'Best streak', value: '$longestStreak days'),
+            ],
+          ),
+
+          // Macro distribution
+          if (totalMacros > 0) ...[
+            const SizedBox(height: 16),
+            const Divider(),
+            const SizedBox(height: 12),
+            Text(
+              'Macro distribution',
+              style: ForgeVisual.label.copyWith(
+                fontWeight: FontWeight.w600,
+                fontSize: 12,
+              ),
+            ),
+            const SizedBox(height: 10),
+            _MacroDistributionBar(
+              proteinPct: proteinPct,
+              carbsPct: carbsPct,
+              fatsPct: fatsPct,
+              proteinGrams: totalProtein,
+              carbsGrams: totalCarbs,
+              fatsGrams: totalFats,
+            ),
+          ],
+
+          // Adherence breakdown
+          if (widget.targetCalories != null && widget.targetCalories! > 0 && loggedDays > 0) ...[
+            const SizedBox(height: 16),
+            const Divider(),
+            const SizedBox(height: 12),
+            Text(
+              'Adherence to ${widget.targetCalories} kcal target',
+              style: ForgeVisual.label.copyWith(
+                fontWeight: FontWeight.w600,
+                fontSize: 12,
+              ),
+            ),
+            const SizedBox(height: 10),
+            _AdherenceBreakdown(
+              series: series,
+              targetCalories: widget.targetCalories!,
+            ),
+          ],
+
+          const SizedBox(height: 12),
+          Text(
+            loggedDays == 0
+                ? 'No days logged in this window, so nothing is estimated.'
+                : 'Averages use only the $loggedDays logged '
+                    '${loggedDays == 1 ? 'day' : 'days'}. '
+                    'Unlogged days stay empty.',
+            style: ForgeVisual.label.copyWith(
+              color: ForgeVisual.textTertiary,
+              fontSize: 11,
+            ),
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 12),
+            Text(_error!, style: ForgeVisual.overline.copyWith(color: ForgeVisual.terracotta)),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _RangeSelector extends StatelessWidget {
+  const _RangeSelector({
+    required this.selectedDays,
+    required this.onChanged,
+    this.loading = false,
+  });
+
+  final int selectedDays;
+  final ValueChanged<int> onChanged;
+  final bool loading;
+
+  @override
+  Widget build(BuildContext context) {
+    return SegmentedButton<int>(
+        segments: const [
+          ButtonSegment(value: 7, label: Text('7', style: TextStyle(fontSize: 8.5))),
+          ButtonSegment(value: 30, label: Text('30', style: TextStyle(fontSize: 8.5))),
+          ButtonSegment(value: 90, label: Text('90', style: TextStyle(fontSize: 8.5))),
+        ],
+        selected: {selectedDays},
+        onSelectionChanged: loading
+            ? null
+            : (selection) => onChanged(selection.first),
+        style: ButtonStyle(
+          visualDensity: VisualDensity.compact,
+          padding: WidgetStateProperty.all(const EdgeInsets.symmetric(horizontal: 2, vertical: 1)),
+          minimumSize: WidgetStateProperty.all(const Size(0, 20)),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+    );
+  }
+}
+
+class _MacroDistributionBar extends StatelessWidget {
+  const _MacroDistributionBar({
+    required this.proteinPct,
+    required this.carbsPct,
+    required this.fatsPct,
+    required this.proteinGrams,
+    required this.carbsGrams,
+    required this.fatsGrams,
+  });
+
+  final int proteinPct;
+  final int carbsPct;
+  final int fatsPct;
+  final int proteinGrams;
+  final int carbsGrams;
+  final int fatsGrams;
+
+  @override
+  Widget build(BuildContext context) {
+    // Ensure percentages add up to 100 and handle edge cases
+    int pPct = proteinPct;
+    int cPct = carbsPct;
+    int fPct = fatsPct;
+    final sum = pPct + cPct + fPct;
+    if (sum == 0) {
+      // All zero, show equal split
+      pPct = cPct = fPct = 1;
+    } else if (sum != 100) {
+      // Normalize to 100
+      pPct = ((pPct / sum) * 100).round();
+      cPct = ((cPct / sum) * 100).round();
+      fPct = 100 - pPct - cPct;
+    }
+    // Ensure minimum 1 for non-zero values to render
+    if (proteinPct > 0 && pPct == 0) pPct = 1;
+    if (carbsPct > 0 && cPct == 0) cPct = 1;
+    if (fatsPct > 0 && fPct == 0) fPct = 1;
+
+    return Column(
+      children: [
+        // Stacked bar
+        LayoutBuilder(
+          builder: (context, constraints) {
+            return ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: constraints.maxWidth),
+              child: Container(
+                height: 20,
+                decoration: BoxDecoration(
+                  color: ForgeVisual.surface,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      flex: pPct,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: ForgeVisual.mossAccent,
+                          borderRadius: BorderRadius.horizontal(
+                            left: Radius.circular(pPct > 0 ? 10 : 0),
+                          ),
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      flex: cPct,
+                      child: Container(
+                        color: ForgeVisual.lime,
+                      ),
+                    ),
+                    Expanded(
+                      flex: fPct,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: ForgeVisual.terracotta,
+                          borderRadius: BorderRadius.horizontal(
+                            right: Radius.circular(fPct > 0 ? 10 : 0),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+        const SizedBox(height: 8),
+        // Legend
+        Wrap(
+          spacing: 12,
+          runSpacing: 4,
+          children: [
+            _MacroLegendItem(
+              color: ForgeVisual.mossAccent,
+              label: 'Protein',
+              value: '$proteinPct% · ${proteinGrams}g',
+            ),
+            _MacroLegendItem(
+              color: ForgeVisual.lime,
+              label: 'Carbs',
+              value: '$carbsPct% · ${carbsGrams}g',
+            ),
+            _MacroLegendItem(
+              color: ForgeVisual.terracotta,
+              label: 'Fats',
+              value: '$fatsPct% · ${fatsGrams}g',
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _MacroLegendItem extends StatelessWidget {
+  const _MacroLegendItem({
+    required this.color,
+    required this.label,
+    required this.value,
+  });
+
+  final Color color;
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 130),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 10,
+            height: 10,
+            decoration: BoxDecoration(
+              color: color,
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+          const SizedBox(width: 4),
+          Flexible(
+            child: Text(
+              '$label: ',
+              style: ForgeVisual.label.copyWith(
+                color: ForgeVisual.textSecondary,
+                fontSize: 10.5,
+              ),
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          Flexible(
+            child: Text(
+              value,
+              style: ForgeVisual.label.copyWith(
+                color: ForgeVisual.textPrimary,
+                fontSize: 10.5,
+                fontWeight: FontWeight.w600,
+              ),
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AdherenceBreakdown extends StatelessWidget {
+  const _AdherenceBreakdown({
+    required this.series,
+    required this.targetCalories,
+  });
+
+  final List<Map<String, dynamic>> series;
+  final int targetCalories;
+
+  @override
+  Widget build(BuildContext context) {
+    final loggedDays = series.where((d) => d['logged'] == true).toList();
+    if (loggedDays.isEmpty) {
+      return Text(
+        'No logged days to analyze.',
+        style: ForgeVisual.label.copyWith(color: ForgeVisual.textTertiary, fontSize: 11),
+      );
+    }
+
+    int under = 0, within = 0, over = 0;
+    for (final day in loggedDays) {
+      final totals = day['totals'] is Map ? day['totals'] as Map : null;
+      final kcal = (totals?['calories'] as num?)?.toInt() ?? 0;
+      if (kcal < targetCalories * 0.9) {
+        under++;
+      } else if (kcal > targetCalories * 1.1) {
+        over++;
+      } else {
+        within++;
+      }
+    }
+    final total = loggedDays.length;
+
+    return Column(
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: _AdherenceBar(
+                label: 'Under',
+                count: under,
+                total: total,
+                color: ForgeVisual.blue,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _AdherenceBar(
+                label: 'On target',
+                count: within,
+                total: total,
+                color: ForgeVisual.mossAccent,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _AdherenceBar(
+                label: 'Over',
+                count: over,
+                total: total,
+                color: ForgeVisual.terracotta,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 12,
+          runSpacing: 4,
+          children: [
+            Text(
+              'Under: $under day${under == 1 ? '' : 's'} (${((under / total) * 100).round()}%)',
+              style: ForgeVisual.label.copyWith(color: ForgeVisual.blue, fontSize: 10.5),
+            ),
+            Text(
+              'On target: $within day${within == 1 ? '' : 's'} (${((within / total) * 100).round()}%)',
+              style: ForgeVisual.label.copyWith(color: ForgeVisual.mossAccent, fontSize: 10.5),
+            ),
+            Text(
+              'Over: $over day${over == 1 ? '' : 's'} (${((over / total) * 100).round()}%)',
+              style: ForgeVisual.label.copyWith(color: ForgeVisual.terracotta, fontSize: 10.5),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _AdherenceBar extends StatelessWidget {
+  const _AdherenceBar({
+    required this.label,
+    required this.count,
+    required this.total,
+    required this.color,
+  });
+
+  final String label;
+  final int count;
+  final int total;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final pct = total > 0 ? count / total : 0.0;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          height: 14,
+          decoration: BoxDecoration(
+            color: ForgeVisual.surface,
+            borderRadius: BorderRadius.circular(6),
+          ),
+          child: FractionallySizedBox(
+            alignment: Alignment.centerLeft,
+            widthFactor: pct.clamp(0.0, 1.0),
+            child: Container(
+              decoration: BoxDecoration(
+                color: color,
+                borderRadius: BorderRadius.circular(6),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 3),
+        Text(
+          '$label: $count',
+          style: ForgeVisual.overline.copyWith(
+            color: ForgeVisual.textSecondary,
+            fontSize: 9.5,
+          ),
+          overflow: TextOverflow.ellipsis,
+        ),
+      ],
     );
   }
 }
@@ -5119,6 +5618,157 @@ class _PlanActionsState extends State<_PlanActions> {
     }
   }
 
+  Future<void> _addAllMealsToDiary() async {
+    if (_busy || widget.assignBusy) return;
+    final userId = widget.session?.userId ?? '';
+    final planId = widget.plan['id']?.toString() ?? '';
+    final planTitle = widget.plan['title']?.toString() ?? 'Diet plan';
+    final vault = widget.vault;
+    final sync = widget.sync;
+
+    if (userId.isEmpty || planId.isEmpty) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please sign in to add meals to your diary.')),
+      );
+      return;
+    }
+
+    final meals = (widget.plan['meals'] as List? ?? const [])
+        .whereType<Map>()
+        .map((row) => Map<String, dynamic>.from(row))
+        .toList(growable: false);
+
+    if (meals.isEmpty) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('This plan has no meals to add.')),
+      );
+      return;
+    }
+
+    final today = _isoDate(DateTime.now());
+    final startDate = widget.dateKey ?? today;
+
+    // Check for already logged meals in the date range
+    final daysToLog = 7; // Log for a week
+    bool hasAnyLogged = false;
+    for (int dayOffset = 0; dayOffset < daysToLog; dayOffset++) {
+      final date = addDays(startDate, dayOffset);
+      final existing = vault?.loadFoodLogs(userId, date) ?? const [];
+      for (final meal in meals) {
+        final mutationId = 'plan-meal-${const Uuid().v5(Namespace.url.value, jsonEncode([
+          'youcan-diet-plan-meal', userId, planId, date, meals.indexOf(meal),
+        ]))}';
+        final alreadyLogged = existing.any((row) => row['clientId'] == mutationId);
+        if (alreadyLogged) {
+          hasAnyLogged = true;
+          break;
+        }
+      }
+      if (hasAnyLogged) break;
+    }
+
+    if (hasAnyLogged && mounted) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Some meals already logged'),
+          content: const Text(
+            'One or more meals from this plan are already in your diary for the '
+            'selected week. Do you want to continue and add the remaining meals?',
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Continue')),
+          ],
+        ),
+      );
+      if (confirmed != true) return;
+    }
+
+    setState(() => _busy = true);
+    int loggedCount = 0;
+    try {
+      for (int dayOffset = 0; dayOffset < daysToLog; dayOffset++) {
+        final date = addDays(startDate, dayOffset);
+        for (final (mealIndex, meal) in meals.indexed) {
+          final mealName = meal['meal']?.toString() ?? 'Meal';
+          final items = (meal['items'] as List? ?? const []).whereType<String>().toList();
+          if (items.isEmpty) continue;
+
+          // Search for each food item in the catalogue
+          final weighedFoods = <WeighedFood>[];
+          for (final itemName in items) {
+            final searchResult = await widget.api.searchNutritionFoods(query: itemName, limit: 1);
+            final results = (searchResult['items'] as List? ?? const [])
+                .whereType<Map<String, dynamic>>()
+                .toList();
+            if (results.isNotEmpty) {
+              final food = results.first;
+              final defaultServing = (food['servings'] as List? ?? const [])
+                  .whereType<Map<String, dynamic>>()
+                  .firstWhere((s) => s['isDefault'] == true, orElse: () => (food['servings'] as List).first);
+              final grams = (defaultServing['gramsEquivalent'] as num?)?.toDouble() ?? 100;
+              weighedFoods.add(WeighedFood(food, grams));
+            }
+          }
+
+          if (weighedFoods.isEmpty) continue;
+
+          final mealKey = const Uuid().v5(Namespace.url.value, jsonEncode([
+            'youcan-diet-plan-meal', userId, planId, date, mealIndex,
+          ]));
+          final mutationId = 'plan-meal-$mealKey';
+
+          int? total(String field) {
+            final amounts = weighedFoods.map((food) => food.amount(field)).toList();
+            if (amounts.any((amount) => amount == null)) return null;
+            return amounts.fold<double>(0, (sum, amount) => sum + amount!).round();
+          }
+
+          final calories = total('caloriesPer100');
+          final protein = total('proteinPer100');
+          final carbs = total('carbsPer100');
+          final fats = total('fatsPer100');
+          if (calories == null || protein == null || carbs == null || fats == null) continue;
+
+          final fiber = total('fiberPer100');
+          final itemName = _clip('$planTitle · $mealName', 160);
+          final notes = _clip(weighedFoods.map((food) => '${food.grams} g ${food.name}').join(', '), 500);
+
+          if (sync != null && vault?.isOpen == true) {
+            await sync.logFoodOfflineFirst(
+              userId: userId, loggedDate: date, mealType: mealName, itemName: itemName,
+              calories: calories, proteinGrams: protein, carbsGrams: carbs,
+              fatsGrams: fats, fiberGrams: fiber, source: 'DIET_PLAN', notes: notes,
+              mutationId: mutationId,
+            );
+          } else {
+            await widget.api.logFood(
+              clientId: mutationId, loggedDate: date, mealType: mealName, itemName: itemName,
+              calories: calories, proteinGrams: protein, carbsGrams: carbs,
+              fatsGrams: fats, fiberGrams: fiber, source: 'DIET_PLAN', notes: notes,
+            );
+          }
+          loggedCount++;
+        }
+      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Added $loggedCount meals to your diary for the next 7 days.')),
+      );
+      Navigator.of(context).pop(true);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not add all meals: $error')),
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final plan = widget.plan;
@@ -5146,6 +5796,16 @@ class _PlanActionsState extends State<_PlanActions> {
                     )
                   : const Text('Use this plan'),
             ),
+            if (meals.isNotEmpty)
+              FilledButton.icon(
+                onPressed: _busy || widget.assignBusy ? null : _addAllMealsToDiary,
+                icon: const Icon(Icons.content_copy, size: 18),
+                label: const Text('Add all meals to diary'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: ForgeVisual.lime,
+                  foregroundColor: ForgeVisual.canvas,
+                ),
+              ),
             for (final (index, meal) in meals.indexed)
               OutlinedButton.icon(
                 onPressed: _busy || widget.assignBusy ? null : () => _reviewMeal(meal, index),
@@ -5829,6 +6489,13 @@ String _isoDate(DateTime date) =>
     '${date.year.toString().padLeft(4, '0')}-'
     '${date.month.toString().padLeft(2, '0')}-'
     '${date.day.toString().padLeft(2, '0')}';
+
+String addDays(String dateKey, int days) {
+  final parsed = DateTime.tryParse(dateKey);
+  if (parsed == null) return dateKey;
+  final result = parsed.add(Duration(days: days));
+  return _isoDate(result);
+}
 
 String _previousDateKey(String dateKey) {
   final parsed = DateTime.tryParse(dateKey);

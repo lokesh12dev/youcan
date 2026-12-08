@@ -847,6 +847,7 @@ model User {
   bodyMeasurements            BodyMeasurement[]
   formSessions                FormSession[]
   exerciseFeedback            ExerciseFeedback[]
+  exerciseFavorites           ExerciseFavorite[]
   workoutPlans                WorkoutPlan[]
   workoutSessions             WorkoutSession[]
   ownedOrganizations          Organization[]                 @relation("OrganizationOwner")
@@ -1519,6 +1520,18 @@ model ExerciseFeedback {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, exerciseId])
+}
+
+model ExerciseFavorite {
+  id         String   @id @default(cuid())
+  userId     String
+  exerciseId String
+  createdAt  DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, exerciseId])
+  @@index([userId, createdAt])
 }
 
 model WorkoutProgram {

@@ -206,10 +206,12 @@ class _WorkoutPlansScreenState extends State<WorkoutPlansScreen> {
                       onSelected: (action) async {
                         if (action == 'replace') {
                           final pick = await _chooseExercise();
-                          if (pick != null && ctx.mounted) setSheetState(() {
-                            ex.exerciseName = pick.name;
-                            ex.exerciseId = pick.id;
-                          });
+                          if (pick != null && ctx.mounted) {
+                            setSheetState(() {
+                              ex.exerciseName = pick.name;
+                              ex.exerciseId = pick.id;
+                            });
+                          }
                           return;
                         }
                         setSheetState(() {
@@ -230,9 +232,11 @@ class _WorkoutPlansScreenState extends State<WorkoutPlansScreen> {
                 OutlinedButton.icon(
                   onPressed: saving || exercises.length >= 40 ? null : () async {
                     final pick = await _chooseExercise();
-                    if (pick != null && ctx.mounted) setSheetState(() {
-                      exercises.add(WorkoutPlanExerciseItem(exerciseId: pick.id, exerciseName: pick.name));
-                    });
+                    if (pick != null && ctx.mounted) {
+                      setSheetState(() {
+                        exercises.add(WorkoutPlanExerciseItem(exerciseId: pick.id, exerciseName: pick.name));
+                      });
+                    }
                   },
                   icon: const Icon(Icons.search),
                   label: const Text('Browse exercise library'),
@@ -307,17 +311,23 @@ class _WorkoutPlansScreenState extends State<WorkoutPlansScreen> {
                        });
                        try {
                          await widget.sync.savePlanOfflineFirst(widget.session.userId, plan);
-                         if (ctx.mounted) Navigator.pop(ctx, true);
+                         if (ctx.mounted) {
+                           Navigator.pop(ctx, true);
+                         }
                        } on ApiException catch (failure) {
-                         if (ctx.mounted) setSheetState(() {
-                           saving = false;
-                           error = failure.message;
-                         });
+                         if (ctx.mounted) {
+                           setSheetState(() {
+                             saving = false;
+                             error = failure.message;
+                           });
+                         }
                        } catch (_) {
-                         if (ctx.mounted) setSheetState(() {
-                           saving = false;
-                           error = 'Could not save this routine. Try again.';
-                         });
+                         if (ctx.mounted) {
+                           setSheetState(() {
+                             saving = false;
+                             error = 'Could not save this routine. Try again.';
+                           });
+                         }
                        }
                      },
                      child: Text(saving ? 'Saving…' : 'Save Plan'),

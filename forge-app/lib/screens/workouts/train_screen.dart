@@ -10,6 +10,7 @@ import '../../visual/widgets/forge_scaffold.dart';
 import '../exercises/exercises_tab.dart';
 import 'workout_history_screen.dart';
 import 'workout_plans_screen.dart';
+import 'workout_programs_screen.dart';
 import 'workout_session_screen.dart';
 
 class TrainScreen extends StatefulWidget {
@@ -80,10 +81,27 @@ class _TrainScreenState extends State<TrainScreen> {
     ));
   }
 
-  void _exercises({String section = 'All'}) {
+  void _exercises({
+    String section = 'All',
+    bool warmup = false,
+    bool cooldown = false,
+  }) {
+    final title = warmup
+        ? 'Warm-up'
+        : cooldown
+            ? 'Recovery'
+            : section == 'All'
+                ? 'Exercise library'
+                : 'Mobility';
     _open(Scaffold(
-      appBar: AppBar(title: Text(section == 'All' ? 'Exercise library' : 'Mobility')),
-      body: ExercisesTab(api: widget.api, vault: widget.vault, initialSection: section),
+      appBar: AppBar(title: Text(title)),
+      body: ExercisesTab(
+        api: widget.api,
+        vault: widget.vault,
+        initialSection: section,
+        warmup: warmup,
+        cooldown: cooldown,
+      ),
     ));
   }
 
@@ -174,6 +192,19 @@ class _TrainScreenState extends State<TrainScreen> {
               )),
             ),
             ListTile(
+              leading: const Icon(Icons.auto_awesome_motion),
+              title: const Text('Workout programs'),
+              subtitle: const Text('Curated multi-day plans from the Learn library'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: _opening ? null : () => _open(WorkoutProgramsScreen(
+                session: widget.session,
+                api: widget.api,
+                vault: widget.vault,
+                sync: widget.sync,
+                historicalSessions: workouts,
+              )),
+            ),
+            ListTile(
               leading: const Icon(Icons.history),
               title: const Text('History and personal records'),
               subtitle: const Text('Review and repeat previous sessions'),
@@ -201,6 +232,20 @@ class _TrainScreenState extends State<TrainScreen> {
               subtitle: const Text('Browse mobility movements'),
               trailing: const Icon(Icons.chevron_right),
               onTap: _opening ? null : () => _exercises(section: '08 Mobility'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.self_improvement),
+              title: const Text('Warm-up'),
+              subtitle: const Text('Activation and mobility drills before training'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: _opening ? null : () => _exercises(warmup: true),
+            ),
+            ListTile(
+              leading: const Icon(Icons.spa_outlined),
+              title: const Text('Recovery'),
+              subtitle: const Text('Cool-down, stretching and recovery movements'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: _opening ? null : () => _exercises(cooldown: true),
             ),
           ],
         ),

@@ -76,6 +76,9 @@ class _ExercisesTabState extends State<ExercisesTab> {
   List<Map<String, dynamic>> _exercises = [];
   String _selectedEquipment = 'All';
   int _loadGeneration = 0;
+  final Set<String> _favoriteIds = <String>{};
+  bool _favoritesOnly = false;
+  bool _favoriteBusy = false;
 
   static const _equipmentFilters = <String>[
     'All',
@@ -88,9 +91,14 @@ class _ExercisesTabState extends State<ExercisesTab> {
   ];
 
   List<Map<String, dynamic>> get _visibleExercises {
-    if (_selectedEquipment == 'All') return _exercises;
+    final rows = _favoritesOnly
+        ? _exercises
+            .where((ex) => _favoriteIds.contains(ex['id']?.toString()))
+            .toList()
+        : _exercises;
+    if (_selectedEquipment == 'All') return rows;
     final key = _selectedEquipment.toLowerCase();
-    return _exercises.where((ex) {
+    return rows.where((ex) {
       final hay = [
         ex['equipment'],
         ex['name'],
@@ -118,7 +126,54 @@ class _ExercisesTabState extends State<ExercisesTab> {
   void initState() {
     super.initState();
     _loadSections();
+    _loadFavorites();
     _loadExercises();
+  }
+
+  Future<void> _loadFavorites() async {
+    try {
+      final rows = await widget.api.fetchExerciseFavorites();
+      if (!mounted) return;
+      setState(() {
+        _favoriteIds
+          ..clear()
+          ..addAll(
+            rows
+                .map((row) => row['exerciseId']?.toString() ?? '')
+                .where((id) => id.isNotEmpty),
+          );
+      });
+    } on ApiException {
+      // Favorites are additive; the library stays fully usable without them.
+    }
+  }
+
+  Future<void> _toggleFavorite(String exerciseId) async {
+    if (exerciseId.isEmpty || _favoriteBusy) return;
+    final wasFavorite = _favoriteIds.contains(exerciseId);
+    setState(() {
+      _favoriteBusy = true;
+      if (wasFavorite) {
+        _favoriteIds.remove(exerciseId);
+      } else {
+        _favoriteIds.add(exerciseId);
+      }
+    });
+    try {
+      await widget.api.setExerciseFavorite(exerciseId, !wasFavorite);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        if (wasFavorite) {
+          _favoriteIds.add(exerciseId);
+        } else {
+          _favoriteIds.remove(exerciseId);
+        }
+      });
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    } finally {
+      if (mounted) setState(() => _favoriteBusy = false);
+    }
   }
 
   @override
@@ -154,7 +209,7 @@ class _ExercisesTabState extends State<ExercisesTab> {
       _loading = true;
       _errorText = null;
     });
-    final section = _selectedSection;
+    final section = _favoritesOnly ? 'All' : _selectedSection;
     final query = _searchController.text.trim();
     try {
       final rows = await widget.api.fetchExercises(
@@ -499,12 +554,32 @@ class _ExercisesTabState extends State<ExercisesTab> {
           child: ListView.separated(
             padding: const EdgeInsets.symmetric(horizontal: 18),
             scrollDirection: Axis.horizontal,
-            itemCount: _equipmentFilters.length,
+            itemCount: _equipmentFilters.length + 1,
             separatorBuilder: (_, _) => const SizedBox(width: 6),
             itemBuilder: (_, i) {
-              final eq = _equipmentFilters[i];
-              final selected = _selectedEquipment == eq;
               final cs = Theme.of(context).colorScheme;
+              if (i == 0) {
+                return FilterChip(
+                  avatar: Icon(
+                    _favoritesOnly ? Icons.favorite : Icons.favorite_border,
+                    size: 16,
+                    color: _favoritesOnly ? ForgeColors.crimson : cs.onSurfaceVariant,
+                  ),
+                  label: const Text('Favorites', style: TextStyle(fontSize: 12)),
+                  selected: _favoritesOnly,
+                  selectedColor: ForgeColors.crimsonDeep.withValues(alpha: 0.25),
+                  labelStyle: TextStyle(
+                    color: _favoritesOnly ? ForgeColors.crimson : cs.onSurfaceVariant,
+                    fontWeight: FontWeight.w700,
+                  ),
+                  onSelected: (_) {
+                    setState(() => _favoritesOnly = !_favoritesOnly);
+                    _loadExercises();
+                  },
+                );
+              }
+              final eq = _equipmentFilters[i - 1];
+              final selected = _selectedEquipment == eq;
               return FilterChip(
                 label: Text(eq, style: const TextStyle(fontSize: 12)),
                 selected: selected,
@@ -684,6 +759,20 @@ class _ExercisesTabState extends State<ExercisesTab> {
                                           ),
                                         ),
                                       ],
+                                    ),
+                                  ),
+                                  IconButton(
+                                    tooltip: _favoriteIds.contains(id)
+                                        ? 'Remove from favorites'
+                                        : 'Save to favorites',
+                                    onPressed: id.isEmpty ? null : () => _toggleFavorite(id),
+                                    icon: Icon(
+                                      _favoriteIds.contains(id)
+                                          ? Icons.favorite
+                                          : Icons.favorite_border,
+                                      color: _favoriteIds.contains(id)
+                                          ? ForgeColors.crimson
+                                          : cs.onSurfaceVariant,
                                     ),
                                   ),
                                 ],
@@ -1136,6 +1225,8 @@ class _ExerciseDetailSheetState extends State<_ExerciseDetailSheet> {
                                : const CircularProgressIndicator()),
                          ],
                        ),
+                   ),
+                 ),
              if (_ready && !_failed && _controller != null)
                ValueListenableBuilder(
                  valueListenable: _controller!,
