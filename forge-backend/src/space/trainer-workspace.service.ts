@@ -442,7 +442,7 @@ export class TrainerWorkspaceService {
           where: {
             trainerUserId: trainer.userId,
             scheduledStartAt: { gte: startOfToday },
-            status: { in: ['SCHEDULED', 'CHECKED_IN'] },
+            status: { in: ['SCHEDULED', 'CONFIRMED', 'CHECKED_IN'] },
           },
           include: {
             customer: { select: { id: true, fullName: true } },
@@ -1029,7 +1029,7 @@ export class TrainerWorkspaceService {
     const conflict = await this.prisma.trainingAppointment.findFirst({
       where: {
         trainerUserId: trainer.userId,
-        status: { in: ['SCHEDULED', 'CHECKED_IN'] },
+        status: { in: ['SCHEDULED', 'CONFIRMED', 'CHECKED_IN'] },
         scheduledStartAt: { lt: end },
         scheduledEndAt: { gt: start },
       },

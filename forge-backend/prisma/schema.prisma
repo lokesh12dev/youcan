@@ -456,6 +456,7 @@ enum PtLedgerEntryType {
 
 enum PtAppointmentStatus {
   SCHEDULED
+  CONFIRMED
   CHECKED_IN
   COMPLETED
   CANCELLED_BY_MEMBER

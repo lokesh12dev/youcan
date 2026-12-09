@@ -109,7 +109,7 @@
 | Program Studio (periodized builder, templates, progression, clone) | `PARTIAL` (TrainerProgramStudioScreen exists) | |
 | Nutrition Coaching (assign targets, review diary, annotate, message) | `NOT STARTED` | |
 | Check-ins (scheduled forms, photo compare, notes, history) | `NOT STARTED` | |
-| Appointments (calendar, availability, booking, reminders, video link) | `NOT STARTED` | |
+| Appointments (calendar, availability, booking, reminders, video link) | `PARTIAL` (trainer booking + status lifecycle in Client 360; client confirm/cancel via member portal + Home next-appointment card; `CONFIRMED` state added) | Availability calendars, reminders and video links still deferred |
 | Form Video Review (inbox, scrubber, draw overlay, voice reply, approve) | `PARTIAL` (inbox + session detail + thread feedback; scrubber/draw overlay/voice reply/approve deferred — video storage itself is not configured server-side) | See V6.1 form-review row |
 | **§18 Connected Workflows** | | |
 | Program Assignment (trainer → client, appears in Today, tracks adherence) | `NOT STARTED` | |
@@ -117,7 +117,7 @@
 | Nutrition Targets (trainer assigns, client sees coach banner, override logs) | `PARTIAL` (provenance UI exists) | |
 | Form Review (client submits, trainer reviews, client sees feedback) | `PARTIAL` (submit → inbox → feedback loop implemented; client-side feedback surfacing is the existing thread) | See V6.1 form-review row |
 | Check-ins (trainer schedules, client completes, trainer reviews) | `NOT STARTED` | |
-| Appointments (trainer proposes, client confirms, both calendars) | `NOT STARTED` | |
+| Appointments (trainer proposes, client confirms, both calendars) | `PARTIAL` (`PATCH /member/subscriptions/appointments/:id/respond` CLIENT-only, own-appointment resolved via linked ACTIVE customer, uniform 404; SCHEDULED→CONFIRMED, SCHEDULED/CONFIRMED→CANCELLED_BY_MEMBER with reason; Home + portal actions with honest failure snackbars) | Evidence: backend spec 7/7 (`member-portal-appointment-respond.spec.ts`), widget tests 3/3 at 390×844, tsc clean, migration `20261209120000_add_confirmed_pt_appointment` applied to `forge_dev`, `CONFIRMED` added to all active-status conflict/next lists; trainer notification on member cancel is status-visibility only (no push/thread message yet) |
 | Messaging (threaded, rich cards, attachments, read receipts, push) | `PARTIAL` (SpaceTab exists) | |
 
 ---

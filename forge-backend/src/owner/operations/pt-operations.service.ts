@@ -592,7 +592,7 @@ export class PtOperationsService {
         where: {
           organizationId,
           trainerUserId: dto.trainerUserId,
-          status: { in: ['SCHEDULED', 'CHECKED_IN'] },
+          status: { in: ['SCHEDULED', 'CONFIRMED', 'CHECKED_IN'] },
           scheduledStartAt: { lt: endAt },
           scheduledEndAt: { gt: startAt },
         },
@@ -999,7 +999,7 @@ export class PtOperationsService {
           id: { not: appt.id },
           organizationId,
           trainerUserId: appt.trainerUserId,
-          status: { in: ['SCHEDULED', 'CHECKED_IN'] },
+          status: { in: ['SCHEDULED', 'CONFIRMED', 'CHECKED_IN'] },
           scheduledStartAt: { lt: endAt },
           scheduledEndAt: { gt: startAt },
         },

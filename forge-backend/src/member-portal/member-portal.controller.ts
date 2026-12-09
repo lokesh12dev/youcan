@@ -9,11 +9,13 @@ import {
   Header,
   NotFoundException,
   Param,
+  Patch,
   Post,
   Query,
   Res,
 } from '@nestjs/common';
 import { Response } from 'express';
+import { IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
 import { AuthenticatedUser, CurrentUser, Roles } from '../auth/decorators';
 import { OwnerAuditService } from '../owner/audit/owner-audit.service';
 import { RedeemDocumentAccessDto } from '../owner/communication/communication.dto';
@@ -32,6 +34,16 @@ import {
   MemberRenewalRequestDto,
 } from '../owner/operations/phase4.dto';
 import { PrismaService } from '../prisma/prisma.service';
+
+export class RespondToAppointmentDto {
+  @IsIn(['CONFIRM', 'CANCEL'])
+  action!: 'CONFIRM' | 'CANCEL';
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  reason?: string;
+}
 
 /**
  * Strict Self-Scoped Member Membership Portal (`/api/v1/member/subscriptions`).
@@ -292,7 +304,7 @@ export class MemberPortalController {
     const appointment = await this.prisma.trainingAppointment.findFirst({
       where: {
         customer: activeCustomer,
-        status: { in: ['SCHEDULED', 'CHECKED_IN'] },
+        status: { in: ['SCHEDULED', 'CONFIRMED', 'CHECKED_IN'] },
         scheduledEndAt: { gt: new Date() },
       },
       orderBy: [{ scheduledStartAt: 'asc' }, { id: 'asc' }],
@@ -322,6 +334,104 @@ export class MemberPortalController {
         trainerName: appointment.trainer.name,
         branchName: appointment.branch.name,
       },
+    };
+  }
+
+  @Roles('CLIENT')
+  @Patch('appointments/:id/respond')
+  async respondToAppointment(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') appointmentId: string,
+    @Body() dto: RespondToAppointmentDto,
+  ) {
+    const appointment = await this.prisma.trainingAppointment.findFirst({
+      where: {
+        id: appointmentId,
+        customer: { linkedUserId: user.userId, status: 'ACTIVE' },
+      },
+      select: {
+        id: true,
+        status: true,
+        scheduledStartAt: true,
+        scheduledEndAt: true,
+        trainer: { select: { name: true } },
+        branch: { select: { name: true } },
+      },
+    });
+    // Uniform 404: another member's appointment id must not leak existence.
+    if (!appointment) {
+      throw new NotFoundException('Appointment not found');
+    }
+
+    const now = new Date();
+    if (dto.action === 'CONFIRM') {
+      if (appointment.status === 'CONFIRMED') {
+        return this.toAppointmentResponse(appointment);
+      }
+      if (appointment.status !== 'SCHEDULED') {
+        throw new ConflictException(
+          `Only a scheduled appointment can be confirmed (current status: ${appointment.status}).`,
+        );
+      }
+      const updated = await this.prisma.trainingAppointment.update({
+        where: { id: appointment.id },
+        data: { status: 'CONFIRMED' },
+        select: {
+          id: true,
+          status: true,
+          scheduledStartAt: true,
+          scheduledEndAt: true,
+          trainer: { select: { name: true } },
+          branch: { select: { name: true } },
+        },
+      });
+      return this.toAppointmentResponse(updated);
+    }
+
+    // CANCEL
+    if (appointment.status !== 'SCHEDULED' && appointment.status !== 'CONFIRMED') {
+      throw new ConflictException(
+        `This appointment can no longer be cancelled (current status: ${appointment.status}).`,
+      );
+    }
+    if (appointment.scheduledEndAt <= now) {
+      throw new BadRequestException('This appointment has already ended.');
+    }
+    const reason = dto.reason?.trim() || null;
+    const updated = await this.prisma.trainingAppointment.update({
+      where: { id: appointment.id },
+      data: {
+        status: 'CANCELLED_BY_MEMBER',
+        cancelledAt: now,
+        cancellationReason: reason,
+      },
+      select: {
+        id: true,
+        status: true,
+        scheduledStartAt: true,
+        scheduledEndAt: true,
+        trainer: { select: { name: true } },
+        branch: { select: { name: true } },
+      },
+    });
+    return this.toAppointmentResponse(updated);
+  }
+
+  private toAppointmentResponse(appointment: {
+    id: string;
+    status: string;
+    scheduledStartAt: Date;
+    scheduledEndAt: Date;
+    trainer: { name: string };
+    branch: { name: string };
+  }) {
+    return {
+      id: appointment.id,
+      status: appointment.status,
+      scheduledStartAt: appointment.scheduledStartAt.toISOString(),
+      scheduledEndAt: appointment.scheduledEndAt.toISOString(),
+      trainerName: appointment.trainer.name,
+      branchName: appointment.branch.name,
     };
   }
 

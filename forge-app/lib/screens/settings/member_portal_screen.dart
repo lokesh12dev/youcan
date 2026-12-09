@@ -4,6 +4,7 @@ import '../../features/owner/pocket_finance_ops.dart';
 import '../../services/api_client.dart';
 import '../../services/native_file_service.dart';
 import '../../theme/forge_theme.dart';
+import 'member_appointment_actions.dart';
 
 class MemberPortalScreen extends StatefulWidget {
   const MemberPortalScreen({
@@ -441,7 +442,10 @@ class _MemberPortalScreenState extends State<MemberPortalScreen> {
                          const SizedBox(height: 6),
                          for (final appointment in appointments)
                            Card(
-                             child: ListTile(
+                             child: Column(
+                               crossAxisAlignment: CrossAxisAlignment.stretch,
+                               children: [
+                                 ListTile(
                                title: Text(
                                  '${appointment['trainerName']} · ${appointment['branchName']}',
                                ),
@@ -452,6 +456,7 @@ class _MemberPortalScreenState extends State<MemberPortalScreen> {
                                        '${locale.formatTimeOfDay(TimeOfDay.fromDateTime(start))}',
                                  switch (appointment['status']) {
                                    'SCHEDULED' => 'Scheduled',
+                                   'CONFIRMED' => 'Confirmed',
                                    'CHECKED_IN' => 'Checked in',
                                    'COMPLETED' => 'Completed',
                                    'CANCELLED_BY_MEMBER' => 'Cancelled by member',
@@ -461,6 +466,71 @@ class _MemberPortalScreenState extends State<MemberPortalScreen> {
                                    _ => 'Status unavailable',
                                  },
                                ].join('\n')),
+                                 ),
+                                 if (memberAppointmentActionable(
+                                   Map<String, dynamic>.from(appointment as Map),
+                                 ))
+                                   Padding(
+                                     padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+                                     child: Row(
+                                       children: [
+                                         if (appointment['status'] == 'SCHEDULED')
+                                           Expanded(
+                                             child: OutlinedButton(
+                                               key: Key(
+                                                 'portal-appointment-confirm-${appointment['id']}',
+                                               ),
+                                               onPressed: _busy
+                                                   ? null
+                                                   : () async {
+                                                       setState(() => _busy = true);
+                                                       final changed =
+                                                           await respondToMemberAppointmentWithFeedback(
+                                                         context: context,
+                                                         api: widget.api,
+                                                         appointment: Map<String, dynamic>.from(
+                                                           appointment as Map,
+                                                         ),
+                                                         confirm: true,
+                                                       );
+                                                       if (!mounted) return;
+                                                       setState(() => _busy = false);
+                                                       if (changed) await _load();
+                                                     },
+                                               child: const Text('Confirm'),
+                                             ),
+                                           ),
+                                         if (appointment['status'] == 'SCHEDULED')
+                                           const SizedBox(width: 8),
+                                         Expanded(
+                                           child: OutlinedButton(
+                                             key: Key(
+                                               'portal-appointment-cancel-${appointment['id']}',
+                                             ),
+                                             onPressed: _busy
+                                                 ? null
+                                                 : () async {
+                                                     setState(() => _busy = true);
+                                                     final changed =
+                                                         await respondToMemberAppointmentWithFeedback(
+                                                       context: context,
+                                                       api: widget.api,
+                                                       appointment: Map<String, dynamic>.from(
+                                                         appointment as Map,
+                                                       ),
+                                                       confirm: false,
+                                                     );
+                                                     if (!mounted) return;
+                                                     setState(() => _busy = false);
+                                                     if (changed) await _load();
+                                                   },
+                                             child: const Text('Cancel'),
+                                           ),
+                                         ),
+                                       ],
+                                     ),
+                                   ),
+                               ],
                              ),
                            ),
                          const SizedBox(height: 12),

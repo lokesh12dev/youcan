@@ -9,6 +9,7 @@ import '../../models/workout_models.dart';
 import '../../services/api_client.dart';
 import '../../theme/forge_theme.dart';
 import '../../visual/screens/progress_screen.dart';
+import '../settings/member_appointment_actions.dart';
 import '../settings/member_portal_screen.dart';
 import '../workouts/workout_history_screen.dart';
 import '../workouts/workout_plans_screen.dart';
@@ -49,6 +50,7 @@ class _HomeTabState extends State<HomeTab> {
   bool _waterHasPending = false;
   bool _waterBusy = false;
   bool _appointmentLoading = true;
+  bool _appointmentResponding = false;
   bool _appointmentUnavailable = false;
   bool _membershipLinked = false;
   Map<String, dynamic>? _nextAppointment;
@@ -175,6 +177,21 @@ class _HomeTabState extends State<HomeTab> {
     }
   }
 
+  Future<void> _respondToNextAppointment({required bool confirm}) async {
+    final appointment = _nextAppointment;
+    if (appointment == null || _appointmentResponding) return;
+    setState(() => _appointmentResponding = true);
+    final changed = await respondToMemberAppointmentWithFeedback(
+      context: context,
+      api: widget.api,
+      appointment: appointment,
+      confirm: confirm,
+    );
+    if (!mounted) return;
+    setState(() => _appointmentResponding = false);
+    if (changed) await _loadAppointment();
+  }
+
   Widget _appointmentCard(BuildContext context) {
     if (!_appointmentLoading && !_appointmentUnavailable && !_membershipLinked) {
       return const SizedBox.shrink();
@@ -209,6 +226,39 @@ class _HomeTabState extends State<HomeTab> {
             ),
             const SizedBox(height: 6),
             Text(details),
+            if (_membershipLinked &&
+                !_appointmentLoading &&
+                appointment != null &&
+                memberAppointmentActionable(appointment)) ...[
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  if (appointment['status'] == 'SCHEDULED')
+                    Expanded(
+                      child: OutlinedButton(
+                        key: const Key('home-appointment-confirm-btn'),
+                        onPressed: _appointmentResponding
+                            ? null
+                            : () => _respondToNextAppointment(
+                                confirm: true,
+                              ),
+                        child: const Text('Confirm'),
+                      ),
+                    ),
+                  if (appointment['status'] == 'SCHEDULED')
+                    const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton(
+                      key: const Key('home-appointment-cancel-btn'),
+                      onPressed: _appointmentResponding
+                          ? null
+                          : () => _respondToNextAppointment(confirm: false),
+                      child: const Text('Cancel'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
             if (_appointmentUnavailable && !_appointmentLoading)
               TextButton(onPressed: _loadAppointment, child: const Text('Retry appointments'))
             else if (_membershipLinked && !_appointmentLoading)

@@ -1772,6 +1772,30 @@ class ForgeApiClient {
     return _asMap(data);
   }
 
+  /// Member-side response to a trainer-booked PT appointment.
+  /// [action] is 'CONFIRM' or 'CANCEL'; [reason] is recorded on cancel.
+  Future<Map<String, dynamic>> respondToMemberAppointment(
+    String appointmentId,
+    String action, {
+    String? reason,
+  }) async {
+    final headers = await _headers(authenticated: true);
+    final data = await _send(
+      () => _http.patch(
+        Uri.parse(
+          '$baseUrl/member/subscriptions/appointments/$appointmentId/respond',
+        ),
+        headers: headers,
+        body: jsonEncode({
+          'action': action,
+          if (reason != null && reason.trim().isNotEmpty)
+            'reason': reason.trim(),
+        }),
+      ),
+    );
+    return _asMap(data);
+  }
+
   Future<Map<String, dynamic>> fetchMemberPortalOverview() async {
     final headers = await _headers(authenticated: true);
     final data = await _send(
