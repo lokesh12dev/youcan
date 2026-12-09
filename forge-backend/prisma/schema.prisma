@@ -1773,6 +1773,11 @@ model FormSession {
   totalReps    Int
   avgFormScore Int
   faultsJson   String?
+  videoUrl     String?
+  videoKey     String?
+  videoMimeType String?
+  videoSizeBytes Int?
+  videoDurationSeconds Int?
   createdAt    DateTime @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)

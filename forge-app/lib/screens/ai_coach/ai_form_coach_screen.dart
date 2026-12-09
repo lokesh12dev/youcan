@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import '../../ai_coach/biomechanics.dart';
 import '../../ai_coach/form_analyzer.dart';
 import '../../services/api_client.dart';
@@ -31,6 +33,18 @@ class _AiFormCoachScreenState extends State<AiFormCoachScreen> {
   bool _injectFaultDemo = false;
   double _phaseT = 0;
 
+  // Video recording
+  CameraController? _cameraController;
+  List<CameraDescription> _cameras = [];
+  bool _isRecording = false;
+  String? _recordedVideoPath;
+  bool _cameraInitialized = false;
+  String? _cameraError;
+  bool _showCamera = false;
+
+  // Video picker
+  final ImagePicker _picker = ImagePicker();
+
   @override
   void initState() {
     super.initState();
@@ -38,16 +52,44 @@ class _AiFormCoachScreenState extends State<AiFormCoachScreen> {
     _analyzer = FormAnalyzer(_exercise);
     _currentPose = _generatePoseFrame(0);
     _snapshot = _analyzer.processFrame(_currentPose);
+    _initCamera();
+  }
+
+  Future<void> _initCamera() async {
+    try {
+      _cameras = await availableCameras();
+      if (_cameras.isEmpty) {
+        setState(() => _cameraError = 'No cameras available on this device.');
+        return;
+      }
+      final backCamera = _cameras.firstWhere(
+        (c) => c.lensDirection == CameraLensDirection.back,
+        orElse: () => _cameras.first,
+      );
+      _cameraController = CameraController(
+        backCamera,
+        ResolutionPreset.high,
+        enableAudio: false,
+      );
+      await _cameraController!.initialize();
+      if (!mounted) return;
+      setState(() => _cameraInitialized = true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _cameraError = 'Failed to initialize camera: $e');
+    }
   }
 
   @override
   void dispose() {
     _streamTimer?.cancel();
+    _cameraController?.dispose();
     super.dispose();
   }
 
   void _switchExercise(SupportedFormExercise ex) {
     _streamTimer?.cancel();
+    if (_isRecording) _stopRecording();
     setState(() {
       _isRunning = false;
       _exercise = ex;
@@ -78,8 +120,7 @@ class _AiFormCoachScreenState extends State<AiFormCoachScreen> {
   }
 
   Map<JointId, JointPoint> _generatePoseFrame(double t) {
-    // Smooth sinusoidal rep cycle (0..1..0) to drive real-time biomechanics & skeleton painter
-    final depth = (1 - math.cos(t)) / 2; // 0 = top, 1 = bottom
+    final depth = (1 - math.cos(t)) / 2;
 
     switch (_exercise) {
       case SupportedFormExercise.squat:
@@ -120,6 +161,118 @@ class _AiFormCoachScreenState extends State<AiFormCoachScreen> {
           JointId.leftWrist: JointPoint(0.50, 0.32 - pressUp * 0.22),
           JointId.leftHip: const JointPoint(0.48, 0.60),
         };
+    }
+  }
+
+  Future<void> _toggleCamera() async {
+    if (!_cameraInitialized || _cameraController == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(_cameraError ?? 'Camera not available')),
+      );
+      return;
+    }
+
+    if (_showCamera) {
+      setState(() => _showCamera = false);
+      return;
+    }
+
+    setState(() => _showCamera = true);
+  }
+
+  Future<void> _startRecording() async {
+    if (_cameraController == null || !_cameraController!.value.isInitialized) return;
+    if (_cameraController!.value.isRecordingVideo) return;
+
+    try {
+      await _cameraController!.startVideoRecording();
+      setState(() => _isRecording = true);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to start recording: $e')),
+      );
+    }
+  }
+
+  Future<void> _stopRecording() async {
+    if (_cameraController == null || !_cameraController!.value.isRecordingVideo) return;
+
+    try {
+      final file = await _cameraController!.stopVideoRecording();
+      setState(() {
+        _isRecording = false;
+        _recordedVideoPath = file.path;
+      });
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Video recorded. Tap Upload to analyze.')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to stop recording: $e')),
+      );
+    }
+  }
+
+  Future<void> _pickVideoFromGallery() async {
+    try {
+      final XFile? video = await _picker.pickVideo(
+        source: ImageSource.gallery,
+        maxDuration: const Duration(minutes: 5),
+      );
+      if (video != null) {
+        setState(() => _recordedVideoPath = video.path);
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Video selected. Tap Upload to analyze.')),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to pick video: $e')),
+      );
+    }
+  }
+
+  Future<void> _uploadVideo() async {
+    if (_recordedVideoPath == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No video to upload')),
+      );
+      return;
+    }
+
+    final videoPath = _recordedVideoPath!;
+    setState(() => _recordedVideoPath = null);
+
+    try {
+      final result = await widget.api.uploadFormVideo(
+        exerciseName: _exercise.label,
+        videoPath: videoPath,
+        totalReps: _analyzer.reps > 0 ? _analyzer.reps : null,
+        avgFormScore: _analyzer.avgFormScore > 0 ? _analyzer.avgFormScore : null,
+        faults: _analyzer.faultCounts.isNotEmpty ? _analyzer.faultCounts : null,
+      );
+
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(result['message'] ?? 'Video uploaded successfully')),
+      );
+
+      // Optionally navigate to results screen
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Upload failed: ${e.message}')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Error: $e')),
+      );
     }
   }
 
@@ -252,12 +405,21 @@ class _AiFormCoachScreenState extends State<AiFormCoachScreen> {
       appBar: AppBar(
         backgroundColor: ForgeColors.charcoal,
         foregroundColor: Colors.white,
-        title: const Text('Form Simulator (Stage 8 Pending)', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
+        title: Text(
+          _showCamera ? 'Camera View' : 'Form Simulator',
+          style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
+        ),
         actions: [
-          TextButton(
-            onPressed: _finishAndSaveSet,
-            child: const Text('Finish', style: TextStyle(color: ForgeColors.crimsonGlow, fontWeight: FontWeight.w800)),
+          IconButton(
+            icon: Icon(_showCamera ? Icons.videocam_off : Icons.videocam),
+            onPressed: _toggleCamera,
+            tooltip: _showCamera ? 'Close Camera' : 'Open Camera',
           ),
+          if (!_showCamera)
+            TextButton(
+              onPressed: _finishAndSaveSet,
+              child: const Text('Finish Sim', style: TextStyle(color: ForgeColors.crimsonGlow, fontWeight: FontWeight.w800)),
+            ),
         ],
       ),
       body: Column(
@@ -288,109 +450,275 @@ class _AiFormCoachScreenState extends State<AiFormCoachScreen> {
           ),
           const SizedBox(height: 8),
           Expanded(
-            child: Container(
-              margin: const EdgeInsets.symmetric(horizontal: 14),
-              decoration: BoxDecoration(
-                color: const Color(0xFF1F2022),
-                borderRadius: BorderRadius.circular(24),
-                border: Border.all(
-                  color: hasFault ? ForgeColors.danger : ForgeColors.lime,
-                  width: 2,
-                ),
-              ),
-              child: Stack(
+            child: _showCamera ? _buildCameraView() : _buildSimulatorView(hasFault, snap),
+          ),
+          if (!_showCamera)
+            Padding(
+              padding: const EdgeInsets.all(14),
+              child: Row(
                 children: [
-                  Positioned.fill(
-                    child: CustomPaint(
-                      painter: _SkeletonPainter(
-                        pose: _currentPose,
-                        lineColor: hasFault ? ForgeColors.danger : ForgeColors.lime,
+                  Expanded(
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: _isRunning ? ForgeColors.danger : ForgeColors.crimson,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
                       ),
-                    ),
-                  ),
-                  Positioned(
-                    top: 14,
-                    left: 14,
-                    right: 14,
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        _HudBadge(label: 'REPS', value: '${snap.reps}'),
-                        _HudBadge(label: 'ANGLE', value: '${snap.primaryAngle.round()}°'),
-                        _HudBadge(label: 'SCORE', value: '${snap.avgFormScore}'),
-                      ],
-                    ),
-                  ),
-                  Positioned(
-                    bottom: 14,
-                    left: 14,
-                    right: 14,
-                    child: Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: hasFault ? const Color(0xCC991B1B) : const Color(0xCC161616),
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                      onPressed: _toggleStream,
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Text(
-                            '${_exercise.cameraView} · ${snap.framing.guidance}',
-                            style: const TextStyle(color: Colors.white70, fontSize: 11),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            snap.liveCue,
-                            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 14),
+                          Icon(_isRunning ? Icons.pause : Icons.play_arrow, size: 18),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              _isRunning ? 'Pause Simulator' : 'Start Form Simulator',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontWeight: FontWeight.w800),
+                            ),
                           ),
                         ],
                       ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  OutlinedButton(
+                    style: OutlinedButton.styleFrom(foregroundColor: Colors.white, side: const BorderSide(color: Colors.white24)),
+                    onPressed: () => setState(() => _injectFaultDemo = !_injectFaultDemo),
+                    child: Text(_injectFaultDemo ? 'Fault: ON' : 'Test Fault'),
+                  ),
+                ],
+              ),
+            )
+          else
+            Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                children: [
+                  if (_recordedVideoPath != null) ...[
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: _pickVideoFromGallery,
+                            icon: const Icon(Icons.photo_library),
+                            label: const Text('Pick from Gallery'),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: FilledButton.icon(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: ForgeColors.crimson,
+                              foregroundColor: Colors.white,
+                            ),
+                            onPressed: _uploadVideo,
+                            icon: const Icon(Icons.cloud_upload),
+                            label: const Text('Upload & Analyze'),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: ForgeColors.limeSoft,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.check_circle, color: ForgeColors.lime),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Video ready: ${_recordedVideoPath!.split('/').last}',
+                              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ] else ...[
+                    if (!_isRecording)
+                      FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: ForgeColors.crimson,
+                          foregroundColor: Colors.white,
+                          minimumSize: const Size(double.infinity, 56),
+                        ),
+                        onPressed: _startRecording,
+                        icon: const Icon(Icons.videocam, size: 24),
+                        label: const Text('Start Recording', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                      )
+                    else
+                      FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: ForgeColors.danger,
+                          foregroundColor: Colors.white,
+                          minimumSize: const Size(double.infinity, 56),
+                        ),
+                        onPressed: _stopRecording,
+                        icon: const Icon(Icons.stop, size: 24),
+                        label: const Text('Stop Recording', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                      ),
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                      onPressed: _pickVideoFromGallery,
+                      icon: const Icon(Icons.photo_library),
+                      label: const Text('Or pick from Gallery'),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSimulatorView(bool hasFault, FormAnalysisSnapshot snap) {
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 14),
+      decoration: BoxDecoration(
+        color: const Color(0xFF1F2022),
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(
+          color: hasFault ? ForgeColors.danger : ForgeColors.lime,
+          width: 2,
+        ),
+      ),
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: CustomPaint(
+              painter: _SkeletonPainter(
+                pose: _currentPose,
+                lineColor: hasFault ? ForgeColors.danger : ForgeColors.lime,
+              ),
+            ),
+          ),
+          Positioned(
+            top: 14,
+            left: 14,
+            right: 14,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                _HudBadge(label: 'REPS', value: '${snap.reps}'),
+                _HudBadge(label: 'ANGLE', value: '${snap.primaryAngle.round()}°'),
+                _HudBadge(label: 'SCORE', value: '${snap.avgFormScore}'),
+              ],
+            ),
+          ),
+          Positioned(
+            bottom: 14,
+            left: 14,
+            right: 14,
+            child: Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: hasFault ? const Color(0xCC991B1B) : const Color(0xCC161616),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${_exercise.cameraView} · ${snap.framing.guidance}',
+                    style: const TextStyle(color: Colors.white70, fontSize: 11),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    snap.liveCue,
+                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 14),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCameraView() {
+    if (!_cameraInitialized || _cameraController == null) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.videocam_off, size: 48, color: Colors.white38),
+            const SizedBox(height: 12),
+            Text(
+              _cameraError ?? 'Camera not available',
+              style: const TextStyle(color: Colors.white70),
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: CameraPreview(_cameraController!),
+        ),
+        if (_isRecording)
+          Positioned(
+            top: 20,
+            right: 20,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              decoration: BoxDecoration(
+                color: ForgeColors.danger.withValues(alpha: 0.9),
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.circle, color: Colors.white, size: 10),
+                  SizedBox(width: 6),
+                  Text(
+                    'REC',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 14,
                     ),
                   ),
                 ],
               ),
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.all(14),
-            child: Row(
+        Positioned(
+          bottom: 120,
+          left: 20,
+          right: 20,
+          child: Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Colors.black54,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(
-                  child: FilledButton(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: _isRunning ? ForgeColors.danger : ForgeColors.crimson,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
-                    ),
-                    onPressed: _toggleStream,
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(_isRunning ? Icons.pause : Icons.play_arrow, size: 18),
-                        const SizedBox(width: 6),
-                        Flexible(
-                          child: Text(
-                            _isRunning ? 'Pause Simulator' : 'Start Form Simulator',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontWeight: FontWeight.w800),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+                Text(
+                  '${_exercise.label} · ${_exercise.cameraView}',
+                  style: const TextStyle(color: Colors.white70, fontSize: 12),
                 ),
-                const SizedBox(width: 10),
-                OutlinedButton(
-                  style: OutlinedButton.styleFrom(foregroundColor: Colors.white, side: const BorderSide(color: Colors.white24)),
-                  onPressed: () => setState(() => _injectFaultDemo = !_injectFaultDemo),
-                  child: Text(_injectFaultDemo ? 'Fault: ON' : 'Test Fault'),
+                Text(
+                  _exercise.setupTip,
+                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 14),
                 ),
               ],
             ),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }

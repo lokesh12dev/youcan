@@ -956,6 +956,37 @@ class ForgeApiClient {
     );
   }
 
+  Future<Map<String, dynamic>> uploadFormVideo({
+    required String exerciseName,
+    required String videoPath,
+    int? totalReps,
+    int? avgFormScore,
+    Map<String, int>? faults,
+  }) async {
+    final token = tokenProvider != null ? await tokenProvider!() : null;
+    final headers = <String, String>{};
+    if (token != null && token.isNotEmpty) {
+      headers['Authorization'] = 'Bearer $token';
+    }
+    // Don't set Content-Type for multipart - it's set automatically with boundary
+    final request = http.MultipartRequest(
+      'POST',
+      Uri.parse('$baseUrl/form/sessions/video'),
+    );
+    request.headers.addAll(headers);
+    request.fields['exerciseName'] = exerciseName;
+    if (totalReps != null) request.fields['totalReps'] = '$totalReps';
+    if (avgFormScore != null) request.fields['avgFormScore'] = '$avgFormScore';
+    if (faults != null) request.fields['faultsJson'] = jsonEncode(faults);
+    request.files.add(await http.MultipartFile.fromPath('video', videoPath));
+    final response = await request.send();
+    final responseBody = await response.stream.bytesToString();
+    if (response.statusCode >= 400) {
+      throw ApiException(response.statusCode, 'Upload failed: $responseBody');
+    }
+    return jsonDecode(responseBody) as Map<String, dynamic>;
+  }
+
   Future<List<Map<String, dynamic>>> fetchWorkoutPlans() async {
     final headers = await _headers(authenticated: true);
     final data = await _send(
