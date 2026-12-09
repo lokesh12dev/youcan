@@ -1615,11 +1615,37 @@ class _MealCardContent extends StatelessWidget {
 
   Future<void> _addMealToDiary(BuildContext context) async {
     try {
-      // TODO: Implement adding meal to diary via API
-      // This would call a nutrition diary log endpoint with the meal items
+      final items = (metadata['items'] as List?) ?? const [];
+      final mealType = metadata['mealType']?.toString() ?? 'SNACK';
+      final loggedDate = DateTime.now().toIso8601String().split('T').first;
+
+      // Show loading indicator
       if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Added to food diary')),
+      final messenger = ScaffoldMessenger.of(context);
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Adding meal to diary...'), duration: Duration(seconds: 30)),
+      );
+
+      // Log each item in the meal to the nutrition diary
+      for (final item in items) {
+        final foodId = item['foodId']?.toString() ?? item['source']?.toString();
+        final itemName = item['itemName']?.toString() ?? item['name']?.toString() ?? 'Food';
+        final quantity = (item['quantity'] as num?)?.toDouble() ?? 1.0;
+
+        await api.logNutritionFood(
+          foodId: foodId ?? '',
+          quantity: quantity,
+          mealType: mealType,
+          itemName: itemName,
+          loggedDate: loggedDate,
+          // Note: the API will look up food details by foodId
+        );
+      }
+
+      if (!context.mounted) return;
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Meal added to food diary')),
       );
     } catch (e) {
       if (!context.mounted) return;
@@ -1631,9 +1657,38 @@ class _MealCardContent extends StatelessWidget {
 
   Future<void> _saveAsMealPreset(BuildContext context) async {
     try {
-      // TODO: Implement saving as meal preset via API
+      final items = (metadata['items'] as List?) ?? const [];
+      final name = metadata['mealPresetName']?.toString() ?? 'Shared Meal';
+      final mealType = metadata['mealType']?.toString() ?? 'SNACK';
+
       if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
+      final messenger = ScaffoldMessenger.of(context);
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Saving meal preset...'), duration: Duration(seconds: 30)),
+      );
+
+      final presetItems = items.map((item) => {
+        'itemName': item['itemName']?.toString() ?? item['name']?.toString() ?? 'Food',
+        'calories': (item['calories'] as num?)?.toInt() ?? 0,
+        'proteinGrams': (item['proteinGrams'] as num?)?.toDouble() ?? 0.0,
+        'carbsGrams': (item['carbsGrams'] as num?)?.toDouble() ?? 0.0,
+        'fatsGrams': (item['fatsGrams'] as num?)?.toDouble() ?? 0.0,
+        'fiberGrams': (item['fiberGrams'] as num?)?.toDouble(),
+        'quantity': (item['quantity'] as num?)?.toDouble() ?? 1.0,
+        'servingLabel': item['servingLabel']?.toString(),
+        'source': item['source']?.toString(),
+        'notes': item['notes']?.toString(),
+      }).toList();
+
+      await api.createNutritionMealPreset(
+        name: name,
+        mealType: mealType,
+        items: presetItems,
+      );
+
+      if (!context.mounted) return;
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(
         const SnackBar(content: Text('Saved as meal preset')),
       );
     } catch (e) {
@@ -1823,9 +1878,35 @@ class _RecipeCardContent extends StatelessWidget {
 
   Future<void> _addRecipeToDiary(BuildContext context) async {
     try {
-      // TODO: Implement adding recipe to diary via API
+      final recipeId = metadata['recipeId']?.toString();
+      final servings = (metadata['servings'] as num?)?.toDouble() ?? 1.0;
+      final mealType = metadata['mealType']?.toString() ?? 'SNACK';
+      final loggedDate = DateTime.now().toIso8601String().split('T').first;
+
+      if (recipeId == null || recipeId.isEmpty) {
+        if (!context.mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Recipe ID not available')),
+        );
+        return;
+      }
+
       if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
+      final messenger = ScaffoldMessenger.of(context);
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Adding recipe to diary...'), duration: Duration(seconds: 30)),
+      );
+
+      await api.logNutritionRecipe(
+        recipeId: recipeId,
+        servings: servings,
+        mealType: mealType,
+        loggedDate: loggedDate,
+      );
+
+      if (!context.mounted) return;
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(
         const SnackBar(content: Text('Recipe added to food diary')),
       );
     } catch (e) {
@@ -1838,9 +1919,42 @@ class _RecipeCardContent extends StatelessWidget {
 
   Future<void> _saveRecipe(BuildContext context) async {
     try {
-      // TODO: Implement saving recipe via API
+      final title = metadata['title']?.toString() ?? 'Saved Recipe';
+      final description = metadata['description']?.toString() ?? '';
+      final mealType = metadata['mealType']?.toString() ?? 'SNACK';
+      final servings = (metadata['servings'] as num?)?.toInt() ?? 1;
+      final prepMinutes = (metadata['prepMinutes'] as num?)?.toInt() ?? 0;
+      final cookMinutes = (metadata['cookMinutes'] as num?)?.toInt();
+      final ingredients = (metadata['ingredients'] as List?) ?? const [];
+      final instructions = metadata['instructions']?.toString() ?? '';
+
       if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
+      final messenger = ScaffoldMessenger.of(context);
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Saving recipe...'), duration: Duration(seconds: 30)),
+      );
+
+      // Convert ingredients to the expected format
+      final recipeIngredients = ingredients.map((ing) => {
+        'foodId': ing['foodId']?.toString() ?? '',
+        'label': ing['label']?.toString() ?? ing['foodName']?.toString() ?? 'Ingredient',
+        'quantityGrams': (ing['quantityGrams'] as num?)?.toDouble() ?? (ing['quantity'] as num?)?.toDouble() ?? 0.0,
+      }).toList();
+
+      await api.createNutritionRecipe(
+        title: title,
+        mealType: mealType,
+        servings: servings,
+        instructions: instructions,
+        ingredients: recipeIngredients,
+        prepMinutes: prepMinutes,
+        cookMinutes: cookMinutes,
+        description: description,
+      );
+
+      if (!context.mounted) return;
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(
         const SnackBar(content: Text('Recipe saved')),
       );
     } catch (e) {
