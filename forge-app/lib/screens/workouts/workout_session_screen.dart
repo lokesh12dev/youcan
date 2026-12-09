@@ -7,7 +7,11 @@ import '../../core/storage/sync_service.dart';
 import '../../models/user_role.dart';
 import '../../models/workout_models.dart';
 import '../../services/api_client.dart';
+import '../../ai_coach/form_analyzer.dart';
 import '../../theme/forge_theme.dart';
+import '../ai_coach/ai_form_coach_screen.dart';
+import '../exercises/exercise_analytics_screen.dart';
+import '../exercises/exercises_tab.dart';
 
 class WorkoutSessionScreen extends StatefulWidget {
   const WorkoutSessionScreen({
@@ -435,6 +439,72 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
       _workout.recomputeMetrics();
     });
     await _persistDraft();
+  }
+
+  SupportedFormExercise? _supportedFormExerciseFor(String name) {
+    final n = name.trim().toLowerCase();
+    if (n.contains('squat')) return SupportedFormExercise.squat;
+    if (n.contains('push-up') || n.contains('push up') || n.contains('pushup')) {
+      return SupportedFormExercise.pushUp;
+    }
+    if (n.contains('deadlift')) return SupportedFormExercise.deadlift;
+    if (n.contains('overhead press') || n.contains('shoulder press')) {
+      return SupportedFormExercise.overheadPress;
+    }
+    return null;
+  }
+
+  void _openExerciseDemo(WorkoutExerciseItem ex) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => Scaffold(
+          appBar: AppBar(title: Text(ex.exerciseName)),
+          body: ExercisesTab(
+            api: widget.api,
+            vault: widget.vault,
+            sync: widget.sync,
+            session: widget.session,
+            initialQuery: ex.exerciseName,
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _openFormCheck(WorkoutExerciseItem ex) {
+    final supported = _supportedFormExerciseFor(ex.exerciseName);
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => AiFormCoachScreen(
+          api: widget.api,
+          initialExercise: supported ?? SupportedFormExercise.squat,
+        ),
+      ),
+    );
+  }
+
+  void _openExerciseAnalytics(WorkoutExerciseItem ex) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => ExerciseAnalyticsScreen(
+          exerciseName: ex.exerciseName,
+          exerciseId: ex.exerciseId ?? '',
+          api: widget.api,
+          vault: widget.vault,
+          sync: widget.sync,
+          session: widget.session,
+        ),
+      ),
+    );
+  }
+
+  String _lastSessionSummary(ExercisePersonalRecord pr) {
+    final sets = pr.lastSets
+        .map((set) => set.weightKg > 0
+            ? '${WorkoutAnalytics.formatWeight(set.weightKg, widget.session.preferredUnits)} × ${set.reps}'
+            : '${set.reps} reps')
+        .join(', ');
+    return 'Last session ${pr.lastPerformedDate}: $sets';
   }
 
   Future<void> _swapExercise(int exIdx) async {
@@ -1134,6 +1204,15 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
                               icon: const Icon(Icons.more_vert, size: 20),
                               onSelected: (value) {
                                 switch (value) {
+                                  case 'demo':
+                                    _openExerciseDemo(ex);
+                                    break;
+                                  case 'formCheck':
+                                    _openFormCheck(ex);
+                                    break;
+                                  case 'analytics':
+                                    _openExerciseAnalytics(ex);
+                                    break;
                                   case 'swap':
                                     _swapExercise(exIdx);
                                     break;
@@ -1156,6 +1235,19 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
                                 }
                               },
                               itemBuilder: (_) => [
+                                const PopupMenuItem(
+                                  value: 'demo',
+                                  child: Text('Demo & form cues'),
+                                ),
+                                if (_supportedFormExerciseFor(ex.exerciseName) != null)
+                                  const PopupMenuItem(
+                                    value: 'formCheck',
+                                    child: Text('Form check'),
+                                  ),
+                                const PopupMenuItem(
+                                  value: 'analytics',
+                                  child: Text('Exercise analytics'),
+                                ),
                                 const PopupMenuItem(
                                   value: 'swap',
                                   child: Text('Swap exercise'),
@@ -1200,7 +1292,10 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
                               color: ForgeColors.crimsonDeep.withValues(alpha: 0.14),
                               borderRadius: BorderRadius.circular(12),
                             ),
-                            child: Row(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
                               children: [
                                 Expanded(
                                   child: Text(
@@ -1226,6 +1321,19 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
                                   },
                                   child: const Text('Apply'),
                                 ),
+                              ],
+                                ),
+                                if (pr.lastSets.isNotEmpty) ...[
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    _lastSessionSummary(pr),
+                                    key: Key('workout-last-session-$exIdx'),
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ],
                               ],
                             ),
                           ),

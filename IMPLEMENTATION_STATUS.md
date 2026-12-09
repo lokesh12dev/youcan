@@ -19,6 +19,7 @@
 | Nutrition analytics 390px overflow fix | `VERIFIED — LIMITED CONDITIONS` | `nutrition_workspace_test` passes at 390×844 |
 | Nutrition + actions suites | `VERIFIED — LIMITED CONDITIONS` | `nutrition_workspace_test.dart` + `nutrition_actions_test.dart` 14/14 |
 | Full Flutter suite / simulator pass / backend build | `NOT STARTED` (this checkpoint) | Known full-suite deadlocks remain in `v43_fixes_test.dart`; `npm run build` not re-run |
+| Exercise context in live runner (§16): last-session set summary in PR banner (real completed sets + date), exercise menu gains Demo & form cues (ExercisesTab with `initialQuery`), Form check (AiFormCoachScreen, shown only for supported movements: squat/push-up/deadlift/overhead press), and Exercise analytics | `VERIFIED — LIMITED CONDITIONS` | `flutter analyze` clean on session + exercises tab; `workout_exercise_context_test.dart` 1/1 at 390×844 (last-session `80 kg × 5` line from completed history, absent without history, menu entries present); `stage2_workout_engine_test.dart` still passes; no simulator pass |
 | Workout preview (§16) + Train quick start (§15): preview sheet (exercise list, set×rep/rest targets, history-derived suggested weight, Start/Save actions) wired into Today plans, Workout Plans start, and starter-template quick-start cards on Train; templates save offline-first (tpl ids remapped) before starting | `VERIFIED — LIMITED CONDITIONS` | `flutter analyze` clean on `lib/screens/workouts/` + new test; `workout_preview_test.dart` 3/3 at 390×844 (targets + `62.5 kg × 8` suggestion from completed 60×8 history, start/save action return values, owned-plan hides save); `workout_programs_test.dart` + `stage2_workout_engine_test.dart` still pass; no simulator pass yet |
 
 ---
@@ -92,7 +93,7 @@
 | **§16 Professional Workout Engine** | | |
 | Workout Preview (plan → exercise list → set targets → start) | `IMPLEMENTED — UNVERIFIED` (preview sheet exists; on-device pass pending) | See V6.1 workout-preview row |
 | Live Runner (stopwatch, rest countdown, haptics, voice cues, background) | `PARTIAL` (WorkoutSessionScreen) | |
-| Exercise Context (demo video, form cues, previous sets, PR target) | `NOT STARTED` | |
+| Exercise Context (demo video, form cues, previous sets, PR target) | `PARTIAL` (previous sets + PR target + demo/cues/form/analytics entry points in live runner; inline demo video not embedded) | See V6.1 exercise-context row |
 | Rest Timer (auto-start, manual override, next-exercise prep cue) | `PARTIAL` (in WorkoutSessionScreen) | |
 | Utilities (plate calculator, RPE, tempo, rest presets, unit toggle) | `PARTIAL` (plate calc in WorkoutSessionScreen) | |
 | Session Controls (pause/resume, swap exercise, edit set, skip, end early) | `PARTIAL` (in WorkoutSessionScreen) | |

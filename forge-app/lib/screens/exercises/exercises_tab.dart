@@ -45,6 +45,7 @@ class ExercisesTab extends StatefulWidget {
     this.selectionMode = false,
     this.warmup = false,
     this.cooldown = false,
+    this.initialQuery = '',
   });
 
   final ForgeApiClient api;
@@ -55,6 +56,7 @@ class ExercisesTab extends StatefulWidget {
   final bool selectionMode;
   final bool warmup;
   final bool cooldown;
+  final String initialQuery;
 
   @override
   State<ExercisesTab> createState() => _ExercisesTabState();
@@ -132,6 +134,9 @@ class _ExercisesTabState extends State<ExercisesTab> {
   @override
   void initState() {
     super.initState();
+    if (widget.initialQuery.isNotEmpty) {
+      _searchController.text = widget.initialQuery;
+    }
     _loadSections();
     _loadFavorites();
     _loadExercises();
