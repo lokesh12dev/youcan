@@ -4,10 +4,14 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:socket_io_client/socket_io_client.dart' as io;
 import '../../core/storage/offline_vault.dart';
+import '../../core/storage/sync_service.dart';
 import '../../models/user_role.dart';
+import '../../models/workout_models.dart';
 import '../../services/api_client.dart';
 import '../../services/native_file_service.dart';
 import '../../theme/forge_theme.dart';
+import '../../screens/workouts/workout_preview_sheet.dart';
+import '../../screens/workouts/workout_session_screen.dart';
 import '../gyms/find_gym_screen.dart';
 import '../nutrition/share_food_summary_dialog.dart';
 
@@ -35,6 +39,7 @@ class SpaceTab extends StatefulWidget {
     required this.api,
     this.session,
     this.vault,
+    this.sync,
     this.initialPeerId,
     this.initialGymId,
     this.enableSocket = true,
@@ -43,6 +48,7 @@ class SpaceTab extends StatefulWidget {
   final ForgeApiClient api;
   final ForgeSession? session;
   final OfflineVault? vault;
+  final SyncService? sync;
   final String? initialPeerId;
   final String? initialGymId;
   final bool enableSocket;
@@ -579,6 +585,91 @@ class _SpaceTabState extends State<SpaceTab> {
         ),
       ),
     );
+  }
+
+  bool _openingProgram = false;
+
+  /// Opens a trainer-assigned program from its WORKOUT_CARD: refreshes the
+  /// client's plans, shows the standard preview, and starts the workout on
+  /// confirmation (mirrors TrainScreen, including draft resume).
+  Future<void> _openAssignedProgram(String planId) async {
+    if (_openingProgram) return;
+    final sync = widget.sync;
+    final session = widget.session;
+    final vault = widget.vault;
+    final messenger = ScaffoldMessenger.of(context);
+    if (sync == null || session == null || vault == null) {
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Open this program from the Train tab in your workout plans.',
+          ),
+        ),
+      );
+      return;
+    }
+    setState(() => _openingProgram = true);
+    try {
+      final plansRes = await sync.refreshPlans(session.userId);
+      WorkoutPlanRecord? plan;
+      for (final candidate in plansRes.plans) {
+        if (candidate.id == planId) {
+          plan = candidate;
+          break;
+        }
+      }
+      if (!mounted) return;
+      if (plan == null) {
+        messenger.showSnackBar(
+          const SnackBar(
+            content: Text(
+              'This program is no longer in your workout plans.',
+            ),
+          ),
+        );
+        return;
+      }
+      final action = await showWorkoutPreview(
+        context: context,
+        plan: plan,
+        history: sync.loadCachedWorkouts(session.userId),
+        preferredUnits: session.preferredUnits,
+      );
+      if (!mounted || action != WorkoutPreviewAction.start) return;
+      final workouts = sync.loadCachedWorkouts(session.userId);
+      final savedDraft = vault.loadWorkoutDraft(session.userId);
+      final draft = savedDraft != null
+          ? WorkoutSessionRecord.fromJson(savedDraft)
+          : plan.startSession(
+              clientId: sync.generateClientId('workout'),
+              date: WorkoutAnalytics.formatDateKey(DateTime.now()),
+              history: workouts,
+            );
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => WorkoutSessionScreen(
+            session: session,
+            api: widget.api,
+            vault: vault,
+            sync: sync,
+            historicalSessions: workouts,
+            initialWorkout: draft,
+          ),
+        ),
+      );
+    } catch (_) {
+      if (mounted) {
+        messenger.showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Could not open this program. Please try again.',
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _openingProgram = false);
+    }
   }
 
   Future<void> _openCheckInModal() async {
@@ -1124,6 +1215,8 @@ class _SpaceTabState extends State<SpaceTab> {
                                       msg: msg,
                                       isMine: isMine,
                                       replyPreview: replyPreview,
+                                      onOpenAssignedProgram:
+                                          _openAssignedProgram,
                                       onLongPress: () =>
                                           _openMessageActions(msg),
                                     );
@@ -1294,6 +1387,7 @@ class _MessageBubble extends StatelessWidget {
     required this.isMine,
     required this.onLongPress,
     this.replyPreview,
+    this.onOpenAssignedProgram,
   });
 
   final ForgeApiClient api;
@@ -1301,6 +1395,7 @@ class _MessageBubble extends StatelessWidget {
   final bool isMine;
   final String? replyPreview;
   final VoidCallback onLongPress;
+  final void Function(String planId)? onOpenAssignedProgram;
 
   Map<String, dynamic>? _parseMetadata() {
     final raw = msg['metadataJson']?.toString();
@@ -1435,6 +1530,17 @@ class _MessageBubble extends StatelessWidget {
                   isMine: isMine,
                 ),
               ],
+              // WORKOUT_CARD: completed-workout shares list their exercises;
+              // trainer-assigned programs carry a planId the client can open.
+              if (type == 'WORKOUT_CARD' && metadata != null) ...[
+                const SizedBox(height: 10),
+                _WorkoutCardContent(
+                  metadata: metadata,
+                  isMine: isMine,
+                  messageId: msg['id']?.toString() ?? '',
+                  onOpenAssignedProgram: onOpenAssignedProgram,
+                ),
+              ],
               if (imageUrl != null && imageUrl.isNotEmpty) ...[
                 const SizedBox(height: 8),
                 _SpaceAttachmentPhoto(
@@ -1484,6 +1590,67 @@ class _MessageBubble extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+// WORKOUT_CARD content widget - completed-workout shares list their
+// exercises; trainer-assigned programs (planId, received) get a button
+// that opens the real plan preview from the client's workout plans.
+class _WorkoutCardContent extends StatelessWidget {
+  const _WorkoutCardContent({
+    required this.metadata,
+    required this.isMine,
+    required this.messageId,
+    this.onOpenAssignedProgram,
+  });
+
+  final Map<String, dynamic> metadata;
+  final bool isMine;
+  final String messageId;
+  final void Function(String planId)? onOpenAssignedProgram;
+
+  @override
+  Widget build(BuildContext context) {
+    final exerciseNames = ((metadata['exercises'] as List?) ?? const [])
+        .map((e) => e.toString())
+        .where((name) => name.isNotEmpty)
+        .toList();
+    final planId = metadata['planId']?.toString();
+    final exerciseCount = (metadata['exerciseCount'] as num?)?.toInt();
+    final splitType = metadata['splitType']?.toString();
+    final canOpen = !isMine &&
+        planId != null &&
+        planId.isNotEmpty &&
+        onOpenAssignedProgram != null;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (exerciseNames.isNotEmpty)
+          Text(
+            'Exercises: ${exerciseNames.join(', ')}',
+            style: const TextStyle(fontSize: 12.5),
+          ),
+        if (!isMine && exerciseCount != null)
+          Text(
+            [
+              if (splitType != null && splitType.isNotEmpty)
+                splitType.replaceAll('_', ' '),
+              '$exerciseCount exercises',
+            ].join(' · '),
+            style: const TextStyle(fontSize: 12.5),
+          ),
+        if (canOpen) ...[
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            key: Key('space-workout-card-view-$messageId'),
+            onPressed: () => onOpenAssignedProgram!(planId),
+            icon: const Icon(Icons.fitness_center, size: 16),
+            label: const Text('View program'),
+          ),
+        ],
+      ],
     );
   }
 }

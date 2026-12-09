@@ -65,6 +65,7 @@ class _TrainerMainShellState extends State<TrainerMainShell> {
         api: widget.api,
         session: widget.session,
         vault: widget.vault,
+        sync: widget.sync,
         initialPeerId: _inboxPeerId,
         initialGymId: _inboxGymId,
       ),
