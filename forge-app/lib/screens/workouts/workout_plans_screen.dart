@@ -651,6 +651,23 @@ class _ExercisePrescriptionDialogState extends State<_ExercisePrescriptionDialog
           _number('Sets', _sets, 1, 20),
           _number('Reps per set', _reps, 1, 200),
           _number('Rest (seconds)', _rest, 0, 600),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final preset in const [30, 60, 90, 120, 180])
+                  ChoiceChip(
+                    key: Key('rest-preset-$preset'),
+                    label: Text('${preset}s'),
+                    selected: int.tryParse(_rest.text.trim()) == preset,
+                    onSelected: (_) => setState(() => _rest.text = '$preset'),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
           TextFormField(
             controller: _notes,
             maxLength: 400,

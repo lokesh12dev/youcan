@@ -107,6 +107,21 @@ void main() {
     expect(flyAfter, lessThan(benchAfter));
     expect(tester.takeException(), isNull);
 
+    // Tapping the exercise opens the prescription dialog with rest presets.
+    await tester.tap(find.text('Bench Press'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('rest-preset-180')), findsOneWidget);
+    expect(find.byKey(const Key('rest-preset-30')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('rest-preset-180')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('180s rest'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();
   });
