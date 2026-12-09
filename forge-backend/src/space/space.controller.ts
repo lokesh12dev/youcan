@@ -41,6 +41,8 @@ import {
   CreateTrainerNoteDto,
   CreateTrainerProgramDto,
   ReviewCheckInDto,
+  ShareMealWithClientDto,
+  ShareRecipeWithClientDto,
   SubmitCheckInDto,
   TrainerProfileUpdateDto,
   TrainerWorkspaceService,
@@ -833,5 +835,23 @@ export class SpaceController {
     @Param('id') id: string,
   ) {
     return this.trainerWorkspace.deleteProgramTemplate(user, id);
+  }
+
+  @Roles('TRAINER')
+  @Post('trainer/share-meal')
+  async shareMealWithClient(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: ShareMealWithClientDto,
+  ) {
+    return this.trainerWorkspace.shareMealWithClient(user, dto);
+  }
+
+  @Roles('TRAINER')
+  @Post('trainer/share-recipe')
+  async shareRecipeWithClient(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: ShareRecipeWithClientDto,
+  ) {
+    return this.trainerWorkspace.shareRecipeWithClient(user, dto);
   }
 }

@@ -313,6 +313,10 @@ class _TrainerClient360ScreenState extends State<TrainerClient360Screen> {
   Map<String, dynamic>? _insights;
   List<Map<String, dynamic>> _notes = const [];
   String _noteCategory = 'ALL';
+  List<Map<String, dynamic>> _mealPresets = const [];
+  List<Map<String, dynamic>> _recipes = const [];
+  bool _loadingMealPresets = false;
+  bool _loadingRecipes = false;
 
   @override
   void initState() {
@@ -352,6 +356,38 @@ class _TrainerClient360ScreenState extends State<TrainerClient360Screen> {
       setState(() {
         _error = e.toString();
         _loading = false;
+      });
+    }
+    // Load meal presets and recipes in background
+    _loadMealPresetsAndRecipes();
+  }
+
+  Future<void> _loadMealPresetsAndRecipes() async {
+    setState(() {
+      _loadingMealPresets = true;
+      _loadingRecipes = true;
+    });
+    try {
+      final results = await Future.wait<dynamic>([
+        widget.api.fetchNutritionMealPresets().catchError((e) {
+          return <Map<String, dynamic>>[];
+        }),
+        widget.api.fetchNutritionRecipes().catchError((e) {
+          return <Map<String, dynamic>>[];
+        }),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _mealPresets = (results[0] as List).whereType<Map<String, dynamic>>().toList();
+        _recipes = (results[1] as List).whereType<Map<String, dynamic>>().toList();
+        _loadingMealPresets = false;
+        _loadingRecipes = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loadingMealPresets = false;
+        _loadingRecipes = false;
       });
     }
   }
@@ -439,6 +475,84 @@ class _TrainerClient360ScreenState extends State<TrainerClient360Screen> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Failed to assign diet plan: $e')),
+      );
+    }
+  }
+
+  Future<void> _openShareMealPresetDialog() async {
+    if (_mealPresets.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No meal presets available to share.')),
+      );
+      return;
+    }
+    final Map<String, dynamic>? selected = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (_) => _ShareMealPresetDialog(
+        mealPresets: _mealPresets,
+        clientName: widget.clientName,
+        gymId: widget.gymId,
+      ),
+    );
+    if (selected == null) return;
+    final coachingNote = selected['coachingNote'] as String?;
+    final mealPresetId = selected['mealPresetId'] as String;
+    try {
+      await widget.api.shareMealWithClient(
+        clientId: widget.clientId,
+        mealPresetId: mealPresetId,
+        gymId: widget.gymId,
+        coachingNote: coachingNote,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Meal preset shared with ${widget.clientName} in chat.'),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to share meal preset: $e')),
+      );
+    }
+  }
+
+  Future<void> _openShareRecipeDialog() async {
+    if (_recipes.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No recipes available to share.')),
+      );
+      return;
+    }
+    final Map<String, dynamic>? selected = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (_) => _ShareRecipeDialog(
+        recipes: _recipes,
+        clientName: widget.clientName,
+        gymId: widget.gymId,
+      ),
+    );
+    if (selected == null) return;
+    final coachingNote = selected['coachingNote'] as String?;
+    final recipeId = selected['recipeId'] as String;
+    try {
+      await widget.api.shareRecipeWithClient(
+        clientId: widget.clientId,
+        recipeId: recipeId,
+        gymId: widget.gymId,
+        coachingNote: coachingNote,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Recipe shared with ${widget.clientName} in chat.'),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to share recipe: $e')),
       );
     }
   }
@@ -1008,6 +1122,138 @@ class _TrainerClient360ScreenState extends State<TrainerClient360Screen> {
                                         ),
                                       ),
                                   ],
+                                ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          Card(
+                            child: Padding(
+                              padding: const EdgeInsets.all(16),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      const Expanded(
+                                        child: Text(
+                                          'Your Meal Presets',
+                                          style: TextStyle(
+                                              fontSize: 16,
+                                              fontWeight: FontWeight.w800),
+                                        ),
+                                      ),
+                                      FilledButton.tonalIcon(
+                                        onPressed: _loadingMealPresets
+                                            ? null
+                                            : _openShareMealPresetDialog,
+                                        icon: _loadingMealPresets
+                                            ? const SizedBox(
+                                                width: 16,
+                                                height: 16,
+                                                child: CircularProgressIndicator(
+                                                    strokeWidth: 2),
+                                              )
+                                            : const Icon(Icons.share_outlined),
+                                        label: const Text('Share with client'),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 8),
+                                  if (_loadingMealPresets)
+                                    const Center(
+                                      child: Padding(
+                                        padding: EdgeInsets.all(16),
+                                        child: CircularProgressIndicator(),
+                                      ),
+                                    )
+                                  else if (_mealPresets.isEmpty)
+                                    Text(
+                                      'No meal presets created yet. Create them in Nutrition → Meal Presets.',
+                                      style: TextStyle(color: cs.onSurfaceVariant),
+                                    )
+                                  else
+                                    Wrap(
+                                      spacing: 8,
+                                      runSpacing: 8,
+                                      children: _mealPresets.map((preset) {
+                                        final id = preset['id']?.toString() ?? '';
+                                        final itemCount = (preset['items'] as List?)?.length ?? 0;
+                                        return ActionChip(
+                                          key: Key('meal-preset-chip-$id'),
+                                          label: Text(
+                                            '${preset['name']?.toString() ?? 'Meal preset'} (${preset['mealType'] ?? ''}, $itemCount items)',
+                                          ),
+                                          onPressed: _openShareMealPresetDialog,
+                                        );
+                                      }).toList(),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          Card(
+                            child: Padding(
+                              padding: const EdgeInsets.all(16),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      const Expanded(
+                                        child: Text(
+                                          'Your Recipes',
+                                          style: TextStyle(
+                                              fontSize: 16,
+                                              fontWeight: FontWeight.w800),
+                                        ),
+                                      ),
+                                      FilledButton.tonalIcon(
+                                        onPressed: _loadingRecipes
+                                            ? null
+                                            : _openShareRecipeDialog,
+                                        icon: _loadingRecipes
+                                            ? const SizedBox(
+                                                width: 16,
+                                                height: 16,
+                                                child: CircularProgressIndicator(
+                                                    strokeWidth: 2),
+                                              )
+                                            : const Icon(Icons.share_outlined),
+                                        label: const Text('Share with client'),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 8),
+                                  if (_loadingRecipes)
+                                    const Center(
+                                      child: Padding(
+                                        padding: EdgeInsets.all(16),
+                                        child: CircularProgressIndicator(),
+                                      ),
+                                    )
+                                  else if (_recipes.isEmpty)
+                                    Text(
+                                      'No recipes created yet. Create them in Nutrition → Recipes.',
+                                      style: TextStyle(color: cs.onSurfaceVariant),
+                                    )
+                                  else
+                                    Wrap(
+                                      spacing: 8,
+                                      runSpacing: 8,
+                                      children: _recipes.map((recipe) {
+                                        final id = recipe['id']?.toString() ?? '';
+                                        final ingredientCount = (recipe['ingredients'] as List?)?.length ?? 0;
+                                        return ActionChip(
+                                          key: Key('recipe-chip-$id'),
+                                          label: Text(
+                                            '${recipe['title']?.toString() ?? 'Recipe'} (${recipe['mealType'] ?? ''}, ${recipe['servings'] ?? 0} servings, $ingredientCount ingredients)',
+                                          ),
+                                          onPressed: _openShareRecipeDialog,
+                                        );
+                                      }).toList(),
+                                    ),
                                 ],
                               ),
                             ),
@@ -1679,6 +1925,186 @@ class _AssignDietPlanDialogState extends State<_AssignDietPlanDialog> {
                     {'planId': _selectedId!, 'note': _note.trim()},
                   ),
           child: const Text('Assign plan'),
+        ),
+      ],
+    );
+  }
+}
+
+class _ShareMealPresetDialog extends StatefulWidget {
+  const _ShareMealPresetDialog({
+    required this.mealPresets,
+    required this.clientName,
+    this.gymId,
+  });
+
+  final List<Map<String, dynamic>> mealPresets;
+  final String clientName;
+  final String? gymId;
+
+  @override
+  State<_ShareMealPresetDialog> createState() => _ShareMealPresetDialogState();
+}
+
+class _ShareMealPresetDialogState extends State<_ShareMealPresetDialog> {
+  String? _selectedId;
+  String _note = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return AlertDialog(
+      title: Text('Share meal preset with ${widget.clientName}'),
+      content: SizedBox(
+        width: double.maxFinite,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 300),
+              child: ListView.builder(
+                shrinkWrap: true,
+                itemCount: widget.mealPresets.length,
+                itemBuilder: (context, index) {
+                  final preset = widget.mealPresets[index];
+                  final id = preset['id']?.toString() ?? '';
+                  final selected = _selectedId == id;
+                  final itemCount = (preset['items'] as List?)?.length ?? 0;
+                  return ListTile(
+                    key: Key('share-meal-preset-$id'),
+                    contentPadding: EdgeInsets.zero,
+                    selected: selected,
+                    leading: Icon(
+                      selected
+                          ? Icons.check_circle_rounded
+                          : Icons.radio_button_unchecked,
+                      color: selected ? cs.primary : cs.onSurfaceVariant,
+                    ),
+                    title: Text(preset['name']?.toString() ?? 'Meal preset'),
+                    subtitle: Text(
+                      '${preset['mealType'] ?? ''} · $itemCount items',
+                    ),
+                    onTap: () => setState(() => _selectedId = id),
+                  );
+                },
+              ),
+            ),
+            TextFormField(
+              key: const Key('share-meal-preset-note'),
+              maxLength: 400,
+              maxLines: 2,
+              decoration: const InputDecoration(
+                labelText: 'Coaching note (optional)',
+                hintText: 'Example: try this for post-workout',
+              ),
+              onChanged: (value) => _note = value,
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          key: const Key('share-meal-preset-confirm'),
+          onPressed: _selectedId == null
+              ? null
+              : () => Navigator.of(context).pop(
+                    {'mealPresetId': _selectedId!, 'coachingNote': _note.trim()},
+                  ),
+          child: const Text('Share meal preset'),
+        ),
+      ],
+    );
+  }
+}
+
+class _ShareRecipeDialog extends StatefulWidget {
+  const _ShareRecipeDialog({
+    required this.recipes,
+    required this.clientName,
+    this.gymId,
+  });
+
+  final List<Map<String, dynamic>> recipes;
+  final String clientName;
+  final String? gymId;
+
+  @override
+  State<_ShareRecipeDialog> createState() => _ShareRecipeDialogState();
+}
+
+class _ShareRecipeDialogState extends State<_ShareRecipeDialog> {
+  String? _selectedId;
+  String _note = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return AlertDialog(
+      title: Text('Share recipe with ${widget.clientName}'),
+      content: SizedBox(
+        width: double.maxFinite,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 300),
+              child: ListView.builder(
+                shrinkWrap: true,
+                itemCount: widget.recipes.length,
+                itemBuilder: (context, index) {
+                  final recipe = widget.recipes[index];
+                  final id = recipe['id']?.toString() ?? '';
+                  final selected = _selectedId == id;
+                  final ingredientCount = (recipe['ingredients'] as List?)?.length ?? 0;
+                  return ListTile(
+                    key: Key('share-recipe-$id'),
+                    contentPadding: EdgeInsets.zero,
+                    selected: selected,
+                    leading: Icon(
+                      selected
+                          ? Icons.check_circle_rounded
+                          : Icons.radio_button_unchecked,
+                      color: selected ? cs.primary : cs.onSurfaceVariant,
+                    ),
+                    title: Text(recipe['title']?.toString() ?? 'Recipe'),
+                    subtitle: Text(
+                      '${recipe['mealType'] ?? ''} · ${recipe['servings'] ?? 0} servings · $ingredientCount ingredients',
+                    ),
+                    onTap: () => setState(() => _selectedId = id),
+                  );
+                },
+              ),
+            ),
+            TextFormField(
+              key: const Key('share-recipe-note'),
+              maxLength: 400,
+              maxLines: 2,
+              decoration: const InputDecoration(
+                labelText: 'Coaching note (optional)',
+                hintText: 'Example: great for meal prep on Sundays',
+              ),
+              onChanged: (value) => _note = value,
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          key: const Key('share-recipe-confirm'),
+          onPressed: _selectedId == null
+              ? null
+              : () => Navigator.of(context).pop(
+                    {'recipeId': _selectedId!, 'coachingNote': _note.trim()},
+                  ),
+          child: const Text('Share recipe'),
         ),
       ],
     );

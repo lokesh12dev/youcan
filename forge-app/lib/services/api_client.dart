@@ -2616,6 +2616,50 @@ class ForgeApiClient {
     return _asMap(data);
   }
 
+  Future<Map<String, dynamic>> shareMealWithClient({
+    required String clientId,
+    required String mealPresetId,
+    String? gymId,
+    String? coachingNote,
+  }) async {
+    final data = await _send(
+      () async => _http.post(
+        Uri.parse('$baseUrl/space/trainer/share-meal'),
+        headers: await _headers(authenticated: true),
+        body: jsonEncode({
+          'clientId': clientId,
+          'mealPresetId': mealPresetId,
+          if (gymId != null && gymId.isNotEmpty) 'gymId': gymId,
+          if (coachingNote != null && coachingNote.trim().isNotEmpty)
+            'coachingNote': coachingNote.trim(),
+        }),
+      ),
+    );
+    return _asMap(data);
+  }
+
+  Future<Map<String, dynamic>> shareRecipeWithClient({
+    required String clientId,
+    required String recipeId,
+    String? gymId,
+    String? coachingNote,
+  }) async {
+    final data = await _send(
+      () async => _http.post(
+        Uri.parse('$baseUrl/space/trainer/share-recipe'),
+        headers: await _headers(authenticated: true),
+        body: jsonEncode({
+          'clientId': clientId,
+          'recipeId': recipeId,
+          if (gymId != null && gymId.isNotEmpty) 'gymId': gymId,
+          if (coachingNote != null && coachingNote.trim().isNotEmpty)
+            'coachingNote': coachingNote.trim(),
+        }),
+      ),
+    );
+    return _asMap(data);
+  }
+
   Future<Uint8List> downloadSpaceAttachmentBytes(
     String downloadPathOrId,
   ) async {

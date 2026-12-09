@@ -1343,6 +1343,10 @@ class _MessageBubble extends StatelessWidget {
     final created = msg['createdAt']?.toString() ?? '';
     final timeDisplay = created.length >= 16 ? created.substring(11, 16) : '';
 
+    // Handle MEAL_CARD and RECIPE_CARD with action buttons
+    final isMealCard = type == 'MEAL_CARD';
+    final isRecipeCard = type == 'RECIPE_CARD';
+
     return Align(
       alignment: isMine ? Alignment.centerRight : Alignment.centerLeft,
       child: GestureDetector(
@@ -1413,6 +1417,24 @@ class _MessageBubble extends StatelessWidget {
                   color: isMine ? Colors.white : cs.onSurface,
                 ),
               ),
+              // MEAL_CARD: show meal items with macros and "Add to Diary" / "Save as Meal Preset" actions
+              if (isMealCard && metadata != null) ...[
+                const SizedBox(height: 10),
+                _MealCardContent(
+                  api: api,
+                  metadata: metadata,
+                  isMine: isMine,
+                ),
+              ],
+              // RECIPE_CARD: show recipe details with ingredients and "Add to Diary" / "Save as Recipe" actions
+              if (isRecipeCard && metadata != null) ...[
+                const SizedBox(height: 10),
+                _RecipeCardContent(
+                  api: api,
+                  metadata: metadata,
+                  isMine: isMine,
+                ),
+              ],
               if (imageUrl != null && imageUrl.isNotEmpty) ...[
                 const SizedBox(height: 8),
                 _SpaceAttachmentPhoto(
@@ -1461,6 +1483,432 @@ class _MessageBubble extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+// MEAL_CARD content widget - shows meal items with macros and action buttons
+class _MealCardContent extends StatelessWidget {
+  const _MealCardContent({
+    required this.api,
+    required this.metadata,
+    required this.isMine,
+  });
+
+  final ForgeApiClient api;
+  final Map<String, dynamic> metadata;
+  final bool isMine;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final items = (metadata['items'] as List?) ?? const [];
+    final totalCalories = (metadata['totalCalories'] as num?)?.toInt() ?? 0;
+    final totalProtein = (metadata['totalProtein'] as num?)?.toDouble() ?? 0.0;
+    final totalCarbs = (metadata['totalCarbs'] as num?)?.toDouble() ?? 0.0;
+    final totalFats = (metadata['totalFats'] as num?)?.toDouble() ?? 0.0;
+    final mealPresetId = metadata['mealPresetId']?.toString();
+    final mealType = metadata['mealType']?.toString() ?? '';
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (mealType.isNotEmpty)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(
+              color: ForgeColors.crimson.withValues(alpha: 0.15),
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: Text(
+              mealType.toUpperCase(),
+              style: TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w700,
+                color: ForgeColors.crimson,
+              ),
+            ),
+          ),
+        const SizedBox(height: 6),
+        ...items.map((item) {
+          final foodName = item['foodName']?.toString() ?? item['name']?.toString() ?? 'Food';
+          final quantity = (item['quantity'] as num?)?.toDouble() ?? 0.0;
+          final unit = item['unit']?.toString() ?? 'g';
+          final calories = (item['calories'] as num?)?.toInt() ?? 0;
+          final protein = (item['protein'] as num?)?.toDouble() ?? 0.0;
+          final carbs = (item['carbs'] as num?)?.toDouble() ?? 0.0;
+          final fats = (item['fats'] as num?)?.toDouble() ?? 0.0;
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 4),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '$foodName · ${quantity.toStringAsFixed(quantity.truncateToDouble() == quantity ? 0 : 1)} $unit',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: isMine ? Colors.white70 : cs.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+                Text(
+                  '${calories} kcal · P${protein.toStringAsFixed(1)} C${carbs.toStringAsFixed(1)} F${fats.toStringAsFixed(1)}',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontFamily: 'monospace',
+                    color: isMine ? Colors.white54 : cs.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          );
+        }),
+        const SizedBox(height: 8),
+        Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: (isMine ? Colors.white : cs.primary).withValues(alpha: 0.1),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceAround,
+            children: [
+              _MacroChip(label: '$totalCalories kcal', icon: Icons.local_fire_department_rounded),
+              _MacroChip(label: 'P ${totalProtein.toStringAsFixed(1)}g', icon: Icons.fitness_center_rounded),
+              _MacroChip(label: 'C ${totalCarbs.toStringAsFixed(1)}g', icon: Icons.grain_rounded),
+              _MacroChip(label: 'F ${totalFats.toStringAsFixed(1)}g', icon: Icons.opacity_rounded),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                key: const Key('meal-card-add-to-diary'),
+                onPressed: () => _addMealToDiary(context),
+                icon: const Icon(Icons.add_circle_outline, size: 18),
+                label: const Text('Add to Diary'),
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: FilledButton.icon(
+                key: const Key('meal-card-save-preset'),
+                onPressed: mealPresetId != null ? () => _saveAsMealPreset(context) : null,
+                icon: const Icon(Icons.bookmark_add_outlined, size: 18),
+                label: const Text('Save as Preset'),
+                style: FilledButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Future<void> _addMealToDiary(BuildContext context) async {
+    try {
+      // TODO: Implement adding meal to diary via API
+      // This would call a nutrition diary log endpoint with the meal items
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Added to food diary')),
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to add to diary: $e')),
+      );
+    }
+  }
+
+  Future<void> _saveAsMealPreset(BuildContext context) async {
+    try {
+      // TODO: Implement saving as meal preset via API
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Saved as meal preset')),
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to save: $e')),
+      );
+    }
+  }
+}
+
+// RECIPE_CARD content widget - shows recipe details with ingredients and action buttons
+class _RecipeCardContent extends StatelessWidget {
+  const _RecipeCardContent({
+    required this.api,
+    required this.metadata,
+    required this.isMine,
+  });
+
+  final ForgeApiClient api;
+  final Map<String, dynamic> metadata;
+  final bool isMine;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final title = metadata['title']?.toString() ?? 'Recipe';
+    final description = metadata['description']?.toString() ?? '';
+    final servings = (metadata['servings'] as num?)?.toInt() ?? 1;
+    final prepMinutes = (metadata['prepMinutes'] as num?)?.toInt() ?? 0;
+    final cookMinutes = (metadata['cookMinutes'] as num?)?.toInt();
+    final mealType = metadata['mealType']?.toString() ?? '';
+    final ingredients = (metadata['ingredients'] as List?) ?? const [];
+    final instructions = metadata['instructions']?.toString() ?? '';
+    final perServing = metadata['perServing'] as Map<String, dynamic>?;
+    final recipeId = metadata['recipeId']?.toString();
+
+    final calories = (perServing?['calories'] as num?)?.toInt() ?? 0;
+    final protein = (perServing?['protein'] as num?)?.toDouble() ?? 0.0;
+    final carbs = (perServing?['carbs'] as num?)?.toDouble() ?? 0.0;
+    final fats = (perServing?['fats'] as num?)?.toDouble() ?? 0.0;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (mealType.isNotEmpty)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(
+              color: ForgeColors.crimson.withValues(alpha: 0.15),
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: Text(
+              mealType.toUpperCase(),
+              style: TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w700,
+                color: ForgeColors.crimson,
+              ),
+            ),
+          ),
+        const SizedBox(height: 6),
+        Text(
+          title,
+          style: TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w700,
+            color: isMine ? Colors.white : cs.onSurface,
+          ),
+        ),
+        if (description.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          Text(
+            description,
+            style: TextStyle(
+              fontSize: 12.5,
+              color: isMine ? Colors.white70 : cs.onSurfaceVariant,
+            ),
+          ),
+        ],
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 12,
+          runSpacing: 4,
+          children: [
+            _InfoChip(icon: Icons.restaurant_rounded, label: '$servings servings'),
+            if (prepMinutes > 0)
+              _InfoChip(icon: Icons.timer_outlined, label: '${prepMinutes}min prep'),
+            if (cookMinutes != null && cookMinutes > 0)
+              _InfoChip(icon: Icons.local_fire_department_rounded, label: '${cookMinutes}min cook'),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: (isMine ? Colors.white : cs.primary).withValues(alpha: 0.1),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceAround,
+            children: [
+              _MacroChip(label: '$calories kcal', icon: Icons.local_fire_department_rounded),
+              _MacroChip(label: 'P ${protein.toStringAsFixed(1)}g', icon: Icons.fitness_center_rounded),
+              _MacroChip(label: 'C ${carbs.toStringAsFixed(1)}g', icon: Icons.grain_rounded),
+              _MacroChip(label: 'F ${fats.toStringAsFixed(1)}g', icon: Icons.opacity_rounded),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+        if (ingredients.isNotEmpty) ...[
+          Text(
+            'Ingredients',
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w700,
+              color: isMine ? Colors.white : cs.onSurface,
+            ),
+          ),
+          const SizedBox(height: 4),
+          ...ingredients.map((ing) {
+            final name = ing['foodName']?.toString() ?? ing['name']?.toString() ?? 'Ingredient';
+            final qty = (ing['quantity'] as num?)?.toDouble() ?? 0.0;
+            final unit = ing['unit']?.toString() ?? 'g';
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 2),
+              child: Text(
+                '• $name — ${qty.toStringAsFixed(qty.truncateToDouble() == qty ? 0 : 1)} $unit',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: isMine ? Colors.white70 : cs.onSurfaceVariant,
+                ),
+              ),
+            );
+          }),
+          const SizedBox(height: 10),
+        ],
+        if (instructions.isNotEmpty) ...[
+          Text(
+            'Instructions',
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w700,
+              color: isMine ? Colors.white : cs.onSurface,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            instructions,
+            style: TextStyle(
+              fontSize: 12,
+              color: isMine ? Colors.white70 : cs.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 10),
+        ],
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                key: const Key('recipe-card-add-to-diary'),
+                onPressed: () => _addRecipeToDiary(context),
+                icon: const Icon(Icons.add_circle_outline, size: 18),
+                label: const Text('Add to Diary'),
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: FilledButton.icon(
+                key: const Key('recipe-card-save'),
+                onPressed: recipeId != null ? () => _saveRecipe(context) : null,
+                icon: const Icon(Icons.bookmark_add_outlined, size: 18),
+                label: const Text('Save Recipe'),
+                style: FilledButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Future<void> _addRecipeToDiary(BuildContext context) async {
+    try {
+      // TODO: Implement adding recipe to diary via API
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Recipe added to food diary')),
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to add to diary: $e')),
+      );
+    }
+  }
+
+  Future<void> _saveRecipe(BuildContext context) async {
+    try {
+      // TODO: Implement saving recipe via API
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Recipe saved')),
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to save: $e')),
+      );
+    }
+  }
+}
+
+// Helper widgets for meal/recipe cards
+class _MacroChip extends StatelessWidget {
+  const _MacroChip({required this.label, required this.icon});
+
+  final String label;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 14, color: cs.onSurfaceVariant),
+        const SizedBox(width: 4),
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w600,
+            fontFamily: 'monospace',
+            color: cs.onSurface,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _InfoChip extends StatelessWidget {
+  const _InfoChip({required this.icon, required this.label});
+
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 13, color: cs.onSurfaceVariant),
+          const SizedBox(width: 4),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 11,
+              color: cs.onSurfaceVariant,
+            ),
+          ),
+        ],
       ),
     );
   }

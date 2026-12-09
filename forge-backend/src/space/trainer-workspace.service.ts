@@ -273,6 +273,40 @@ export class UpdateAppointmentStatusDto {
   reason?: string;
 }
 
+export class ShareMealWithClientDto {
+  @IsString()
+  clientId: string;
+
+  @IsString()
+  mealPresetId: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(400)
+  coachingNote?: string;
+
+  @IsOptional()
+  @IsString()
+  gymId?: string;
+}
+
+export class ShareRecipeWithClientDto {
+  @IsString()
+  clientId: string;
+
+  @IsString()
+  recipeId: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(400)
+  coachingNote?: string;
+
+  @IsOptional()
+  @IsString()
+  gymId?: string;
+}
+
 export class TrainerProfileUpdateDto {
   @IsOptional()
   @IsString()
@@ -1301,6 +1335,134 @@ export class TrainerWorkspaceService {
     }
     await this.prisma.trainerProgramTemplate.delete({ where: { id: templateId } });
     return { deleted: true, id: templateId };
+  }
+
+  async shareMealWithClient(trainer: AuthenticatedUser, dto: ShareMealWithClientDto) {
+    const assignment = await this.assertAssignedClient(trainer.userId, dto.clientId);
+    const gymId = dto.gymId ?? assignment.gymId;
+
+    const mealPreset = await this.prisma.mealPreset.findFirst({
+      where: { id: dto.mealPresetId, userId: trainer.userId },
+    });
+    if (!mealPreset) {
+      throw new NotFoundException('Meal preset not found.');
+    }
+
+    const items = JSON.parse(mealPreset.itemsJson) as Array<{
+      itemName: string;
+      calories: number;
+      proteinGrams?: number;
+      carbsGrams?: number;
+      fatsGrams?: number;
+      fiberGrams?: number;
+      quantity?: number;
+      servingLabel?: string;
+      source?: string;
+      notes?: string;
+    }>;
+    const totalCalories = items.reduce((sum, item) => sum + item.calories * (item.quantity ?? 1), 0);
+    const totalProtein = items.reduce((sum, item) => sum + (item.proteinGrams ?? 0) * (item.quantity ?? 1), 0);
+    const totalCarbs = items.reduce((sum, item) => sum + (item.carbsGrams ?? 0) * (item.quantity ?? 1), 0);
+    const totalFats = items.reduce((sum, item) => sum + (item.fatsGrams ?? 0) * (item.quantity ?? 1), 0);
+
+    const summaryBody = [
+      `Shared Meal: ${mealPreset.name} (${mealPreset.mealType})`,
+      `${totalCalories} kcal · P ${totalProtein}g · C ${totalCarbs}g · F ${totalFats}g (${items.length} items)`,
+      dto.coachingNote?.trim() ? `Coach note: ${dto.coachingNote.trim()}` : null,
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const msg = await this.prisma.spaceMessage.create({
+      data: {
+        gymId,
+        senderId: trainer.userId,
+        receiverId: dto.clientId,
+        type: 'MEAL_CARD',
+        body: summaryBody,
+        metadataJson: JSON.stringify({
+          mealPresetId: mealPreset.id,
+          mealPresetName: mealPreset.name,
+          mealType: mealPreset.mealType,
+          items: items.map((item) => ({
+            itemName: item.itemName,
+            calories: item.calories,
+            proteinGrams: item.proteinGrams ?? 0,
+            carbsGrams: item.carbsGrams ?? 0,
+            fatsGrams: item.fatsGrams ?? 0,
+            fiberGrams: item.fiberGrams ?? null,
+            quantity: item.quantity ?? 1,
+            servingLabel: item.servingLabel ?? null,
+            source: item.source ?? null,
+            notes: item.notes ?? null,
+          })),
+          totalCalories,
+          totalProtein,
+          totalCarbs,
+          totalFats,
+          coachingNote: dto.coachingNote?.trim() ?? null,
+          sharedByTrainer: true,
+        }),
+      },
+    });
+    this.gateway.emitNewMessage(msg);
+
+    return { mealPreset, inboxMessageId: msg.id };
+  }
+
+  async shareRecipeWithClient(trainer: AuthenticatedUser, dto: ShareRecipeWithClientDto) {
+    const assignment = await this.assertAssignedClient(trainer.userId, dto.clientId);
+    const gymId = dto.gymId ?? assignment.gymId;
+
+    const recipe = await this.prisma.recipe.findFirst({
+      where: { id: dto.recipeId },
+      include: { ingredientsList: true },
+    });
+    if (!recipe) {
+      throw new NotFoundException('Recipe not found.');
+    }
+
+    const summaryBody = [
+      `Shared Recipe: ${recipe.title}`,
+      `${recipe.calories} kcal · P ${recipe.proteinGrams}g · C ${recipe.carbsGrams}g · F ${recipe.fatsGrams}g (${recipe.servings} serving${recipe.servings !== 1 ? 's' : ''})`,
+      dto.coachingNote?.trim() ? `Coach note: ${dto.coachingNote.trim()}` : null,
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const msg = await this.prisma.spaceMessage.create({
+      data: {
+        gymId,
+        senderId: trainer.userId,
+        receiverId: dto.clientId,
+        type: 'RECIPE_CARD',
+        body: summaryBody,
+        metadataJson: JSON.stringify({
+          recipeId: recipe.id,
+          title: recipe.title,
+          mealType: recipe.mealType,
+          servings: recipe.servings,
+          calories: recipe.calories,
+          proteinGrams: recipe.proteinGrams,
+          carbsGrams: recipe.carbsGrams,
+          fatsGrams: recipe.fatsGrams,
+          fiberGrams: recipe.fiberGrams,
+          prepMinutes: recipe.prepMinutes,
+          cookMinutes: recipe.cookMinutes,
+          ingredients: recipe.ingredientsList.map((ing) => ({
+            foodId: ing.foodId,
+            label: ing.label,
+            quantityGrams: ing.quantityGrams,
+          })),
+          instructions: recipe.instructions,
+          coachingNote: dto.coachingNote?.trim() ?? null,
+          sharedByTrainer: true,
+        }),
+      },
+    });
+    this.gateway.emitNewMessage(msg);
+
+    return { recipe, inboxMessageId: msg.id };
   }
 
   private normalizeWeekdaysToIso(raw: string[]): number[] {
