@@ -385,6 +385,12 @@ void main() {
           ownerContextCalled = true;
           return http.Response(jsonEncode({'hasOwnerAccess': true, 'workspaces': []}), 200);
         }
+        if (req.url.path == '/api/v1/nutrition/water') {
+          return http.Response(
+            jsonEncode({'loggedDate': '2026-12-09', 'totalMl': 0, 'items': []}),
+            200,
+          );
+        }
         return http.Response('[]', 200);
       });
 

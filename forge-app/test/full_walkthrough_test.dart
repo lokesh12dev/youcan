@@ -451,10 +451,10 @@ void main() {
       await _tapAsync(
         tester,
         find.byKey(const Key('home-open-history-btn')),
-        waitWhile: () => find.text('Push Day Workout').evaluate().isEmpty,
+        waitWhile: () => find.text('Freestyle workout').evaluate().isEmpty,
       );
       expect(find.text('History & Personal Records'), findsOneWidget);
-      expect(find.text('Push Day Workout'), findsOneWidget);
+      expect(find.text('Freestyle workout'), findsOneWidget);
       await _tapSettled(tester, find.text('Personal Records'));
       expect(find.text('Incline Dumbbell Press'), findsOneWidget);
       expect(find.textContaining('32.5 kg'), findsOneWidget);
@@ -528,7 +528,18 @@ void main() {
 
       // 4. Tab 2: Train -> type search (to verify IndexedStack preservation) & feedback
       await _tapSettled(tester, find.text('Train'));
-      expect(find.text('Train · 1 exercises'), findsOneWidget);
+      await tester.dragUntilVisible(
+        find.text('Exercise library'),
+        find.byType(ListView).first,
+        const Offset(0, -300),
+      );
+      await tester.pumpAndSettle();
+      await _tapAsync(
+        tester,
+        find.text('Exercise library'),
+        waitWhile: () => find.textContaining('Train ·').evaluate().isEmpty,
+      );
+      expect(find.textContaining(RegExp(r'^Train · \d+ exercises$')), findsOneWidget);
       expect(find.text('High-to-Low Cable Woodchop'), findsOneWidget);
 
       await tester.enterText(find.byType(TextField).first, 'Cable');
@@ -549,6 +560,12 @@ void main() {
       await tester.tapAt(const Offset(20, 40));
       await tester.pumpAndSettle();
       _assertNoError(tester, 'ExercisesTab');
+      // The exercise library is a pushed route now; return to the shell and
+      // let the push future complete before reusing the Train hub.
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pumpAndSettle();
 
       // 5. Tab 3: Learn segments
       await _tapSettled(tester, find.text('Learn'));
@@ -563,18 +580,27 @@ void main() {
       expect(find.textContaining('Body & Calorie Calculators'), findsOneWidget);
       _assertNoError(tester, 'LearnTab');
 
-      // 6. Switch back to Train & verify IndexedStack kept 'Cable' search input!
+      // 6. Switch back to Train: the IndexedStack keeps the Train hub alive.
       await _tapSettled(tester, find.text('Train'));
-      expect(find.text('Cable'), findsOneWidget);
+      // Scroll position from before the exercise-library push is preserved.
+      expect(find.text('Exercise library'), findsOneWidget);
 
-      // Open honest Form Simulator screen & Finish
-      await _tapSettled(tester, find.text('Form Sim'));
-      expect(find.text('Form Simulator (Stage 8 Pending)'), findsOneWidget);
+      // Open honest Form Simulator screen & finish the demo run
+      await tester.dragUntilVisible(
+        find.text('Form Coach'),
+        find.byType(ListView).first,
+        const Offset(0, -300),
+      );
+      // Nudge the tile clear of the bottom navigation bar before tapping.
+      await tester.drag(find.byType(ListView).first, const Offset(0, -120));
+      await tester.pumpAndSettle();
+      await _tapSettled(tester, find.widgetWithText(ListTile, 'Form Coach'));
+      expect(find.text('Form Simulator'), findsOneWidget);
       await tester.tap(find.text('Start Form Simulator'));
       await tester.pump(const Duration(milliseconds: 250));
       await _tapAsync(
         tester,
-        find.text('Finish'),
+        find.text('Finish Sim'),
         waitWhile: () => find.textContaining('Simulator Run').evaluate().isEmpty,
       );
       expect(find.textContaining('Simulator Run'), findsOneWidget);

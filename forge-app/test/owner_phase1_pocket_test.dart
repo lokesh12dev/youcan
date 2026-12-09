@@ -276,6 +276,13 @@ void main() {
           return http.Response('[]', 200);
         }
 
+        if (path == '/api/v1/nutrition/water') {
+          return http.Response(
+            jsonEncode({'loggedDate': '2026-12-09', 'totalMl': 0, 'items': []}),
+            200,
+          );
+        }
+
         return http.Response('[]', 200);
       });
 

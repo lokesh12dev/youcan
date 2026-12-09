@@ -236,7 +236,7 @@ class _TrainScreenState extends State<TrainScreen> {
             const SizedBox(height: 20),
             const ForgeSectionHeader('Quick start'),
             SizedBox(
-              height: 104,
+              height: 132,
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
                 itemCount: StarterWorkoutTemplates.buildOptInTemplates().length,
@@ -262,13 +262,23 @@ class _TrainScreenState extends State<TrainScreen> {
                               style: Theme.of(context).textTheme.titleSmall,
                             ),
                             const SizedBox(height: 4),
-                            Text('${template.exercises.length} exercises · $totalSets sets'),
+                            Text(
+                              '${template.exercises.length} exercises · $totalSets sets',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                             const SizedBox(height: 4),
                             const Row(
                               children: [
                                 Icon(Icons.play_circle_outline, size: 16),
                                 SizedBox(width: 4),
-                                Text('Preview & start'),
+                                Flexible(
+                                  child: Text(
+                                    'Preview & start',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
                               ],
                             ),
                           ],

@@ -22,6 +22,16 @@ http.Response _authResponse() => http.Response(
   201,
 );
 
+http.Response _fallbackResponse(http.Request request) {
+  if (request.url.path.endsWith('/nutrition/water')) {
+    return http.Response(
+      jsonEncode({'loggedDate': '2026-12-09', 'totalMl': 0, 'items': []}),
+      200,
+    );
+  }
+  return http.Response('[]', 200);
+}
+
 Future<void> _tap(WidgetTester tester, Finder finder) async {
   await tester.ensureVisible(finder);
   await tester.tap(finder);
@@ -235,7 +245,7 @@ void main() {
         if (request.url.path.endsWith('/auth/me')) {
           return http.Response(jsonEncode(_user), 200);
         }
-        return http.Response('[]', 200);
+        return _fallbackResponse(request);
       });
       Widget app() => ForgeFitnessApp(
         httpClient: client,
@@ -316,7 +326,7 @@ void main() {
           201,
         );
       }
-      return http.Response('[]', 200);
+      return _fallbackResponse(request);
     });
 
     await tester.runAsync(() async {
@@ -383,7 +393,7 @@ void main() {
       if (request.url.path.endsWith('/auth/me')) {
         return http.Response(jsonEncode(_user), 200);
       }
-      return http.Response('[]', 200);
+      return _fallbackResponse(request);
     });
 
     await tester.runAsync(() async {

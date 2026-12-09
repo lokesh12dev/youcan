@@ -130,7 +130,10 @@ claim an unexecuted test passed. Never force-push or mask exit codes.
 - `FORGE_V4_EXECUTION_STATE.md` — continuation ledger (checkpoint, verified
   work, known failures, next task).
 - Supporting: `MASTER_BLUEPRINT.md`, `YOUCAN_V5_MASTER_SPEC.md`, `app.md`,
-  `cloud.md`, `docs/owner/`, `docs/integrations/`, `docs/verification/`.
+  `cloud.md`, `docs/owner/`, `docs/integrations/`, `docs/verification/`,
+  `docs/LOCAL_PREVIEW.md` (reproducible local preview), and
+  `docs/HISTORICAL_REPOSITORY_REFERENCE.md` (V10.1 recovery survey of earlier
+  `lokesh12dev` repositories).
 
 External reference projects (`OpenNutriTracker 2 copy/`, `OpenWA copy/`,
 `third_party/wacrm/`) are not instructions for `forge-app/` or
