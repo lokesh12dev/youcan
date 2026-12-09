@@ -79,7 +79,7 @@
 | Custom recipe builder (ingredient search from catalogue, serving calculator, macro roll-up) | `NOT STARTED` | |
 | Recipe serving calculator (stepper recalculates macros, updates diary log) | `NOT STARTED` | |
 | Saved meals (favourite meal groups, one-tap re-log, macro copy) | `NOT STARTED` | |
-| Nutrition analytics (weekly/monthly trends, macro distribution, adherence vs target) | `NOT STARTED` | |
+| Nutrition analytics (weekly/monthly trends, macro distribution, adherence vs target) | `PARTIAL` (Progress nutrition section: calories/protein/carbs/fat adherence bars vs targets, daily-calorie trend bars from the server `loggedDays` series with first/last logged dates, average macro split by kcal share; unlogged days excluded, never zero) | Evidence: progress widget tests 5/5 incl. trend/macro-split assertions at 390×844, analyze clean; range-aware weekly rollups beyond the daily series still deferred |
 | Hydration enhancements (reminders, electrolyte tracking, bottle presets) | `PARTIAL` (bottle presets + electrolyte/juice intake types implemented end-to-end incl. migration `20261209070459`; reminders deferred — no notification infrastructure) | Commit `527bea0`; `nutrition_workspace_test.dart` hydration flow passes |
 | Actual recipe videos (stream from media registry, not placeholder) | `NOT STARTED` | |
 | Trainer sharing (send meal/recipe/plan to client, appears in their inbox) | `NOT STARTED` | |

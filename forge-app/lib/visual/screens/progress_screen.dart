@@ -304,6 +304,8 @@ class _ProgressScreenState extends State<ProgressScreen> {
   int _todayFats = 0;
   int? _targetCalories;
   int? _targetProtein;
+  int? _targetCarbs;
+  int? _targetFats;
 
   String get _units =>
       widget.session?.preferredUnits == 'IMPERIAL' ? 'IMPERIAL' : 'METRIC';
@@ -373,7 +375,7 @@ class _ProgressScreenState extends State<ProgressScreen> {
     late final _LogsResult logs;
     late final _NutritionResult nutrition;
     late final _PrsResult prs;
-    late final ({int? calories, int? protein}) targets;
+    late final ({int? calories, int? protein, int? carbs, int? fats}) targets;
     late final _CheckInsResult checkIns;
     try {
       // Future.wait attaches listeners to every request immediately, so a 401
@@ -392,7 +394,7 @@ class _ProgressScreenState extends State<ProgressScreen> {
       logs = results[2] as _LogsResult;
       nutrition = results[3] as _NutritionResult;
       prs = results[4] as _PrsResult;
-      targets = results[5] as ({int? calories, int? protein});
+      targets = results[5] as ({int? calories, int? protein, int? carbs, int? fats});
       checkIns = results[6] as _CheckInsResult;
     } on UnauthorizedException catch (error) {
       if (!mounted || generation != _loadGeneration) return;
@@ -458,6 +460,8 @@ class _ProgressScreenState extends State<ProgressScreen> {
       _targetCalories =
           widget.calorieGoal ?? targets.calories ?? _targetCalories;
       _targetProtein = targets.protein ?? _targetProtein;
+      _targetCarbs = targets.carbs ?? _targetCarbs;
+      _targetFats = targets.fats ?? _targetFats;
       _offline = offline;
       _error = firstError;
       _loading = false;
@@ -656,7 +660,7 @@ class _ProgressScreenState extends State<ProgressScreen> {
     }
   }
 
-  Future<({int? calories, int? protein})> _fetchTargets({
+  Future<({int? calories, int? protein, int? carbs, int? fats})> _fetchTargets({
     required String? userId,
     required OfflineVault? vault,
   }) async {
@@ -668,6 +672,8 @@ class _ProgressScreenState extends State<ProgressScreen> {
       return (
         calories: (data?['dailyCalories'] as num?)?.toInt(),
         protein: (data?['proteinGrams'] as num?)?.toInt(),
+        carbs: (data?['carbsGrams'] as num?)?.toInt(),
+        fats: (data?['fatsGrams'] as num?)?.toInt(),
       );
     } on UnauthorizedException {
       rethrow;
@@ -678,6 +684,8 @@ class _ProgressScreenState extends State<ProgressScreen> {
       return (
         calories: (cached?['dailyCalories'] as num?)?.toInt(),
         protein: (cached?['proteinGrams'] as num?)?.toInt(),
+        carbs: (cached?['carbsGrams'] as num?)?.toInt(),
+        fats: (cached?['fatsGrams'] as num?)?.toInt(),
       );
     }
   }
@@ -1552,11 +1560,73 @@ class _ProgressScreenState extends State<ProgressScreen> {
     );
   }
 
+  Widget _calorieTrendBars(List<Map<String, dynamic>> series) {
+    var maxCalories = 0.0;
+    for (final row in series) {
+      final calories = (row['calories'] as num?)?.toDouble() ?? 0;
+      if (calories > maxCalories) maxCalories = calories;
+    }
+    return SizedBox(
+      key: const Key('progress-nutrition-trend'),
+      height: 72,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          for (final row in series)
+            Expanded(
+              child: FractionallySizedBox(
+                heightFactor: maxCalories > 0
+                    ? (((row['calories'] as num?)?.toDouble() ?? 0) /
+                            maxCalories)
+                        .clamp(0.04, 1.0)
+                    : 0.04,
+                child: Container(
+                  key: Key('progress-nutrition-bar-${row['date']}'),
+                  margin: const EdgeInsets.symmetric(horizontal: 1),
+                  decoration: BoxDecoration(
+                    color: ForgeVisual.lime,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  String _macroSplitLabel(double proteinG, double carbsG, double fatsG) {
+    final proteinKcal = proteinG * 4;
+    final carbsKcal = carbsG * 4;
+    final fatsKcal = fatsG * 9;
+    final total = proteinKcal + carbsKcal + fatsKcal;
+    if (total <= 0) return '';
+    int pct(double kcal) => (kcal * 100 / total).round();
+    return 'Macro split (average): Protein ${pct(proteinKcal)}% · '
+        'Carbs ${pct(carbsKcal)}% · Fat ${pct(fatsKcal)}% of calories.';
+  }
+
   Widget _nutritionSection() {
     final data = _nutrition;
     final loggedDays = (data?['totalLoggedDays'] as num?)?.toInt() ?? 0;
     final avgCalories = (data?['averageCalories'] as num?)?.toInt() ?? 0;
     final avgProtein = (data?['averageProteinGrams'] as num?)?.toInt() ?? 0;
+    final series = (data?['loggedDays'] as List?)
+            ?.whereType<Map>()
+            .map((row) => Map<String, dynamic>.from(row))
+            .toList() ??
+        const <Map<String, dynamic>>[];
+    double seriesAvg(String field) {
+      if (series.isEmpty) return 0;
+      final total = series.fold<double>(
+        0,
+        (sum, row) => sum + ((row[field] as num?)?.toDouble() ?? 0),
+      );
+      return total / series.length;
+    }
+
+    final avgCarbs = seriesAvg('carbs');
+    final avgFats = seriesAvg('fats');
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1608,6 +1678,61 @@ class _ProgressScreenState extends State<ProgressScreen> {
                       : null,
                   color: ForgeVisual.mossAccent,
                 ),
+                const SizedBox(height: 16),
+                _TargetBar(
+                  label: 'Carbs',
+                  valueLabel: '${avgCarbs.round()} g',
+                  targetLabel: _targetCarbs != null
+                      ? '${_targetCarbs!} g target'
+                      : null,
+                  fraction: _targetCarbs != null && _targetCarbs! > 0
+                      ? avgCarbs / _targetCarbs!
+                      : null,
+                  color: ForgeVisual.lime,
+                ),
+                const SizedBox(height: 16),
+                _TargetBar(
+                  label: 'Fat',
+                  valueLabel: '${avgFats.round()} g',
+                  targetLabel: _targetFats != null
+                      ? '${_targetFats!} g target'
+                      : null,
+                  fraction: _targetFats != null && _targetFats! > 0
+                      ? avgFats / _targetFats!
+                      : null,
+                  color: ForgeVisual.mossAccent,
+                ),
+                if (series.isNotEmpty) ...[
+                  const SizedBox(height: 18),
+                  Text(
+                    'Daily calories',
+                    style: ForgeVisual.label.copyWith(
+                      color: ForgeVisual.textSecondary,
+                      fontSize: 12,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  _calorieTrendBars(series),
+                  const SizedBox(height: 6),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        '${series.first['date'] ?? ''}',
+                        style: ForgeVisual.bodyMuted.copyWith(fontSize: 11),
+                      ),
+                      Text(
+                        '${series.last['date'] ?? ''}',
+                        style: ForgeVisual.bodyMuted.copyWith(fontSize: 11),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    _macroSplitLabel(avgProtein.toDouble(), avgCarbs, avgFats),
+                    style: ForgeVisual.bodyMuted.copyWith(fontSize: 11.5),
+                  ),
+                ],
                 const SizedBox(height: 14),
                 Text(
                   'Average across $loggedDays logged '

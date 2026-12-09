@@ -394,4 +394,103 @@ void main() {
     expect(find.text('Awaiting coach review'), findsOneWidget);
     expect(find.textContaining('Weight 81.2 kg'), findsOneWidget);
   });
+
+  testWidgets('ProgressScreen shows carbs/fat bars, daily trend and macro split', (
+    tester,
+  ) async {
+    final api = ForgeApiClient(
+      baseUrl: 'https://forge.example/api/v1',
+      tokenProvider: () async => 'tok',
+      httpClient: MockClient((request) async {
+        final path = request.url.path;
+        if (path == '/api/v1/progress/nutrition') {
+          return http.Response(
+            jsonEncode({
+              'days': 30,
+              'totalLoggedDays': 3,
+              'averageCalories': 1900,
+              'averageProteinGrams': 120,
+              'loggedDays': [
+                {
+                  'date': '2026-12-07',
+                  'calories': 1800,
+                  'protein': 110,
+                  'carbs': 180,
+                  'fats': 50,
+                },
+                {
+                  'date': '2026-12-08',
+                  'calories': 2100,
+                  'protein': 130,
+                  'carbs': 200,
+                  'fats': 60,
+                },
+                {
+                  'date': '2026-12-09',
+                  'calories': 1800,
+                  'protein': 120,
+                  'carbs': 160,
+                  'fats': 55,
+                },
+              ],
+            }),
+            200,
+          );
+        }
+        if (path == '/api/v1/learn/nutrition-targets') {
+          return http.Response(
+            jsonEncode({
+              'dailyCalories': 2000,
+              'proteinGrams': 120,
+              'carbsGrams': 200,
+              'fatsGrams': 60,
+            }),
+            200,
+          );
+        }
+        if (path == '/api/v1/space/member/check-ins') {
+          return http.Response('[]', 200);
+        }
+        return http.Response('[]', 200);
+      }),
+    );
+
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildForgeDarkTheme(),
+        home: ProgressScreen(
+          api: api,
+          session: ForgeSession(
+            userId: 'user-1',
+            userName: 'Tester',
+            role: UserRole.client,
+          ),
+        ),
+      ),
+    );
+    await _settle(tester);
+
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('progress-nutrition-trend')),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await _settle(tester);
+
+    expect(find.text('180 g · 200 g target'), findsOneWidget);
+    expect(find.text('55 g · 60 g target'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('progress-nutrition-bar-2026-12-08')),
+      findsOneWidget,
+    );
+    expect(
+      find.text(
+        'Macro split (average): Protein 28% · Carbs 42% · Fat 29% of calories.',
+      ),
+      findsOneWidget,
+    );
+  });
 }
