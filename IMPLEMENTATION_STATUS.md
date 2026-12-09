@@ -107,7 +107,7 @@
 | **§17 Trainer Workspace** | | |
 | Client 360 (overview, measurements, nutrition, workouts, PRs, adherence) | `PARTIAL` (TrainerClientsScreen exists) | |
 | Program Studio (periodized builder, templates, progression, clone) | `PARTIAL` (TrainerProgramStudioScreen exists) | |
-| Nutrition Coaching (assign targets, review diary, annotate, message) | `NOT STARTED` | |
+| Nutrition Coaching (assign targets, review diary, annotate, message) | `PARTIAL` (Client 360 Nutrition tab: assign/edit targets with provenance, assign curated diet plan, share meal presets/recipes; diary review added — last-7-days food logs on the coach-gated overview with per-entry feedback sent as a thread TEXT) | Evidence: backend diary spec 2/2 (assigned coach scoped query; unassigned trainer Forbidden before any food-log query), widget test 1/1 at 390×844 asserting feedback POST shape, trainer regressions pass, tsc/analyze clean |
 | Check-ins (scheduled forms, photo compare, notes, history) | `PARTIAL` (client submits weekly check-in from coach thread; trainer reviews in Client 360 with feedback that returns as a CHECKIN thread message) | Trainer-scheduled forms and photo compare still deferred |
 | Appointments (calendar, availability, booking, reminders, video link) | `PARTIAL` (trainer booking + status lifecycle in Client 360; client confirm/cancel via member portal + Home next-appointment card; `CONFIRMED` state added) | Availability calendars, reminders and video links still deferred |
 | Form Video Review (inbox, scrubber, draw overlay, voice reply, approve) | `PARTIAL` (inbox + session detail + thread feedback; scrubber/draw overlay/voice reply/approve deferred — video storage itself is not configured server-side) | See V6.1 form-review row |

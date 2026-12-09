@@ -540,6 +540,7 @@ export class TrainerWorkspaceService {
       checkIns,
       linkedCustomer,
       bodyMeasurements,
+      recentFoodLogs,
     ] = await Promise.all([
       this.prisma.workoutSession.findMany({
         where: { userId: clientId, status: 'COMPLETED' },
@@ -624,6 +625,33 @@ export class TrainerWorkspaceService {
         where: { userId: clientId },
         orderBy: { measuredOn: 'desc' },
         take: 60,
+      }),
+      // Diary review: last 7 days of the assigned client's food logs.
+      // Reachable only through this coach-gated overview (assertAssignedClient
+      // above); the client never exposes raw logs to arbitrary trainers.
+      this.prisma.foodLog.findMany({
+        where: {
+          userId: clientId,
+          loggedDate: {
+            gte: new Date(Date.now() - 6 * 24 * 3600 * 1000)
+              .toISOString()
+              .slice(0, 10),
+          },
+        },
+        orderBy: [{ loggedDate: 'desc' }, { createdAt: 'desc' }],
+        take: 60,
+        select: {
+          id: true,
+          loggedDate: true,
+          mealType: true,
+          itemName: true,
+          calories: true,
+          proteinGrams: true,
+          carbsGrams: true,
+          fatsGrams: true,
+          quantity: true,
+          servingLabel: true,
+        },
       }),
     ]);
 
@@ -723,6 +751,7 @@ export class TrainerWorkspaceService {
         })),
       assignedPlans: plans,
       nutritionTarget,
+      recentFoodLogs,
       activeDietPlan: activeDietPlan
         ? {
             assignmentId: activeDietPlan.id,

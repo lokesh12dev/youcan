@@ -392,6 +392,59 @@ class _TrainerClient360ScreenState extends State<TrainerClient360Screen> {
     }
   }
 
+  Future<void> _sendDiaryFeedback(Map<String, dynamic> log) async {
+    final controller = TextEditingController();
+    final messenger = ScaffoldMessenger.of(context);
+    final text = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Feedback on this entry'),
+        content: TextField(
+          key: const Key('client360-diary-feedback-field'),
+          controller: controller,
+          decoration: InputDecoration(
+            labelText:
+                '${log['loggedDate']} · ${log['mealType']} · ${log['itemName']}',
+          ),
+          maxLines: 3,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            key: const Key('client360-diary-feedback-send-btn'),
+            onPressed: () =>
+                Navigator.pop(dialogContext, controller.text.trim()),
+            child: const Text('Send to client'),
+          ),
+        ],
+      ),
+    );
+    if (text == null || text.isEmpty || !mounted) return;
+    try {
+      await widget.api.sendSpaceMessage(
+        receiverId: widget.clientId,
+        gymId: widget.gymId ?? _overview['client']?['gymId']?.toString(),
+        type: 'TEXT',
+        body:
+            'Nutrition feedback (${log['loggedDate']} ${log['mealType']}, ${log['itemName']}): $text',
+      );
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(content: Text('Feedback sent to ${widget.clientName}')),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('Could not send feedback. Please try again.'),
+        ),
+      );
+    }
+  }
+
   Future<void> _openEditNutritionDialog() async {
     final payload = await showDialog<Map<String, dynamic>>(
       context: context,
@@ -686,6 +739,9 @@ class _TrainerClient360ScreenState extends State<TrainerClient360Screen> {
     final client = _overview['client'] as Map<String, dynamic>?;
     final profileMetrics = _overview['profileMetrics'] as Map<String, dynamic>?;
     final nutritionTarget = _overview['nutritionTarget'] as Map<String, dynamic>?;
+    final recentFoodLogs =
+        (_overview['recentFoodLogs'] as List?)?.cast<Map<String, dynamic>>() ??
+            const <Map<String, dynamic>>[];
     final activeDietPlan = _overview['activeDietPlan'] as Map<String, dynamic>?;
     final activePlan = activeDietPlan?['plan'] as Map<String, dynamic>?;
     final ptSummary = _overview['ptSummary'] as Map<String, dynamic>?;
@@ -1051,6 +1107,54 @@ class _TrainerClient360ScreenState extends State<TrainerClient360Screen> {
                                                 'Water ${nutritionTarget['waterMl']} ml'),
                                       ],
                                     ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          Card(
+                            key: const Key('client360-diary-card'),
+                            child: Padding(
+                              padding: const EdgeInsets.all(16),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Text(
+                                    'Food diary — last 7 days',
+                                    style: TextStyle(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.w800),
+                                  ),
+                                  const SizedBox(height: 10),
+                                  if (recentFoodLogs.isEmpty)
+                                    Text(
+                                      'No food logs in the last 7 days.',
+                                      style: TextStyle(
+                                          color: cs.onSurfaceVariant),
+                                    )
+                                  else
+                                    for (final log in recentFoodLogs)
+                                      ListTile(
+                                        contentPadding: EdgeInsets.zero,
+                                        dense: true,
+                                        title: Text(
+                                            '${log['itemName'] ?? 'Food'}'),
+                                        subtitle: Text([
+                                          '${log['loggedDate'] ?? ''}',
+                                          '${log['mealType'] ?? ''}',
+                                          '${log['calories'] ?? 0} kcal',
+                                          'P${log['proteinGrams'] ?? 0} C${log['carbsGrams'] ?? 0} F${log['fatsGrams'] ?? 0}',
+                                        ].join(' · ')),
+                                        trailing: IconButton(
+                                          key: Key(
+                                              'client360-diary-feedback-${log['id']}'),
+                                          tooltip: 'Send feedback',
+                                          icon: const Icon(
+                                              Icons.rate_review_outlined),
+                                          onPressed: () =>
+                                              _sendDiaryFeedback(log),
+                                        ),
+                                      ),
                                 ],
                               ),
                             ),
