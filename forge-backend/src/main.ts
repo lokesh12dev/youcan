@@ -40,9 +40,16 @@ async function bootstrap() {
   app.setGlobalPrefix('api/v1');
   // Vision accepts up to 6,000,000 base64 characters. Keep the larger body
   // limit local to those two routes; other endpoints use Nest's default.
+  //
+  // The route-scoped parser is wrapped in an anonymous function on purpose:
+  // Nest's Express adapter skips registering its global JSON parser when a
+  // middleware literally named "jsonParser" is already mounted, which would
+  // leave every other POST route with an empty body. The wrapper keeps the
+  // global parser registered while these two routes still accept 6 MB.
+  const scanJsonParser = json({ limit: '6mb' });
   app.use(
     ['/api/v1/learn/scan/label', '/api/v1/learn/scan/photo'],
-    json({ limit: '6mb' }),
+    (req: Request, res: Response, next: NextFunction) => scanJsonParser(req, res, next),
   );
   app.useGlobalPipes(
     new ValidationPipe({
