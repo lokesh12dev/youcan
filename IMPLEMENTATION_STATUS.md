@@ -1,9 +1,27 @@
 # FORGE FITNESS — Implementation Status Ledger
 
 **Last Updated:** 2026-12-09  
-**Active Phase:** V9.0 Gemini takeover — Client/Trainer completion → connected coaching → Owner (ENABLE_PHASE2_WORKSPACES="false" in default pilot `.env`)
-**Current Branch:** `gemini/v9-master-construction` at `d68e6da` (base)  
-**Storage:** ~19 GiB free (incremental tier)
+**Active Phase:** V10.0 construction and delivery — local preview established, defect remediation, continued product completion (`ENABLE_PHASE2_WORKSPACES="false"` in default pilot `.env`)  
+**Current Branch:** `gemini/v9-master-construction` at `0d3c463` (local and remote verified)  
+**Storage:** ~18 GiB free (incremental tier)
+
+---
+
+## V10.0 — Emergency Full-Product Construction Checkpoint (2026-12-09)
+
+| Component | Status | Evidence |
+| :--- | :--- | :--- |
+| Reproducible local preview (backend + Owner web + Flutter web) | `VERIFIED` | `scripts/start-local-preview.sh`, `local-preview-status.sh`, `stop-local-preview.sh`; backend `http://127.0.0.1:3030/api/v1/health` 200, Owner web `http://127.0.0.1:3000` 200, Flutter web `http://127.0.0.1:8080` 200; guide in `docs/LOCAL_PREVIEW.md` |
+| Isolated QA database and role accounts | `VERIFIED` | Local PostgreSQL 16 (`forge_preview`) migrated + seeded; `scripts/seed-preview-qa.mjs` creates Client, Member, Trainer, Owner, Reception, Accountant, Inventory, HR, Branch Manager and Auditor accounts; shared password only in git-ignored `scripts/.env.qa.local`; API login 201 for each role |
+| Critical auth defect: empty POST bodies | `VERIFIED` | The route-scoped 6 MB JSON parser for learn scan endpoints shadowed Nest's global parser (adapter skips a parser already named `jsonParser`), so login/register received `{}`. Wrapped the scoped parser in `main.ts`; login now returns a JWT. Commit `14040d8` |
+| Train Quick start card layout overflow | `VERIFIED` | RenderFlex overflow (46 px horizontal / 36 px vertical) at 390×844 fixed with a taller card and ellipsizing labels; `full_walkthrough_test.dart` passes. Commit `0d3c463` |
+| Flutter targeted suites | `VERIFIED` | `nutrition_actions_test` 9/9, `full_walkthrough_test` 1/1, `widget_test` 8/8, `owner_phase1_pocket_test` 1/1, `owner_phase4_ops_portal_test` 3/3 |
+| `flutter analyze` | `VERIFIED` | 0 errors, 0 warnings, 17 info lints (14 pre-existing `avoid_print` in tests) |
+| Full Flutter suite | `BLOCKED` | `v43_fixes_test.dart` hangs in Hive box close at teardown (instrumented run reached every assertion). Known Hive lifecycle defect; file is excluded from full-suite verification until the vault teardown is reworked |
+| Backend unit suite | `VERIFIED` | 13 suites, 70 tests passed |
+| Backend E2E suite | `VERIFIED` | 20 suites, 81 tests passed on isolated `forge_test` (migrated + seeded) |
+| Owner console real sign-in | `VERIFIED` | Browser: `owner@forgefitness.app` signed in, live dashboard and Front Desk rendered from PostgreSQL; member account receives `hasOwnerAccess:false` from `/owner/context` while QA Owner receives `true` with workspaces |
+| Historical repository recovery (V10.1) | `VERIFIED` | `docs/HISTORICAL_REPOSITORY_REFERENCE.md`; `aistudio` repository does not exist (404); earlier repositories contain superseded AI Studio apps and historical reports, no wholesale merge recommended |
 
 ---
 

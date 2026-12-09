@@ -3,7 +3,41 @@
 **Current milestone:** V4.3 Self-Audit, Defect Remediation & Re-Verification Cycle Complete (Client -> Trainer -> Connected Coaching -> Intelligence -> Backend & iOS Simulator Verification)  
 **Verified branch:** `forge/master-integration`  
 **Canonical mobile target:** `forge-app/` (Flutter shared codebase; `forge-app/lib/services/space_service.dart` deleted to eliminate dead legacy `OpenNutriTracker` mock copy)  
-**Backend & Data Safety:** `forge-backend/` `.env` pilot flags preserved cleanly (`ENABLE_PHASE2_WORKSPACES=false` default); all backend automated E2E suites run against isolated local PostgreSQL `forge_test` (`127.0.0.1:5433`, 33 migrations deployed).
+**Backend & Data Safety:** `forge-backend/` `.env` pilot flags preserved cleanly (`ENABLE_PHASE2_WORKSPACES=false` default); all backend automated E2E suites run against isolated local PostgreSQL `forge_test` (127.0.0.1, 38 migrations deployed).
+
+## V10.0 Checkpoint — Construction, Preview & Verification (2026-12-09)
+
+**Status: `VERIFIED` for the preview foundation and defect fixes; product construction continues.**
+
+- **Branch/HEAD:** `gemini/v9-master-construction` at `0d3c463`; pushed and
+  verified with `git ls-remote` (`0d3c463`). `main` untouched.
+- **Local preview delivered:** `scripts/start-local-preview.sh` /
+  `stop-local-preview.sh` / `local-preview-status.sh`, documented in
+  `docs/LOCAL_PREVIEW.md`. Actual addresses: Flutter web
+  `http://127.0.0.1:8080`, Owner web `http://127.0.0.1:3000`, backend
+  `http://127.0.0.1:3030/api/v1` (health 200).
+- **Environment:** Docker daemon was unavailable, so PostgreSQL 16 from
+  Homebrew runs on `127.0.0.1:5432`. Databases: `forge_dev`, `forge_test`,
+  `forge_preview` (isolated preview QA). The preview database is migrated and
+  seeded; `scripts/seed-preview-qa.mjs` creates one synthetic account per role
+  and stores the shared password only in git-ignored `scripts/.env.qa.local`.
+- **Fixed critical defect:** all POST bodies arrived empty because the 6 MB
+  route-scoped JSON parser for the learn scan endpoints made Nest skip its
+  global parser. Login now returns a JWT (`14040d8`).
+- **Fixed UI defect:** Train Quick start card overflow at 390×844 (`0d3c463`).
+- **Verified now:** backend unit 13 suites/70 tests; backend E2E 20 suites/81
+  tests on `forge_test`; targeted Flutter suites (nutrition actions 9,
+  full walkthrough 1, widget 8, Pocket Owner 1, Owner portal 3);
+  `flutter analyze` 0 errors/0 warnings; Owner console sign-in in the browser
+  with live PostgreSQL dashboard and Front Desk; owner/member authorization
+  split on `/owner/context`.
+- **Known blocker:** `forge-app/test/v43_fixes_test.dart` hangs while closing
+  Hive boxes in teardown. An instrumented run reached every assertion, so the
+  product behavior under test passes but the file deadlocks. The full Flutter
+  suite stays `BLOCKED` until the vault teardown is reworked.
+- **Next implementation:** repair the Hive teardown deadlock, then continue the
+  approved V6+ product gaps (workout engine, nutrition, Trainer, Owner) from
+  `IMPLEMENTATION_STATUS.md`.
 
 ## V9.0 Checkpoint — Gemini Takeover & Master Construction (2026-12-09)
 
