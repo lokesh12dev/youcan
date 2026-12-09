@@ -245,7 +245,7 @@ class _WarmupFlowScreenState extends State<WarmupFlowScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(_typeIcon, size: 64, color: _typeColor.withOpacity(0.5)),
+            Icon(_typeIcon, size: 64, color: _typeColor.withValues(alpha: 0.5)),
             const SizedBox(height: 16),
             Text(
               'No exercises in your $_typeLabel flow',
@@ -278,7 +278,7 @@ class _WarmupFlowScreenState extends State<WarmupFlowScreen> {
       children: [
         Container(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-          color: cs.surfaceContainerHighest.withOpacity(0.3),
+          color: cs.surfaceContainerHighest.withValues(alpha: 0.3),
           child: Row(
             children: [
               Icon(_typeIcon, color: _typeColor, size: 20),
@@ -386,7 +386,7 @@ class _WarmupFlowScreenState extends State<WarmupFlowScreen> {
         children: [
           Container(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-            color: cs.surfaceContainerHighest.withOpacity(0.3),
+            color: cs.surfaceContainerHighest.withValues(alpha: 0.3),
             child: Column(
               children: [
                 Row(
@@ -439,7 +439,7 @@ class _WarmupFlowScreenState extends State<WarmupFlowScreen> {
                   const SizedBox(height: 24),
                   if (ex.cue != null && ex.cue!.isNotEmpty)
                     Card(
-                      color: _typeColor.withOpacity(0.1),
+                      color: _typeColor.withValues(alpha: 0.1),
                       child: Padding(
                         padding: const EdgeInsets.all(16),
                         child: Column(
