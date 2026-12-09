@@ -181,10 +181,24 @@ class _WorkoutPlansScreenState extends State<WorkoutPlansScreen> {
                   style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
                 ),
                 const SizedBox(height: 8),
-                ...exercises.asMap().entries.map((entry) {
-                  final i = entry.key;
-                  final ex = entry.value;
-                  return ListTile(
+                ReorderableListView.builder(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  buildDefaultDragHandles: false,
+                  itemCount: exercises.length,
+                  onReorderItem: (oldIndex, newIndex) {
+                    setSheetState(
+                      () => reorderPlanExercises(exercises, oldIndex, newIndex),
+                    );
+                  },
+                  itemBuilder: (ctx, i) {
+                    final ex = exercises[i];
+                    return ListTile(
+                      key: ObjectKey(ex),
+                      leading: ReorderableDragStartListener(
+                        index: i,
+                        child: const Icon(Icons.drag_handle, size: 20),
+                      ),
                     dense: true,
                     contentPadding: EdgeInsets.zero,
                     title: Text(
@@ -248,8 +262,9 @@ class _WorkoutPlansScreenState extends State<WorkoutPlansScreen> {
                         const PopupMenuItem(value: 'remove', child: Text('Remove')),
                       ],
                     ),
-                  );
-                }),
+                    );
+                  },
+                ),
                 OutlinedButton.icon(
                   onPressed: saving || exercises.length >= 40 ? null : () async {
                     final pick = await _chooseExercise();
@@ -660,4 +675,18 @@ class _ExercisePrescriptionDialogState extends State<_ExercisePrescriptionDialog
       ),
     ],
   );
+}
+
+
+/// Moves the item at [oldIndex] to [newIndex] (already adjusted for the
+/// removal, matching `ReorderableListView.onReorderItem` semantics).
+void reorderPlanExercises(
+  List<WorkoutPlanExerciseItem> exercises,
+  int oldIndex,
+  int newIndex,
+) {
+  if (oldIndex < 0 || oldIndex >= exercises.length) return;
+  final target = newIndex.clamp(0, exercises.length - 1);
+  final moved = exercises.removeAt(oldIndex);
+  exercises.insert(target, moved);
 }
