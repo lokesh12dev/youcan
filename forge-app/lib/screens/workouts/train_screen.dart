@@ -15,6 +15,7 @@ import 'workout_plans_screen.dart';
 import 'workout_programs_screen.dart';
 import 'workout_preview_sheet.dart';
 import 'workout_session_screen.dart';
+import 'freestyle_workout_builder_screen.dart';
 
 class TrainScreen extends StatefulWidget {
   const TrainScreen({
@@ -218,7 +219,15 @@ class _TrainScreenState extends State<TrainScreen> {
               Align(
                 alignment: Alignment.centerLeft,
                 child: FilledButton.icon(
-                  onPressed: _opening ? null : () => _workout(workouts),
+                  onPressed: _opening
+                      ? null
+                      : () => _open(FreestyleWorkoutBuilderScreen(
+                          session: widget.session,
+                          api: widget.api,
+                          vault: widget.vault,
+                          sync: widget.sync,
+                          historicalSessions: workouts,
+                        )),
                   icon: const Icon(Icons.add),
                   label: const Text('Start freestyle workout'),
                 ),

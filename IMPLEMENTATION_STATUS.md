@@ -86,7 +86,7 @@
 | **§15 Train Workspace** | | |
 | Today's Workout (scheduled plan + draft resume + quick start) | `PARTIAL` (scheduled + draft resume + quick-start cards exist) | See V6.1 workout-preview row |
 | Active Workout (live runner, rest timer, plate calc, set management, PR alerts) | `PARTIAL` (WorkoutSessionScreen exists) | |
-| Quick Start (freestyle: pick exercises on the fly, no plan required) | `NOT STARTED` | |
+| Quick Start (freestyle: pick exercises on the fly, no plan required) | `PARTIAL` (FreestyleWorkoutBuilderScreen with multi-select exercise picker, per-exercise set/rep/rest config, reordering, start → WorkoutSessionScreen) | `flutter analyze` clean; new `freestyle_workout_builder_screen.dart` + `freestyle_workout_builder_test.dart` 3/3 at 390×844; wired into Train "Start freestyle workout" button |
 | Saved Routines (browse, start, edit, duplicate, delete) | `PARTIAL` (WorkoutPlansScreen exists) | |
 | Custom Workout Builder (drag-reorder, superset/circuit/drop-set, rest templates) | `PARTIAL` (prescription editor + drag-reorder + move up/down + superset tagging; circuit/drop-set/rest templates deferred) | See V6.1 drag-reorder row |
 | Workout Programs (multi-week periodization, deload, progression rules) | `NOT STARTED` | |
@@ -94,7 +94,7 @@
 | Muscle Explorer (tap muscle → exercises, 3D anatomy refs) | `NOT STARTED` | |
 | Favorites (star exercises, quick-add in builder) | `NOT STARTED` | |
 | History & PRs (session list, volume charts, 1RM trend, body-weight PRs) | `PARTIAL` (WorkoutHistoryScreen exists) | |
-| Warm-up / Mobility / Recovery (dedicated flows, video demos, timers) | `NOT STARTED` | |
+| Warm-up / Mobility / Recovery (dedicated flows, video demos, timers) | `PARTIAL` (`WarmupFlowScreen` with builder + timed runner, exercise picker via ExercisesTab, hold/rep timers, transition pauses, form cues, video placeholders) | `flutter analyze` clean; new `lib/screens/workouts/warmup_flow_screen.dart` + `warmup_flow_test.dart` 2/2 at 390×844 |
 | AI Form Coach (real pose inference, rep counting, cue overlay, video review) | `MOCK DATA` (Form Simulator exists) | |
 | **§16 Professional Workout Engine** | | |
 | Workout Preview (plan → exercise list → set targets → start) | `IMPLEMENTED — UNVERIFIED` (preview sheet exists; on-device pass pending) | See V6.1 workout-preview row |
