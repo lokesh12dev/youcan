@@ -293,6 +293,8 @@ class _ProgressScreenState extends State<ProgressScreen> {
   bool _trainingAvailable = true;
   bool _nutritionAvailable = true;
   bool _prsAvailable = true;
+  List<Map<String, dynamic>> _checkIns = const [];
+  bool _checkInsAvailable = true;
   bool _todayLogsAvailable = true;
 
   List<DayVolume> _week = const [];
@@ -364,6 +366,7 @@ class _ProgressScreenState extends State<ProgressScreen> {
     final nutritionFuture = _fetchNutrition(userId: userId, vault: vault);
     final prsFuture = _fetchPrs(userId: userId, vault: vault);
     final targetsFuture = _fetchTargets(userId: userId, vault: vault);
+    final checkInsFuture = _fetchCheckIns(userId: userId, vault: vault);
 
     late final _MeasurementsResult measurements;
     late final _SessionsResult sessions;
@@ -371,6 +374,7 @@ class _ProgressScreenState extends State<ProgressScreen> {
     late final _NutritionResult nutrition;
     late final _PrsResult prs;
     late final ({int? calories, int? protein}) targets;
+    late final _CheckInsResult checkIns;
     try {
       // Future.wait attaches listeners to every request immediately, so a 401
       // on one endpoint cannot leave the others as unhandled async errors.
@@ -381,6 +385,7 @@ class _ProgressScreenState extends State<ProgressScreen> {
         nutritionFuture,
         prsFuture,
         targetsFuture,
+        checkInsFuture,
       ]);
       measurements = results[0] as _MeasurementsResult;
       sessions = results[1] as _SessionsResult;
@@ -388,6 +393,7 @@ class _ProgressScreenState extends State<ProgressScreen> {
       nutrition = results[3] as _NutritionResult;
       prs = results[4] as _PrsResult;
       targets = results[5] as ({int? calories, int? protein});
+      checkIns = results[6] as _CheckInsResult;
     } on UnauthorizedException catch (error) {
       if (!mounted || generation != _loadGeneration) return;
       setState(() {
@@ -413,6 +419,7 @@ class _ProgressScreenState extends State<ProgressScreen> {
     note(_LoadStatus(offline: sessions.offline, error: sessions.error));
     note(_LoadStatus(offline: logs.offline, error: logs.error));
     if (nutrition.offline || prs.offline) offline = true;
+    note(_LoadStatus(offline: checkIns.offline, error: checkIns.error));
 
     final completed = sessions.rows
         .where((s) => s.status == WorkoutStatus.completed)
@@ -438,6 +445,8 @@ class _ProgressScreenState extends State<ProgressScreen> {
       _trainingAvailable = sessions.available;
       _prs = prs.rows;
       _prsAvailable = prs.available;
+      _checkIns = checkIns.rows;
+      _checkInsAvailable = checkIns.available;
       _nutrition = nutrition.data;
       _nutritionAvailable = nutrition.available;
       _week = week;
@@ -619,6 +628,30 @@ class _ProgressScreenState extends State<ProgressScreen> {
         rows: cached,
         available: cached.isNotEmpty,
         offline: e.isNetworkError,
+      );
+    }
+  }
+
+  Future<_CheckInsResult> _fetchCheckIns({
+    required String? userId,
+    required OfflineVault? vault,
+  }) async {
+    final cacheKey = 'progress_checkins_$userId';
+    try {
+      final rows = await widget.api.fetchMemberCheckIns();
+      if (vault != null && userId != null) {
+        await vault.saveJsonList(cacheKey, rows);
+      }
+      return _CheckInsResult(rows: rows, available: true, offline: false);
+    } on UnauthorizedException {
+      rethrow;
+    } on ApiException catch (e) {
+      final cached = vault?.loadJsonList(cacheKey) ?? const [];
+      return _CheckInsResult(
+        rows: cached,
+        available: cached.isNotEmpty,
+        offline: e.isNetworkError,
+        error: e.isNetworkError ? null : e.message,
       );
     }
   }
@@ -842,6 +875,8 @@ class _ProgressScreenState extends State<ProgressScreen> {
               _consistencySection(),
               const SizedBox(height: 20),
               _prSection(),
+              const SizedBox(height: 20),
+              _checkInsSection(),
               const SizedBox(height: 20),
               _nutritionSection(),
               if (_todayLogsAvailable) ...[
@@ -1393,6 +1428,130 @@ class _ProgressScreenState extends State<ProgressScreen> {
     );
   }
 
+  Widget _checkInsSection() {
+    final locale = MaterialLocalizations.of(context);
+    final rows = _checkIns.take(10).toList(growable: false);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const ForgeSectionHeader('Coach check-ins'),
+        if (!_checkInsAvailable)
+          ForgeEmptyState(
+            compact: true,
+            icon: ForgeAssets.iDumbbell,
+            title: 'Check-ins unavailable offline',
+            message:
+                'Your coach check-ins will appear once you are back online.',
+          )
+        else if (rows.isEmpty)
+          ForgeEmptyState(
+            compact: true,
+            icon: ForgeAssets.iDumbbell,
+            title: 'No check-ins yet',
+            message:
+                'Submit a weekly check-in from your coach thread; your '
+                "coach's review will appear here.",
+          )
+        else
+          ForgeCard(
+            padding: EdgeInsets.zero,
+            child: Column(
+              children: [
+                for (var i = 0; i < rows.length; i++) ...[
+                  _checkInRow(rows[i], locale),
+                  if (i != rows.length - 1)
+                    Divider(
+                      height: 1,
+                      color: ForgeVisual.hairline.withValues(alpha: 0.5),
+                    ),
+                ],
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _checkInRow(Map<String, dynamic> checkIn, MaterialLocalizations locale) {
+    final weekStart = DateTime.tryParse('${checkIn['weekStartDate']}');
+    final status = '${checkIn['status'] ?? ''}';
+    final statusLabel = switch (status) {
+      'REVIEWED' => 'Reviewed',
+      'PENDING' => 'Awaiting coach review',
+      _ => status.isEmpty ? 'Status unavailable' : status,
+    };
+    String fmtNum(Object? value) {
+      if (value is num) {
+        return value == value.roundToDouble()
+            ? '${value.toInt()}'
+            : value.toString();
+      }
+      return value?.toString() ?? '';
+    }
+
+    final metrics = <String>[
+      if (checkIn['weightKg'] != null)
+        'Weight ${fmtNum(checkIn['weightKg'])} kg',
+      if (checkIn['adherenceScore'] != null)
+        'Adherence ${fmtNum(checkIn['adherenceScore'])}/10',
+      if (checkIn['energyScore'] != null)
+        'Energy ${fmtNum(checkIn['energyScore'])}/10',
+      if (checkIn['sleepHours'] != null)
+        'Sleep ${fmtNum(checkIn['sleepHours'])}h',
+    ];
+    final feedback = '${checkIn['trainerFeedback'] ?? ''}'.trim();
+    return Padding(
+      key: Key('progress-checkin-${checkIn['id']}'),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  weekStart == null
+                      ? 'Week of ${checkIn['weekStartDate'] ?? ''}'
+                      : 'Week of ${locale.formatMediumDate(weekStart)}',
+                  style: ForgeVisual.body.copyWith(
+                    fontWeight: FontWeight.w600,
+                    fontSize: 14,
+                  ),
+                ),
+              ),
+              Text(
+                statusLabel,
+                key: Key('progress-checkin-status-${checkIn['id']}'),
+                style: ForgeVisual.bodyMuted.copyWith(
+                  color: status == 'REVIEWED'
+                      ? ForgeVisual.textPrimary
+                      : ForgeVisual.textSecondary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+          if (metrics.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              metrics.join(' · '),
+              style: ForgeVisual.bodyMuted.copyWith(
+                color: ForgeVisual.textSecondary,
+              ),
+            ),
+          ],
+          if (feedback.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              'Coach: $feedback',
+              style: ForgeVisual.bodyMuted,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   Widget _nutritionSection() {
     final data = _nutrition;
     final loggedDays = (data?['totalLoggedDays'] as num?)?.toInt() ?? 0;
@@ -1644,6 +1803,20 @@ class _PrsResult {
   final List<Map<String, dynamic>> rows;
   final bool available;
   final bool offline;
+}
+
+class _CheckInsResult {
+  const _CheckInsResult({
+    required this.rows,
+    required this.available,
+    required this.offline,
+    this.error,
+  });
+
+  final List<Map<String, dynamic>> rows;
+  final bool available;
+  final bool offline;
+  final String? error;
 }
 
 // -------------------- Small widgets --------------------

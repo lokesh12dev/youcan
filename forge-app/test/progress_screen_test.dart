@@ -292,4 +292,106 @@ void main() {
     expect(posted!['weightKg'], isNull);
     expect(posted!['waistCm'], 84);
   });
+
+  testWidgets('ProgressScreen lists coach check-ins with review status and feedback', (
+    tester,
+  ) async {
+    final api = ForgeApiClient(
+      baseUrl: 'https://forge.example/api/v1',
+      tokenProvider: () async => 'tok',
+      httpClient: MockClient((request) async {
+        final path = request.url.path;
+        if (path == '/api/v1/space/member/check-ins') {
+          return http.Response(
+            jsonEncode([
+              {
+                'id': 'ci-2',
+                'weekStartDate': '2026-12-07',
+                'status': 'REVIEWED',
+                'weightKg': 80,
+                'adherenceScore': 8,
+                'energyScore': 7,
+                'sleepHours': 7.5,
+                'trainerFeedback': 'Keep protein consistent.',
+                'reviewedAt': '2026-12-08T10:00:00.000Z',
+              },
+              {
+                'id': 'ci-1',
+                'weekStartDate': '2026-11-30',
+                'status': 'PENDING',
+                'weightKg': 81.2,
+                'adherenceScore': 6,
+                'trainerFeedback': null,
+              },
+            ]),
+            200,
+          );
+        }
+        if (path == '/api/v1/workouts/sessions' ||
+            path == '/api/v1/progress/measurements') {
+          return http.Response('[]', 200);
+        }
+        if (path == '/api/v1/learn/food-logs') {
+          return http.Response('[]', 200);
+        }
+        if (path == '/api/v1/progress/nutrition') {
+          return http.Response(jsonEncode({'days': 30}), 200);
+        }
+        if (path == '/api/v1/workouts/prs') {
+          return http.Response('[]', 200);
+        }
+        if (path == '/api/v1/learn/nutrition-targets') {
+          return http.Response(
+            jsonEncode({'dailyCalories': 2200, 'proteinGrams': 160}),
+            200,
+          );
+        }
+        return http.Response('{}', 200);
+      }),
+    );
+
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildForgeDarkTheme(),
+        home: ProgressScreen(
+          api: api,
+          session: ForgeSession(
+            userId: 'user-1',
+            userName: 'Tester',
+            role: UserRole.client,
+          ),
+        ),
+      ),
+    );
+    await _settle(tester);
+
+    final reviewed = find.byKey(const ValueKey('progress-checkin-ci-2'));
+    await tester.scrollUntilVisible(
+      reviewed,
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await _settle(tester);
+
+    expect(find.text('Coach check-ins'), findsOneWidget);
+    expect(find.text('Reviewed'), findsOneWidget);
+    expect(
+      find.text('Weight 80 kg · Adherence 8/10 · Energy 7/10 · Sleep 7.5h'),
+      findsOneWidget,
+    );
+    expect(find.text('Coach: Keep protein consistent.'), findsOneWidget);
+
+    final pending = find.byKey(const ValueKey('progress-checkin-ci-1'));
+    await tester.scrollUntilVisible(
+      pending,
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await _settle(tester);
+    expect(find.text('Awaiting coach review'), findsOneWidget);
+    expect(find.textContaining('Weight 81.2 kg'), findsOneWidget);
+  });
 }
