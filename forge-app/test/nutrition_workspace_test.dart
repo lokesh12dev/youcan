@@ -351,7 +351,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 80));
 
-    final add = find.byKey(const Key('nutrition-water-250'));
+    final add = find.byKey(const Key('nutrition-water-Glass'));
     await tester.ensureVisible(add);
     await tester.tap(add);
     await tester.pump();
@@ -360,7 +360,13 @@ void main() {
     expect(postedMl, 250);
     expect(find.textContaining('250 ml of 2 L'), findsOneWidget);
 
+    // The hydration card grew with presets; scroll up slightly so the
+    // Undo button in the card header is inside the viewport.
+    await tester.drag(find.byType(ListView).first, const Offset(0, 200));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 80));
     await tester.ensureVisible(find.text('Undo'));
+    await tester.pump();
     await tester.tap(find.text('Undo'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 80));

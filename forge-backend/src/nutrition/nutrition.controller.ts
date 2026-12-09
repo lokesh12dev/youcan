@@ -16,6 +16,7 @@ import {
   CreateFoodItemDto,
   CreateMealPresetDto,
   CreateRecipeDto,
+  LogDietPlanDto,
   LogFoodDto,
   LogRecipeDto,
   UpdateFoodItemDto,
@@ -37,6 +38,16 @@ class LogWaterDto {
   @IsOptional()
   @Matches(/^\d{4}-\d{2}-\d{2}$/)
   loggedDate?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  intakeType?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  bottlePreset?: string;
 }
 
 @Controller('nutrition')
@@ -140,7 +151,7 @@ export class NutritionController {
 
   @Post('water')
   logWater(@CurrentUser() user: AuthenticatedUser, @Body() dto: LogWaterDto) {
-    return this.nutrition.addWater(user, dto.amountMl, dto.clientId, dto.loggedDate);
+    return this.nutrition.addWater(user, dto.amountMl, dto.clientId, dto.loggedDate, dto.intakeType, dto.bottlePreset);
   }
 
   @Delete('water/:id')
@@ -233,5 +244,14 @@ export class NutritionController {
   @Post('diet-plans/:id/assign')
   assignDietPlan(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
     return this.nutrition.assignDietPlan(user, id);
+  }
+
+  @Post('diet-plans/:id/log-to-diary')
+  async logToDiary(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') planId: string,
+    @Body() dto: LogDietPlanDto,
+  ) {
+    return this.nutrition.logDietPlanToDiary(user, planId, dto);
   }
 }

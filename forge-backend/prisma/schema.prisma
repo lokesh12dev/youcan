@@ -6553,6 +6553,8 @@ model WaterLog {
   clientId   String?  @unique
   amountMl   Int
   loggedDate String
+  intakeType String   @default("water") // water, electrolyte, juice
+  bottlePreset String? // e.g. "Glass 250ml", "Bottle 500ml", "Custom"
   createdAt  DateTime @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)

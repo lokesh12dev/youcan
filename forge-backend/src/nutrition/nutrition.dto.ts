@@ -545,3 +545,29 @@ export class CreateMealPresetDto {
   @Type(() => MealPresetItemDto)
   items: MealPresetItemDto[];
 }
+
+/**
+ * Logs a diet plan's meals to the food diary for a specific date.
+ * Each meal in the plan becomes a diary entry with macros derived
+ * from the plan's daily totals and the meal's stated calories/protein.
+ */
+export class LogDietPlanDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  clientId?: string;
+
+  @IsString()
+  @MinLength(1)
+  @MaxLength(32)
+  mealType: string;
+
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  loggedDate?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  notes?: string;
+}

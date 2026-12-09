@@ -15,6 +15,7 @@ import {
   CreateMealPresetDto,
   CreateRecipeDto,
   FoodServingDto,
+  LogDietPlanDto,
   LogFoodDto,
   LogRecipeDto,
   UpdateFoodItemDto,
@@ -621,7 +622,14 @@ export class NutritionService {
     };
   }
 
-  async addWater(user: AuthenticatedUser, amountMl: number, clientId?: string, date?: string) {
+  async addWater(
+    user: AuthenticatedUser,
+    amountMl: number,
+    clientId?: string,
+    date?: string,
+    intakeType?: string,
+    bottlePreset?: string,
+  ) {
     const loggedDate = date || todayIso();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(loggedDate)) {
       throw new BadRequestException('loggedDate must be YYYY-MM-DD.');
@@ -635,8 +643,21 @@ export class NutritionService {
         return existing;
       }
     }
+    // Validate intakeType: water, electrolyte, juice
+    const validIntakeTypes = ['water', 'electrolyte', 'juice'];
+    const normalizedIntakeType = intakeType?.toLowerCase();
+    if (normalizedIntakeType && !validIntakeTypes.includes(normalizedIntakeType)) {
+      throw new BadRequestException('intakeType must be water, electrolyte, or juice.');
+    }
     return this.prisma.waterLog.create({
-      data: { userId: user.userId, clientId: clientId ?? null, amountMl, loggedDate },
+      data: {
+        userId: user.userId,
+        clientId: clientId ?? null,
+        amountMl,
+        loggedDate,
+        intakeType: normalizedIntakeType ?? 'water',
+        bottlePreset: bottlePreset ?? null,
+      },
     });
   }
 
@@ -1313,6 +1334,112 @@ export class NutritionService {
       assignedPlanId: plan.id,
       assignedPlanTitle: plan.title,
       target: this.presentTarget(target),
+    };
+  }
+
+  async logDietPlanToDiary(
+    user: AuthenticatedUser,
+    planId: string,
+    dto: LogDietPlanDto,
+  ) {
+    const plan = await this.prisma.dietPlan.findUnique({ where: { id: planId } });
+    if (!plan) throw new NotFoundException('Diet plan not found.');
+
+    const date = dto.loggedDate || todayIso();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      throw new BadRequestException('loggedDate must be YYYY-MM-DD.');
+    }
+
+    // Parse mealsJson the same way presentPlan does
+    let meals: Array<Record<string, unknown>> = [];
+    if (plan.mealsJson) {
+      try {
+        const parsed = JSON.parse(plan.mealsJson);
+        if (Array.isArray(parsed)) {
+          meals = parsed.filter((m) => m && typeof m === 'object') as Array<Record<string, unknown>>;
+        }
+      } catch {
+        meals = [];
+      }
+    }
+
+    // Derive carbs/fats proportionally from plan daily totals
+    const totalDailyCalories = plan.dailyCalories ?? 0;
+    const totalDailyCarbs = plan.carbsGrams ?? 0;
+    const totalDailyFats = plan.fatsGrams ?? 0;
+    const totalDailyFiber = plan.fiberGrams ?? null;
+
+    // Guard: need daily totals to derive proportionally
+    if (totalDailyCalories <= 0) {
+      throw new BadRequestException('Diet plan has no daily totals to derive macros from.');
+    }
+
+    type FoodLogCreateInput = Prisma.FoodLogUncheckedCreateInput;
+    const entries: Promise<{
+      id: string;
+      mealType: string;
+      itemName: string;
+      calories: number;
+      proteinGrams: number;
+      carbsGrams: number;
+      fatsGrams: number;
+      loggedDate: string;
+    }>[] = [];
+
+    for (const meal of meals) {
+      const mealType = typeof meal.meal === 'string' ? meal.meal : 'Meal';
+      const mealCalories = typeof meal.calories === 'number' ? meal.calories : 0;
+      const mealProtein = typeof meal.proteinGrams === 'number' ? meal.proteinGrams : 0;
+
+      // Pro-rata share of meal calories out of daily total
+      const calShare = totalDailyCalories > 0 ? mealCalories / totalDailyCalories : 1 / meals.length;
+
+      const mealCarbsGrams = Math.round(totalDailyCarbs * calShare);
+      const mealFatsGrams = Math.round(totalDailyFats * calShare);
+      const mealFiberGrams = totalDailyFiber != null ? Math.round(totalDailyFiber * calShare) : null;
+
+      entries.push(
+        this.prisma.foodLog.create({
+          data: {
+            userId: user.userId,
+            clientId: dto.clientId ?? null,
+            mealType,
+            itemName: `${plan.title} · ${mealType}`,
+            calories: mealCalories,
+            proteinGrams: mealProtein,
+            carbsGrams: mealCarbsGrams,
+            fatsGrams: mealFatsGrams,
+            fiberGrams: mealFiberGrams,
+            quantity: 1,
+            servingLabel: `${mealType} from ${plan.title}`,
+            notes: dto.notes,
+            source: 'DIET_PLAN',
+            foodItemId: null,
+            servingId: null,
+            loggedDate: date,
+          },
+        }),
+      );
+    }
+
+    // Create all entries
+    const results = await Promise.all(entries);
+
+    return {
+      planId: plan.id,
+      planTitle: plan.title,
+      loggedMeals: results.length,
+      date,
+      entries: results.map((e) => ({
+        id: e.id,
+        mealType: e.mealType,
+        itemName: e.itemName,
+        calories: e.calories,
+        proteinGrams: e.proteinGrams,
+        carbsGrams: e.carbsGrams,
+        fatsGrams: e.fatsGrams,
+        loggedDate: e.loggedDate,
+      })),
     };
   }
 

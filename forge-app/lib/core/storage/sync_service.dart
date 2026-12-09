@@ -280,6 +280,8 @@ class SyncService {
     required String userId,
     required String loggedDate,
     required int amountMl,
+    String? intakeType,
+    String? bottlePreset,
   }) async {
     final clientId = generateClientId();
     final local = <String, dynamic>{
@@ -287,6 +289,8 @@ class SyncService {
       'clientId': clientId,
       'amountMl': amountMl,
       'loggedDate': loggedDate,
+      'intakeType': intakeType ?? 'water',
+      if (bottlePreset != null) 'bottlePreset': bottlePreset,
       'syncStatus': 'pending',
     };
     final total = vault.loadHydrationMl(userId, loggedDate) + amountMl;
@@ -302,6 +306,8 @@ class SyncService {
         clientId: clientId,
         amountMl: amountMl,
         loggedDate: loggedDate,
+        intakeType: intakeType,
+        bottlePreset: bottlePreset,
       );
       saved['syncStatus'] = 'synced';
       final next = vault

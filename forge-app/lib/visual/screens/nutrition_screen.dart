@@ -1799,7 +1799,7 @@ class _NutritionScreenState extends State<NutritionScreen> {
     return widgets;
   }
 
-  Future<void> _logWater(int amountMl) async {
+  Future<void> _logWater(int amountMl, {String? intakeType, String? bottlePreset}) async {
     if (_waterBusy) return;
     setState(() => _waterBusy = true);
     final sync = widget.sync;
@@ -1811,6 +1811,8 @@ class _NutritionScreenState extends State<NutritionScreen> {
           userId: userId,
           loggedDate: _dateKey,
           amountMl: amountMl,
+          intakeType: intakeType,
+          bottlePreset: bottlePreset,
         );
         if (!mounted) return;
         setState(() {
@@ -1823,6 +1825,8 @@ class _NutritionScreenState extends State<NutritionScreen> {
         final item = await widget.api.logNutritionWater(
           amountMl: amountMl,
           loggedDate: _dateKey,
+          intakeType: intakeType,
+          bottlePreset: bottlePreset,
         );
         if (!mounted) return;
         setState(() {
@@ -3515,12 +3519,24 @@ class _HydrationCard extends StatelessWidget {
   final int totalMl;
   final int targetMl;
   final bool busy;
-  final ValueChanged<int> onAdd;
+  final Future<void> Function(int amountMl, {String? intakeType, String? bottlePreset}) onAdd;
   final VoidCallback? onUndo;
 
   @override
   Widget build(BuildContext context) {
     final progress = targetMl <= 0 ? 0.0 : totalMl / targetMl;
+    const bottlePresets = [
+      (label: 'Glass', amount: 250),
+      (label: 'Bottle', amount: 500),
+      (label: 'Large bottle', amount: 750),
+      (label: 'Jug', amount: 1000),
+    ];
+    const intakeTypes = [
+      (label: 'Water', value: 'water', icon: Icons.water_drop_outlined),
+      (label: 'Electrolyte', value: 'electrolyte', icon: Icons.science_outlined),
+      (label: 'Juice', value: 'juice', icon: Icons.liquor_outlined),
+    ];
+
     return ForgeCard(
       border: ForgeVisual.hairline.withValues(alpha: 0.6),
       child: Column(
@@ -3584,34 +3600,144 @@ class _HydrationCard extends StatelessWidget {
             color: const Color(0xFF4E9CFF),
             height: 7,
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 16),
+          // Bottle presets
+          Text(
+            'Quick add',
+            style: ForgeVisual.label.copyWith(
+              color: ForgeVisual.textSecondary,
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final preset in bottlePresets)
+                OutlinedButton(
+                  key: Key('nutrition-water-${preset.label}'),
+                  onPressed: busy ? null : () => onAdd(preset.amount, bottlePreset: preset.label),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: ForgeVisual.textPrimary,
+                    side: const BorderSide(color: ForgeVisual.hairline),
+                    minimumSize: const Size(0, 36),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(ForgeVisual.rPill),
+                    ),
+                  ),
+                  child: Text(
+                    '${preset.label} · ${preset.amount} ml',
+                    style: ForgeVisual.label.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              OutlinedButton(
+                key: const Key('nutrition-water-custom'),
+                onPressed: busy ? null : () => _showCustomAmountDialog(context),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: ForgeVisual.textPrimary,
+                  side: const BorderSide(color: ForgeVisual.hairline),
+                  minimumSize: const Size(0, 36),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(ForgeVisual.rPill),
+                  ),
+                ),
+                child: const Text(
+                  'Custom amount',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          // Intake types
+          Text(
+            'Intake type',
+            style: ForgeVisual.label.copyWith(
+              color: ForgeVisual.textSecondary,
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 8),
           Row(
             children: [
-              for (final amount in const [250, 500, 750]) ...[
+              for (final (index, type) in intakeTypes.indexed) ...[
                 Expanded(
-                  child: OutlinedButton(
-                    key: Key('nutrition-water-$amount'),
-                    onPressed: busy ? null : () => onAdd(amount),
+                  child: OutlinedButton.icon(
+                    key: Key('nutrition-intake-${type.value}'),
+                    onPressed: busy ? null : () => _showIntakeTypeDialog(context, type),
+                    icon: Icon(type.icon, size: 16),
+                    label: Text(
+                      type.label,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: ForgeVisual.textPrimary,
                       side: const BorderSide(color: ForgeVisual.hairline),
                       minimumSize: const Size(0, 36),
-                      padding: EdgeInsets.zero,
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(ForgeVisual.rPill),
                       ),
                     ),
-                    child: Text(
-                      '+$amount ml',
-                      style: ForgeVisual.label.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
                   ),
                 ),
-                if (amount != 750) const SizedBox(width: 8),
+                if (index < intakeTypes.length - 1) const SizedBox(width: 8),
               ],
             ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showCustomAmountDialog(BuildContext context) {
+    showDialog<int>(
+      context: context,
+      builder: (ctx) => _CustomWaterDialog(onAdd: onAdd),
+    );
+  }
+
+  void _showIntakeTypeDialog(
+    BuildContext context,
+    ({String label, String value, IconData icon}) type,
+  ) {
+    // Show amount selection for this intake type
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Row(
+          children: [
+            Icon(type.icon, color: const Color(0xFF4E9CFF)),
+            const SizedBox(width: 8),
+            Text('Add ${type.label}'),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final amount in const [250, 500, 750])
+              ListTile(
+                leading: const Icon(Icons.water_drop_outlined),
+                title: Text('$amount ml'),
+                trailing: const Icon(Icons.add),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  onAdd(amount, intakeType: type.value);
+                },
+              ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
           ),
         ],
       ),
@@ -6535,4 +6661,68 @@ String _shortDate(Object? value) {
     'Dec',
   ];
   return '${parsed.day} ${months[parsed.month - 1]} ${parsed.year}';
+}
+
+/// Dialog for entering a custom water amount.
+class _CustomWaterDialog extends StatefulWidget {
+  const _CustomWaterDialog({required this.onAdd});
+
+  final Future<void> Function(int amountMl, {String? intakeType, String? bottlePreset}) onAdd;
+
+  @override
+  State<_CustomWaterDialog> createState() => _CustomWaterDialogState();
+}
+
+class _CustomWaterDialogState extends State<_CustomWaterDialog> {
+  final _controller = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final value = int.tryParse(_controller.text.trim());
+    if (value == null || value < 25 || value > 5000) {
+      setState(() => _error = 'Enter 25–5000 ml');
+      return;
+    }
+    Navigator.pop(context);
+    widget.onAdd(value, bottlePreset: 'Custom');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Custom amount'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: _controller,
+            autofocus: true,
+            keyboardType: TextInputType.number,
+            decoration: InputDecoration(
+              labelText: 'Amount (ml)',
+              errorText: _error,
+              hintText: 'e.g., 350',
+            ),
+            onSubmitted: (_) => _submit(),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _submit,
+          child: const Text('Add'),
+        ),
+      ],
+    );
+  }
 }
