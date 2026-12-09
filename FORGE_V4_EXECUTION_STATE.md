@@ -5,6 +5,25 @@
 **Canonical mobile target:** `forge-app/` (Flutter shared codebase; `forge-app/lib/services/space_service.dart` deleted to eliminate dead legacy `OpenNutriTracker` mock copy)  
 **Backend & Data Safety:** `forge-backend/` `.env` pilot flags preserved cleanly (`ENABLE_PHASE2_WORKSPACES=false` default); all backend automated E2E suites run against isolated local PostgreSQL `forge_test` (`127.0.0.1:5433`, 33 migrations deployed).
 
+## V9.0 Checkpoint — Gemini Takeover & Master Construction (2026-12-09)
+
+**Status: `VERIFIED` for the takeover/synchronization; implementation continues.**
+
+- Current source: `d68e6da` on `forge/master-integration` (also `expermenal`), clean
+  tree. All prior agent work is preserved in its ancestry.
+- New active branch: `gemini/v9-master-construction`, pushed and verified against
+  the remote. `main` untouched at `00d4dc6`.
+- Permanent documents established: `AGENTS.md`, `GEMINI.md`, updated
+  `CLAUDE.md`, and `docs/YOUCAN_MASTER_SPEC.md` (consolidated; V6/V7/V8
+  specification documents are not available in the repository and this is
+  recorded rather than invented).
+- Historical commit references from the V9.0 directive (Muscle Explorer,
+  Trainer sharing, Form Coach, programs, grocery, etc.) were verified to exist
+  in local Git history.
+- Next: Workout Programs / professional Workout Engine continuation, then the
+  remaining Client and Trainer requirements. See
+  `docs/YOUCAN_MASTER_SPEC.md` §15 for the roadmap.
+
 ## V6.1 Checkpoint — Git Recovery, GitHub Sync & Train Continuation (2026-12-09)
 
 **Status: `VERIFIED — LIMITED CONDITIONS`** for the Git/GitHub sync; feature work below is `IMPLEMENTED — UNVERIFIED` where noted.

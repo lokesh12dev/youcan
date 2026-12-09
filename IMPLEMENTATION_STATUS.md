@@ -1,9 +1,22 @@
 # FORGE FITNESS — Implementation Status Ledger
 
 **Last Updated:** 2026-12-09  
-**Active Phase:** V6.0 Implementation Restart — Client Nutrition Gaps → Train/Workout Engine (`ENABLE_PHASE2_WORKSPACES="false"` in default pilot `.env`)
-**Current Branch:** `forge/master-integration` at `c6cf651`
-**Storage:** ~16 GiB free (incremental tier)
+**Active Phase:** V9.0 Gemini takeover — Client/Trainer completion → connected coaching → Owner (ENABLE_PHASE2_WORKSPACES="false" in default pilot `.env`)
+**Current Branch:** `gemini/v9-master-construction` at `d68e6da` (base)  
+**Storage:** ~19 GiB free (incremental tier)
+
+---
+
+## V9.0 — Gemini Takeover & Master Construction (2026-12-09)
+
+| Component | Status | Evidence |
+| :--- | :--- | :--- |
+| Previous development preserved | `VERIFIED` | Working tree clean; `ae8405a`/`100ffcd`/`c3d7799` are ancestors of `d68e6da`; no stash or conflicting worktree |
+| Previous branch synchronized | `VERIFIED` | Local and remote `forge/master-integration` both at `d68e6da`; no divergence |
+| Gemini development branch | `VERIFIED` | `gemini/v9-master-construction` created from `d68e6da` and pushed; `git ls-remote` returns the same SHA |
+| Permanent agent instructions | `VERIFIED` | `AGENTS.md` (universal), `GEMINI.md` (new), `CLAUDE.md` (updated, history preserved) |
+| Authoritative master specification | `VERIFIED` | `docs/YOUCAN_MASTER_SPEC.md` consolidates available sources; unavailable V6/V7/V8 documents recorded honestly |
+| `main` protection | `VERIFIED` | `main` untouched at `00d4dc6`; no force-push performed |
 
 ---
 

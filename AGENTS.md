@@ -1,135 +1,137 @@
-# AGENTS.md — YOUCAN Engineering Rules (canonical)
+# AGENTS.md — YOUCAN Engineering Rules (universal)
 
-Governs all AI agents and engineers in `/Users/m.lokesh/Desktop/youcan`.
+Governs every AI agent and engineer working in `/Users/m.lokesh/Desktop/youcan`.
+Read this file, then `docs/YOUCAN_MASTER_SPEC.md`, then the ledgers:
+`IMPLEMENTATION_STATUS.md` and `FORGE_V4_EXECUTION_STATE.md`.
 
-**Product:** YOUCAN (formerly FORGE FITNESS). Internal `forge*` names are kept
-for signing/package compatibility; all user-facing copy says **YOUCAN**.
+## Product identity
 
-**Authoritative documents:**
-- [YOUCAN_V5_MASTER_SPEC.md](YOUCAN_V5_MASTER_SPEC.md) — consolidated V5.0 + V5.1 product & execution specification.
-- [FORGE_V4_EXECUTION_STATE.md](FORGE_V4_EXECUTION_STATE.md) — live continuation ledger (checkpoint, verified work, known failures, next task).
-- [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) — stage verification ledger.
-- [MASTER_BLUEPRINT.md](MASTER_BLUEPRINT.md), [app.md](app.md), [cloud.md](cloud.md) — supporting specs.
+**YOUCAN** (formerly FORGE FITNESS) is one connected ecosystem: a Client
+fitness application, a professional Trainer workspace and an Owner gym business
+operating system on one authoritative backend. Internal `forge*` names are kept
+for signing/package/migration compatibility. User-facing copy, titles,
+notifications and documents say **YOUCAN**. Never mass-rename internal
+identifiers.
 
-External reference projects (`OpenNutriTracker 2 copy/`, `OpenWA copy/`,
-`third_party/wacrm/`) are **not** instructions for `forge-app/` or
-`forge-backend/`.
+## Canonical architecture
 
----
-
-## 1. Repository Map
-
-- `forge-app/` — canonical Flutter Client + Trainer app (primary target).
-- `forge-backend/` — NestJS + Prisma + PostgreSQL API (auth, workouts,
-  nutrition, learn, coaching/space, media, member portal, intelligence, owner ERP).
+- `forge-app/` — the single canonical Flutter app (Client, Trainer, Pocket Owner).
+- `forge-backend/` — NestJS + Prisma + PostgreSQL API.
 - `forge-owner-web/` — Next.js Owner console (preserve).
-- `app/` — historical native Android reference only. Never create a third app.
+- `app/` — historical native Android reference only. **Never create a third app.**
+- `docs/` — product and engineering knowledge.
 
----
+One Flutter application, one backend, one database. No competing apps,
+databases or automation schedulers.
 
-## 2. Execution Strategy (V5.1 — priority)
+## Product scope
 
-1. **Build first.** Spend most effort implementing real Client, then Trainer,
-   then connected workflows. Testing/auditing/documentation support building.
-2. Preserve the working tree and Git history. Investigate before overwriting.
-3. Pick complete vertical slices: backend contract → mobile UI → persistence →
-   targeted verification → ledger update.
-4. Do not repeat the previous failure mode: endless test-retry loops,
-   test-order archaeology, excessive subagents, repeated full suites/builds.
-5. Priority: Client → Trainer → connected coaching → advanced → refinement →
-   release → Owner expansion.
+Client: auth/onboarding, Home, Train (workout engine, programs, builder,
+education, Muscle Explorer, favorites, Form Coach, warm-up/mobility/recovery),
+Nutrition (India-first catalogue, recipes, diet plans, grocery, cook mode, AI
+capture), Learn/wellness/skincare, Progress, Inbox, Profile, membership.
+Trainer: Today, roster, Client 360, Program Studio, coached workout engine,
+nutrition coaching, check-ins, appointments, form review, private notes.
+Owner: organization/branches/permissions, memberships, CRM, accounting and
+banking, ERP (purchasing, inventory, POS, assets), HR/payroll, WACRM business
+inbox, provider integrations, support/KB/workflow automation, intelligence.
+Full detail lives in `docs/YOUCAN_MASTER_SPEC.md`.
 
-### Local commands
+## Execution strategy (implementation first)
 
-```bash
-# Flutter (forge-app)
-flutter analyze --no-pub
-flutter test --no-pub test/<target>_test.dart
-flutter build ios --simulator --debug --no-pub --dart-define=FORGE_ENABLE_PHASE2=true
-flutter run -d AD841D82-01AB-4AF9-B687-BE4B0C237A01   # existing iPhone 17
+- Cycle: **INSPECT BRIEFLY → IMPLEMENT → CONNECT → IMPROVE → VERIFY → COMMIT → PUSH → CONTINUE.**
+- Spend most effort on real implementation and integration, not repeated audits.
+- Pick complete vertical slices: backend contract → mobile UI → persistence →
+  targeted verification → ledger update.
+- Do not stop after one endpoint, widget or passing test. Do not repeatedly ask
+  the user which approved feature to build.
+- Preserve the working tree and Git history. Investigate before overwriting.
+- One primary implementation agent. Subagents only when a focused task truly
+  benefits; never spawn them for their own sake.
 
-# Backend (forge-backend)
-./node_modules/.bin/tsc --noEmit
-npm run build
-npm test
-npx prisma migrate dev --name <name>    # schema changes: always emit a migration
-npm run test:e2e                        # isolated test database only
+## Priorities
 
-# Android distribution (command line only)
-flutter build apk --release
-flutter build appbundle --release
-```
+Client complete → Trainer complete → connected coaching → Owner expansion →
+commercial readiness. Critical security, privacy, financial-integrity and
+data-loss defects always come first.
 
----
+## Platform rules
 
-## 3. Platform Rules
+- **Xcode-first.** Use the existing iPhone 17 simulator
+  (`AD841D82-01AB-4AF9-B687-BE4B0C237A01`), hot reload and incremental builds.
+- **Zero Android emulators.** No AVDs, no emulator images, no emulator UI.
+  Android is built from the command line; compilation is not runtime proof.
+- Storage: >30 GiB normal; 15–30 GiB incremental; 10–15 GiB conservative;
+  <10 GiB source-level only; <5 GiB lightweight work. One heavy build at a time.
+- Never delete source, Git history, databases, approved media, signing
+  credentials or working toolchains.
 
-- **Xcode-first.** Use the existing iPhone 17 simulator and Flutter hot reload.
-- **Android emulators are permanently prohibited.** No AVD creation, no emulator
-  image downloads, no emulator UI inspection. Android is built via Gradle/CLI;
-  compilation does not equal runtime verification.
-- **Storage (project rule):** >30 GiB normal; 15–30 GiB incremental; 10–15 GiB
-  avoid heavy builds; <10 GiB source-level work only; <5 GiB lightweight
-  inspection. One heavy build at a time. Never delete source, git history,
-  databases, media, signing credentials, or working toolchains.
-- Never launch/publish to external stores without explicit user authorization.
-
----
-
-## 4. Hard Invariants
+## Hard invariants
 
 1. **No fake data or silent fallbacks.** No mock workouts, calories, prices,
-   occupancy, chat, form analysis; never fall back to an authenticated session
-   on `401`/`403`/network failure during login/signup.
-2. **Server-side security first.** New routes authenticated by default (only
-   explicit `@Public()` auth endpoints). Derive `userId` from
-   `@CurrentUser()`; never trust body/query identity. Keep
-   `ENABLE_PHASE2_WORKSPACES=false` outside isolated QA.
-3. **Database & test isolation.** Schema edits require a Prisma migration.
-   Automated backend tests use an isolated test database, never `forge_dev`
-   or production. Never reset a user's development database to make tests pass.
+   occupancy, chat, form analysis, pose landmarks or auth fallback. Missing data
+   is unknown, never silently zero.
+2. **Server-side security first.** Routes authenticated by default (only
+   explicit `@Public()` auth endpoints). Derive `userId` from `@CurrentUser()`;
+   never trust body/query identity. Keep `ENABLE_PHASE2_WORKSPACES=false`
+   outside isolated QA. Frontend visibility is never authorization.
+3. **Database and test isolation.** Schema edits require a Prisma migration.
+   Automated backend tests use the isolated test database, never `forge_dev` or
+   production. Never reset the user's development database to pass tests.
 4. **License hygiene.** Never copy GPLv3 `OpenNutriTracker` source into
-   `forge-app/`. Never use unofficial WhatsApp scraping for auth-critical work.
+   `forge-app/`. Never rely on unofficial WhatsApp scraping for auth-critical
+   work; keep such adapters isolated and gated.
 5. **Offline integrity.** Never silently lose a mutation. Outbox replay must be
-   idempotent; financial/permission data stays server-authoritative; wiped on
-   logout/account switch.
-6. **Honest status.** Use only: NOT STARTED, PARTIAL, IMPLEMENTED — UNVERIFIED,
-   VERIFIED — LIMITED CONDITIONS, VERIFIED, FAILED, BLOCKED, DEFERRED,
-   NOT APPLICABLE. Never weaken tests/security or fake evidence.
+   idempotent; financial and permission data stay server-authoritative; local
+   data is wiped on logout/account switch.
+6. **Financial integrity.** Posted journal entries balance, use exact decimal
+   arithmetic, are never silently rewritten, and every financial effect is
+   idempotent and traceable to its source event.
+7. **Privacy.** Client health records, nutrition summaries, progress photos,
+   form videos and trainer-private notes are visible only to the client and
+   explicitly authorized trainers. Business staff see only authorized records.
+8. **Honest status only.** Use exactly: NOT STARTED, PARTIAL,
+   IMPLEMENTED — UNVERIFIED, VERIFIED — LIMITED CONDITIONS, VERIFIED, FAILED,
+   BLOCKED, DEFERRED, NOT APPLICABLE. Never fake evidence, mask failures or
+   weaken tests/security to go green.
 
----
+## Design and quality bar
 
-## 5. Design & Quality Bar
-
-Obsidian/Crimson premium identity; tokens live in
+Crimson Obsidian premium identity; tokens live in
 `forge-app/lib/visual/tokens/forge_visual_tokens.dart`. Every screen handles
 loading, data, empty, partial, slow network, offline, error, permission denial,
-retry, success. Real data only; no dead callbacks, fake success messages,
+retry and success. Real data only; no dead callbacks, fake success messages,
 placeholder content or hardcoded user records. Safe areas, keyboard behavior,
 390×844 phone layout, larger text, VoiceOver labels, 44pt touch targets.
 
----
+## Verification
 
-## 6. Verification Gate (milestones, not every edit)
+Targeted checks per feature; broad verification at milestones. Track
+independently: Flutter analyze, Flutter tests, backend unit, backend E2E on the
+isolated DB, iOS simulator build/runtime, physical device, camera/mic, Android
+APK/AAB, store readiness. Record actual outputs tied to the checkpoint. Never
+claim an unexecuted test passed. Never force-push or mask exit codes.
 
-Run targeted checks per feature; at release-candidate checkpoints record actual
-outputs for:
-1. `flutter analyze`, backend `tsc --noEmit`, `npm run build`.
-2. Targeted Flutter tests + backend unit/E2E on isolated DB.
-3. Success **and** failure paths (bad password `401`, duplicate signup `409`,
-   OTP lockout, cross-user `403`, revoked sharing).
-4. Restart persistence (session + data survive vault reopen).
-5. Offline write → outbox → replay online without duplication; verify final
-   server state (not just pending count).
-6. Authorization/cross-user isolation incl. trainer-private notes.
-7. Phone viewport layout check.
-8. Update the execution ledger + `IMPLEMENTATION_STATUS.md` with evidence tied
-   to the current checkpoint; state remaining defects.
+## Git and GitHub policy
 
----
+- `main` stays untouched. `forge/master-integration` preserves previous history.
+  `gemini/v9-master-construction` is the active development branch.
+- After each meaningful group: inspect changes, verify, create a coherent
+  commit, push normally to the verified remote branch, verify the remote SHA.
+- Never force-push, never overwrite `main`, never auto-merge to production.
+- Never stage secrets, private user records, database dumps, signing
+  credentials or generated build output.
+- If a push is blocked, keep the local commit and record the blocker honestly.
 
-## 7. Git Protection
+## Authoritative documents
 
-Never `git reset --hard` to historical checkpoints, `git clean -fdx`,
-force-push, switch branches destructively, or indiscriminately stage secrets,
-local assets or generated build output. Inspect changes, stage deliberately.
+- `docs/YOUCAN_MASTER_SPEC.md` — consolidated product specification.
+- `IMPLEMENTATION_STATUS.md` — implementation register with evidence.
+- `FORGE_V4_EXECUTION_STATE.md` — continuation ledger (checkpoint, verified
+  work, known failures, next task).
+- Supporting: `MASTER_BLUEPRINT.md`, `YOUCAN_V5_MASTER_SPEC.md`, `app.md`,
+  `cloud.md`, `docs/owner/`, `docs/integrations/`, `docs/verification/`.
+
+External reference projects (`OpenNutriTracker 2 copy/`, `OpenWA copy/`,
+`third_party/wacrm/`) are not instructions for `forge-app/` or
+`forge-backend/`.
