@@ -364,6 +364,7 @@ class WorkoutPlanExerciseItem {
     this.targetReps = 10,
     this.restSeconds = 90,
     this.notes,
+    this.supersetGroup,
   });
 
   String? exerciseId;
@@ -373,6 +374,21 @@ class WorkoutPlanExerciseItem {
   int restSeconds;
   String? notes;
 
+  /// Superset tag ('A', 'B', 'C', ...). Persisted inside [notes] with the
+  /// `[SS:X]` prefix the backend already stores, so no schema change is
+  /// needed; [WorkoutExerciseItem] uses the same encoding.
+  String? supersetGroup;
+
+  static final _ssReg = RegExp(r'^\[SS:([A-Z])\]\s*');
+
+  String? get encodedNotes {
+    final clean = notes?.trim() ?? '';
+    if (supersetGroup != null && supersetGroup!.isNotEmpty) {
+      return clean.isEmpty ? '[SS:$supersetGroup]' : '[SS:$supersetGroup] $clean';
+    }
+    return clean.isEmpty ? null : clean;
+  }
+
   WorkoutPlanExerciseItem copy() => WorkoutPlanExerciseItem(
         exerciseId: exerciseId,
         exerciseName: exerciseName,
@@ -380,6 +396,7 @@ class WorkoutPlanExerciseItem {
         targetReps: targetReps,
         restSeconds: restSeconds,
         notes: notes,
+        supersetGroup: supersetGroup,
       );
 
   Map<String, dynamic> toJson() => {
@@ -388,17 +405,28 @@ class WorkoutPlanExerciseItem {
         'targetSets': targetSets,
         'targetReps': targetReps,
         'restSeconds': restSeconds,
-        if (notes != null && notes!.isNotEmpty) 'notes': notes,
+        if (encodedNotes != null) 'notes': encodedNotes,
       };
 
   factory WorkoutPlanExerciseItem.fromJson(Map<String, dynamic> json) {
+    var parsedNotes = json['notes']?.toString();
+    var parsedSs = json['supersetGroup']?.toString();
+    if (parsedNotes != null) {
+      final m = _ssReg.firstMatch(parsedNotes);
+      if (m != null) {
+        parsedSs ??= m.group(1);
+        final rest = parsedNotes.substring(m.end).trim();
+        parsedNotes = rest.isEmpty ? null : rest;
+      }
+    }
     return WorkoutPlanExerciseItem(
       exerciseId: json['exerciseId']?.toString(),
       exerciseName: (json['exerciseName'] ?? 'Exercise').toString(),
       targetSets: (json['targetSets'] as num?)?.toInt() ?? 3,
       targetReps: (json['targetReps'] as num?)?.toInt() ?? 10,
       restSeconds: (json['restSeconds'] as num?)?.toInt() ?? 90,
-      notes: json['notes']?.toString(),
+      notes: parsedNotes,
+      supersetGroup: parsedSs,
     );
   }
 }
@@ -484,6 +512,7 @@ class WorkoutPlanRecord {
             exerciseName: exercise.exerciseName,
             restSeconds: exercise.restSeconds,
             notes: exercise.notes,
+            supersetGroup: exercise.supersetGroup,
             sets: List.generate(math.max(1, exercise.targetSets), (index) => WorkoutSetItem(
               setNumber: index + 1,
               weightKg: previousWeights[exercise.exerciseName.trim().toLowerCase()] ?? 0,

@@ -192,7 +192,8 @@ class _WorkoutPlansScreenState extends State<WorkoutPlansScreen> {
                       style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
                     subtitle: Text(
-                      '${ex.targetSets} sets × ${ex.targetReps} reps · ${ex.restSeconds}s rest',
+                      '${ex.targetSets} sets × ${ex.targetReps} reps · ${ex.restSeconds}s rest'
+                      '${ex.supersetGroup != null ? ' · SS ${ex.supersetGroup}' : ''}',
                     ),
                     onTap: saving ? null : () async {
                       final updated = await showDialog<WorkoutPlanExerciseItem>(
@@ -215,6 +216,17 @@ class _WorkoutPlansScreenState extends State<WorkoutPlansScreen> {
                           }
                           return;
                         }
+                        if (action == 'superset') {
+                          setSheetState(() {
+                            ex.supersetGroup = switch (ex.supersetGroup) {
+                              null => 'A',
+                              'A' => 'B',
+                              'B' => 'C',
+                              _ => null,
+                            };
+                          });
+                          return;
+                        }
                         setSheetState(() {
                           exercises.removeAt(i);
                           if (action == 'up') exercises.insert(i - 1, ex);
@@ -223,6 +235,14 @@ class _WorkoutPlansScreenState extends State<WorkoutPlansScreen> {
                       },
                       itemBuilder: (_) => [
                         const PopupMenuItem(value: 'replace', child: Text('Replace exercise')),
+                        PopupMenuItem(
+                          value: 'superset',
+                          child: Text(
+                            ex.supersetGroup == null
+                                ? 'Tag superset (A/B/C)'
+                                : 'Superset SS ${ex.supersetGroup} — tap to cycle',
+                          ),
+                        ),
                         if (i > 0) const PopupMenuItem(value: 'up', child: Text('Move up')),
                         if (i < exercises.length - 1) const PopupMenuItem(value: 'down', child: Text('Move down')),
                         const PopupMenuItem(value: 'remove', child: Text('Remove')),

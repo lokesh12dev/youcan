@@ -97,6 +97,7 @@ Future<WorkoutPreviewAction?> showWorkoutPreview({
                       [
                         '${exercise.targetSets} × ${exercise.targetReps} reps',
                         'Rest ${exercise.restSeconds}s',
+                        ?exercise.supersetGroup == null ? null : 'Superset ${exercise.supersetGroup}',
                         ?notesText.isEmpty ? null : notesText,
                         ?suggestion,
                       ].join(' · '),
