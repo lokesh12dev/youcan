@@ -48,6 +48,7 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
   Timer? _ticker;
   int _elapsedSeconds = 0;
   int _restRemainingSeconds = 0;
+  String? _restNextLabel;
   bool _saving = false;
 
   String get _unitSuffix =>
@@ -122,6 +123,7 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
           _workout.restTimerEndsAtMs! - DateTime.now().millisecondsSinceEpoch;
       if (diffMs <= 0) {
         _restRemainingSeconds = 0;
+        _restNextLabel = null;
         _workout.restTimerEndsAtMs = null;
       } else {
         _restRemainingSeconds = (diffMs / 1000).ceil();
@@ -170,12 +172,18 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
     super.dispose();
   }
 
-  void _startRestTimer(int seconds) {
+  void _startRestTimer(int seconds, {int? exerciseIndex}) {
     if (widget.isEditingPast || seconds <= 0) return;
     setState(() {
       _workout.restTimerEndsAtMs =
           DateTime.now().millisecondsSinceEpoch + seconds * 1000;
       _restRemainingSeconds = seconds;
+      if (exerciseIndex != null) {
+        final nextIndex = exerciseIndex + 1;
+        _restNextLabel = nextIndex < _workout.exercises.length
+            ? _workout.exercises[nextIndex].exerciseName
+            : 'Wrap up';
+      }
     });
     _persistDraft();
   }
@@ -187,6 +195,7 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
       if (nextMs <= DateTime.now().millisecondsSinceEpoch) {
         _workout.restTimerEndsAtMs = null;
         _restRemainingSeconds = 0;
+        _restNextLabel = null;
       } else {
         _workout.restTimerEndsAtMs = nextMs;
         _restRemainingSeconds =
@@ -1075,13 +1084,31 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
                         const Icon(Icons.timer_outlined,
                             color: ForgeColors.crimsonGlow, size: 20),
                         const SizedBox(width: 8),
-                        Text(
-                          'Rest: ${_formatDurationClock(_restRemainingSeconds)}',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w800,
-                            fontSize: 15,
-                          ),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              'Rest: ${_formatDurationClock(_restRemainingSeconds)}',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 15,
+                              ),
+                            ),
+                            if (_restNextLabel != null)
+                              Text(
+                                _restNextLabel == 'Wrap up'
+                                    ? 'Wrap up — final exercise'
+                                    : 'Up next: $_restNextLabel',
+                                key: const Key('workout-rest-next-label'),
+                                style: const TextStyle(
+                                  color: Colors.white70,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                          ],
                         ),
                       ],
                     ),
@@ -1288,7 +1315,7 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
                             if (!widget.isEditingPast)
                               TextButton.icon(
                                 onPressed: () =>
-                                    _startRestTimer(ex.restSeconds),
+                                    _startRestTimer(ex.restSeconds, exerciseIndex: exIdx),
                                 icon: const Icon(Icons.timer, size: 16),
                                 label: Text('${ex.restSeconds}s'),
                               ),
@@ -1563,7 +1590,7 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
                                     });
                                     if (s.completed &&
                                         s.setType != SetType.warmup) {
-                                      _startRestTimer(ex.restSeconds);
+                                      _startRestTimer(ex.restSeconds, exerciseIndex: exIdx);
                                     } else {
                                       _persistDraft();
                                     }
