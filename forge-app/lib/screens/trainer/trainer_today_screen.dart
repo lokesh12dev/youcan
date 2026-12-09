@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../services/api_client.dart';
 import '../../theme/forge_theme.dart';
 import 'trainer_clients_screen.dart';
+import 'trainer_form_review_screen.dart';
 
 class TrainerTodayScreen extends StatefulWidget {
   const TrainerTodayScreen({
@@ -255,6 +256,19 @@ class TrainerTodayScreenState extends State<TrainerTodayScreen> {
                   onPressed: () => widget.onOpenInbox(),
                   icon: const Icon(Icons.forum_outlined),
                   label: const Text('Coaching Inbox'),
+                ),
+                OutlinedButton.icon(
+                  key: const Key('trainer-form-review-btn'),
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => TrainerFormReviewScreen(
+                        api: widget.api,
+                        onOpenThread: widget.onOpenInbox,
+                      ),
+                    ),
+                  ),
+                  icon: const Icon(Icons.fitness_center),
+                  label: const Text('Form Review'),
                 ),
               ],
             ),

@@ -344,6 +344,12 @@ class _FormAnalysisResultsScreenState extends State<FormAnalysisResultsScreen> {
         type: 'FORM_CLIP',
         body: 'Form Analysis ($exerciseName): $reps reps · Score $score/100'
             '${faults.isNotEmpty ? ' · Faults: ${faults.keys.join(', ')}' : ''}',
+        metadataJson: jsonEncode({
+          'sessionId': widget.sessionId,
+          'exercise': exerciseName,
+          'reps': reps,
+          'score': score,
+        }),
       );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(

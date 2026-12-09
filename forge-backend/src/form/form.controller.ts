@@ -21,6 +21,7 @@ import {
 } from 'class-validator';
 import { AuthenticatedUser, CurrentUser } from '../auth/decorators';
 import { PrismaService } from '../prisma/prisma.service';
+import { findCoachingMembership } from '../space/coaching-access';
 import { NotFoundException } from '@nestjs/common';
 
 export class CreateFormSessionDto {
@@ -72,6 +73,27 @@ export class UploadFormVideoDto {
 @Controller('form')
 export class FormController {
   constructor(private readonly prisma: PrismaService) {}
+
+  /**
+   * The session owner may always read their session. An actively assigned
+   * coach (shared gym coaching membership, either direction) may also read
+   * it so form reviews can happen in the trainer workspace. Everyone else
+   * gets the same 404 as a missing session (no existence leakage).
+   */
+  private async assertSessionAccess(
+    user: AuthenticatedUser,
+    session: { userId: string },
+  ) {
+    if (session.userId === user.userId) return;
+    const relation = await findCoachingMembership(
+      this.prisma,
+      user.userId,
+      session.userId,
+    );
+    if (!relation) {
+      throw new NotFoundException('Form session not found');
+    }
+  }
 
   @Post('sessions')
   async saveSession(
@@ -144,9 +166,10 @@ export class FormController {
       where: { id: sessionId },
     });
 
-    if (!session || session.userId !== user.userId) {
+    if (!session) {
       throw new NotFoundException('Form session not found');
     }
+    await this.assertSessionAccess(user, session);
 
     if (!session.videoKey) {
       throw new NotFoundException('No video associated with this session');
@@ -175,9 +198,10 @@ export class FormController {
       where: { id: sessionId },
     });
 
-    if (!session || session.userId !== user.userId) {
+    if (!session) {
       throw new NotFoundException('Form session not found');
     }
+    await this.assertSessionAccess(user, session);
 
     return session;
   }
