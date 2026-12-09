@@ -24,6 +24,18 @@ const _dateKey = '2026-12-08';
 http.Response _json(Object value, [int status = 200]) =>
     http.Response(jsonEncode(value), status);
 
+/// Scrolls the main nutrition list until [finder] is built and visible.
+/// The screen uses a lazy ListView, so widgets far below the fold do not
+/// exist in the tree until scrolled into range.
+Future<void> _scrollTo(WidgetTester tester, Finder finder) async {
+  await tester.dragUntilVisible(
+    finder,
+    find.byType(ListView).first,
+    const Offset(0, -280),
+  );
+  await tester.pumpAndSettle(const Duration(milliseconds: 50));
+}
+
 Map<String, dynamic> _dayPayload() => {
   'date': _dateKey,
   'target': {
@@ -611,7 +623,7 @@ void main() {
     await tester.pumpAndSettle(const Duration(milliseconds: 50));
 
     final repeat = find.byKey(const Key('nutrition-repeat-previous'));
-    await tester.ensureVisible(repeat);
+    await _scrollTo(tester, repeat);
     await tester.tap(repeat);
     await tester.pump();
     await tester.pumpAndSettle(const Duration(milliseconds: 50));
@@ -740,7 +752,7 @@ void main() {
     await tester.pumpAndSettle(const Duration(milliseconds: 50));
 
     final saveMeal = find.byKey(const Key('nutrition-save-meal-Breakfast'));
-    await tester.ensureVisible(saveMeal);
+    await _scrollTo(tester, saveMeal);
     await tester.tap(saveMeal);
     await tester.pump();
     await tester.pumpAndSettle(const Duration(milliseconds: 50));
@@ -764,8 +776,7 @@ void main() {
     expect((items.single as Map<String, dynamic>)['calories'], 250);
 
     final presetRow = find.byKey(const Key('nutrition-preset-preset-1'));
-    await tester.ensureVisible(presetRow);
-    await tester.pumpAndSettle(const Duration(milliseconds: 50));
+    await _scrollTo(tester, presetRow);
     await tester.tap(presetRow);
     await tester.pump();
     await tester.pumpAndSettle(const Duration(milliseconds: 50));
