@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -764,6 +765,59 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
     }
   }
 
+  Future<void> _shareWorkoutWithCoach(WorkoutSessionRecord saved) async {
+    try {
+      final coaches = await widget.api.fetchMemberCoaches();
+      if (!mounted) return;
+      if (coaches.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('No assigned coach yet')),
+        );
+        return;
+      }
+      final coach = coaches.first;
+      final peerId = coach['trainerId']?.toString() ?? '';
+      if (peerId.isEmpty) return;
+      final completedExercises = saved.exercises
+          .where((e) => e.sets.any(
+                (set) => set.completed && set.setType != SetType.warmup,
+              ))
+          .map((e) => e.exerciseName)
+          .toList();
+      final mins = saved.durationSeconds > 0
+          ? math.max(1, (saved.durationSeconds / 60).round())
+          : 0;
+      await widget.api.sendSpaceMessage(
+        receiverId: peerId,
+        gymId: coach['gymId']?.toString(),
+        type: 'WORKOUT_CARD',
+        body: 'Completed workout: ${saved.title} (${saved.workoutDate}) · '
+            '${saved.totalWorkingSets} working sets · '
+            '${WorkoutAnalytics.formatWeight(saved.totalVolumeKg, widget.session.preferredUnits)} · '
+            '$mins min'
+            '${completedExercises.isNotEmpty ? ' · ${completedExercises.join(', ')}' : ''}',
+        metadataJson: jsonEncode({
+          'sessionId': saved.clientId ?? saved.id,
+          'title': saved.title,
+          'date': saved.workoutDate,
+          'workingSets': saved.totalWorkingSets,
+          'volumeKg': saved.totalVolumeKg,
+          'durationSeconds': saved.durationSeconds,
+          'exercises': completedExercises,
+        }),
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Shared with ${coach['trainerName'] ?? 'your coach'}')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Share failed: $e')),
+      );
+    }
+  }
+
   Future<void> _showCompletionSummary(
     WorkoutSessionRecord saved,
     List<SessionPrHit> prHits,
@@ -771,6 +825,25 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
     final mins = saved.durationSeconds > 0
         ? math.max(1, (saved.durationSeconds / 60).round())
         : 0;
+    final breakdown = <String>[];
+    final rpes = <double>[];
+    for (final exercise in saved.exercises) {
+      final working = exercise.sets
+          .where((set) => set.completed && set.setType != SetType.warmup)
+          .toList();
+      if (working.isEmpty) continue;
+      final volume = working.fold<double>(
+        0,
+        (sum, set) => sum + set.weightKg * set.reps,
+      );
+      breakdown.add(
+        '${exercise.exerciseName} — ${working.length} sets · '
+        '${WorkoutAnalytics.formatWeight(volume, widget.session.preferredUnits)}',
+      );
+      rpes.addAll(working.map((set) => set.rpe).whereType<double>());
+    }
+    final avgRpe =
+        rpes.isEmpty ? null : rpes.reduce((a, b) => a + b) / rpes.length;
     await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -780,7 +853,8 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
               : 'Workout Saved!',
           style: const TextStyle(fontWeight: FontWeight.w800),
         ),
-        content: Column(
+        content: SingleChildScrollView(
+          child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -794,9 +868,21 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
               'Duration: $mins min\n'
               'Total Volume: ${WorkoutAnalytics.formatWeight(saved.totalVolumeKg, widget.session.preferredUnits)}\n'
               'Est. Calories: ${saved.estimatedCaloriesBurned} kcal (MET estimate)\n'
-              'Sync Status: ${saved.syncStatus == 'synced' ? 'Synced to cloud' : 'Saved offline (queued for sync)'}',
+              'Sync Status: ${saved.syncStatus == 'synced' ? 'Synced to cloud' : 'Saved offline (queued for sync)'}'
+              '${avgRpe != null ? '\nAvg RPE: ${avgRpe.toStringAsFixed(1)}' : ''}',
               style: const TextStyle(fontSize: 13, height: 1.45),
             ),
+            if (breakdown.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              const Text(
+                'Exercises',
+                style: TextStyle(fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 4),
+              ...breakdown.map(
+                (line) => Text('• $line', style: const TextStyle(fontSize: 13)),
+              ),
+            ],
             if (prHits.isNotEmpty) ...[
               const SizedBox(height: 12),
               Container(
@@ -829,8 +915,16 @@ class _WorkoutSessionScreenState extends State<WorkoutSessionScreen> {
               ),
             ],
           ],
+          ),
         ),
         actions: [
+          if (saved.status == WorkoutStatus.completed)
+            OutlinedButton.icon(
+              key: const Key('workout-share-coach-btn'),
+              onPressed: () => _shareWorkoutWithCoach(saved),
+              icon: const Icon(Icons.share_outlined, size: 18),
+              label: const Text('Share with coach'),
+            ),
           FilledButton(
             style: FilledButton.styleFrom(
               backgroundColor: ForgeColors.charcoal,

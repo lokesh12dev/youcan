@@ -20,6 +20,7 @@
 | Nutrition + actions suites | `VERIFIED — LIMITED CONDITIONS` | `nutrition_workspace_test.dart` + `nutrition_actions_test.dart` 14/14 |
 | Full Flutter suite / simulator pass / backend build | `NOT STARTED` (this checkpoint) | Known full-suite deadlocks remain in `v43_fixes_test.dart`; `npm run build` not re-run |
 | Exercise context in live runner (§16): last-session set summary in PR banner (real completed sets + date), exercise menu gains Demo & form cues (ExercisesTab with `initialQuery`), Form check (AiFormCoachScreen, shown only for supported movements: squat/push-up/deadlift/overhead press), and Exercise analytics | `VERIFIED — LIMITED CONDITIONS` | `flutter analyze` clean on session + exercises tab; `workout_exercise_context_test.dart` 1/1 at 390×844 (last-session `80 kg × 5` line from completed history, absent without history, menu entries present); `stage2_workout_engine_test.dart` still passes; no simulator pass |
+| Completion summary upgrade (§16): per-exercise breakdown (working sets + volume) and average RPE in the saved-workout dialog; `Share with coach` sends a real `WORKOUT_CARD` space message (verified ∈ backend `SPACE_MESSAGE_TYPES`) with session metadata to the first assigned coach, no-coach case shows honest snackbar | `VERIFIED — LIMITED CONDITIONS` | `flutter analyze` clean; `workout_completion_test.dart` 1/1 at 390×844 drives the real Finish flow (breakdown `2 sets · 960 kg`, `Avg RPE: 8.5`, captured POST asserts receiver/type/metadata); stage2 + context + preview suites still pass (10/10 combined); no simulator pass |
 | Workout preview (§16) + Train quick start (§15): preview sheet (exercise list, set×rep/rest targets, history-derived suggested weight, Start/Save actions) wired into Today plans, Workout Plans start, and starter-template quick-start cards on Train; templates save offline-first (tpl ids remapped) before starting | `VERIFIED — LIMITED CONDITIONS` | `flutter analyze` clean on `lib/screens/workouts/` + new test; `workout_preview_test.dart` 3/3 at 390×844 (targets + `62.5 kg × 8` suggestion from completed 60×8 history, start/save action return values, owned-plan hides save); `workout_programs_test.dart` + `stage2_workout_engine_test.dart` still pass; no simulator pass yet |
 
 ---
@@ -97,7 +98,7 @@
 | Rest Timer (auto-start, manual override, next-exercise prep cue) | `PARTIAL` (in WorkoutSessionScreen) | |
 | Utilities (plate calculator, RPE, tempo, rest presets, unit toggle) | `PARTIAL` (plate calc in WorkoutSessionScreen) | |
 | Session Controls (pause/resume, swap exercise, edit set, skip, end early) | `PARTIAL` (in WorkoutSessionScreen) | |
-| Completion (summary, PRs, volume, calories, RPE avg, share, save draft) | `PARTIAL` (in WorkoutSessionScreen) | |
+| Completion (summary, PRs, volume, calories, RPE avg, share, save draft) | `PARTIAL` (summary + PRs + volume + calories + RPE avg + coach share in WorkoutSessionScreen; draft save exists) | See V6.1 completion row |
 | **§17 Trainer Workspace** | | |
 | Client 360 (overview, measurements, nutrition, workouts, PRs, adherence) | `PARTIAL` (TrainerClientsScreen exists) | |
 | Program Studio (periodized builder, templates, progression, clone) | `PARTIAL` (TrainerProgramStudioScreen exists) | |
