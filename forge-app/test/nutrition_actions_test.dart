@@ -783,6 +783,146 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('plan adds its meals to the grocery list, consolidated', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    final api = ForgeApiClient(
+      baseUrl: 'https://forge.example/api/v1',
+      tokenProvider: () async => 'jwt',
+      httpClient: MockClient((req) async {
+        final path = req.url.path;
+        if (req.method == 'GET' && path.endsWith('/nutrition/foods')) {
+          final q = (req.url.queryParameters['q'] ?? '').toLowerCase();
+          if (q == 'idli') {
+            return _json({
+              'items': [
+                {
+                  'id': 'idli',
+                  'name': 'Idli',
+                  'caloriesPer100': 128,
+                  'proteinPer100': 4,
+                  'carbsPer100': 25,
+                  'fatsPer100': 1,
+                  'servings': [
+                    {
+                      'id': 'srv-idli',
+                      'label': '1 idli',
+                      'gramsEquivalent': 150,
+                      'isDefault': true,
+                    },
+                  ],
+                },
+              ],
+              'total': 1,
+              'limit': 1,
+              'offset': 0,
+            });
+          }
+          return _json({'items': [], 'total': 0, 'limit': 1, 'offset': 0});
+        }
+        if (req.method == 'GET' && path.endsWith('/nutrition/diet-plans')) {
+          return _json({
+            'items': [
+              {
+                'id': 'plan-1',
+                'title': 'Tamil Home Deficit',
+                'goal': 'Fat loss',
+                'dietType': 'Vegetarian',
+                'dailyCalories': 1800,
+                'proteinGrams': 110,
+                'carbsGrams': 210,
+                'fatsGrams': 50,
+                'summary': 'Idli and sambar portions.',
+                'meals': [
+                  {
+                    'meal': 'Breakfast',
+                    'items': ['Idli', 'Sambar'],
+                  },
+                  {
+                    'meal': 'Lunch',
+                    'items': ['Idli', 'Kootu'],
+                  },
+                ],
+              },
+            ],
+            'active': null,
+          });
+        }
+        if (req.method == 'GET' && path.endsWith('/nutrition/day')) {
+          return _json(_dayPayload());
+        }
+        if (req.method == 'GET' && path.endsWith('/nutrition/recipes')) {
+          return _json([]);
+        }
+        if (req.method == 'GET' && path.endsWith('/nutrition/analytics')) {
+          return _json({});
+        }
+        return _json([]);
+      }),
+    );
+    final vault = _MemoryVault();
+    final sync = SyncService(api: api, vault: vault);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildForgeDarkTheme(),
+        home: NutritionScreen(
+          api: api,
+          sync: sync,
+          vault: vault,
+          session: ForgeSession(
+            userId: _userId,
+            userName: 'Test Member',
+            role: UserRole.client,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 80));
+    await tester.pumpAndSettle(const Duration(milliseconds: 50));
+
+    final plansButton = find.text('Diet plans');
+    await tester.scrollUntilVisible(
+      plansButton,
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(plansButton);
+    await tester.pump();
+    await tester.pumpAndSettle(const Duration(milliseconds: 50));
+
+    final plan = find.text('Tamil Home Deficit').last;
+    await tester.ensureVisible(plan);
+    await tester.tap(plan);
+    await tester.pump();
+    await tester.pumpAndSettle(const Duration(milliseconds: 50));
+
+    final shop = find.text('Add plan to grocery list');
+    expect(shop, findsOneWidget);
+    await tester.ensureVisible(shop);
+    await tester.tap(shop);
+    await tester.pumpAndSettle();
+
+    // Idli appears in Breakfast and Lunch at 150 g each: the store must
+    // consolidate the two lines into one 300 g line carrying plan provenance.
+    final list = GroceryListStore(vault, _userId).load();
+    expect(list.items, hasLength(1));
+    expect(list.items.single.name, 'Idli');
+    expect(list.items.single.quantity, 300);
+    expect(list.items.single.unit, 'g');
+    expect(list.items.single.planSourceId, 'plan-1');
+    expect(list.items.single.planSourceTitle, 'Tamil Home Deficit');
+
+    // The tap lands on the real grocery list screen showing the item.
+    expect(find.text('Grocery List'), findsOneWidget);
+    expect(find.textContaining('2 could not be matched'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   test('grocery list merges compatible units across recipes and persists',
       () async {
     final vault = _MemoryVault();

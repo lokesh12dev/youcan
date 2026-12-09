@@ -73,7 +73,7 @@
 | Component | Status | Evidence |
 | :--- | :--- | :--- |
 | **§14 Nutrition Gaps** | | |
-| Grocery list integration with recipes & diet plans (auto-add ingredients, consolidate duplicates) | `NOT STARTED` | |
+| Grocery list integration with recipes & diet plans (auto-add ingredients, consolidate duplicates) | `VERIFIED — LIMITED CONDITIONS` (recipe "Add to grocery list" + plan "Add plan to grocery list": resolves every planned food against the catalogue at its default serving, aggregates one day across all meals, `GroceryListStore.addItems` consolidates duplicates — g/kg, ml/L, pcs/pack — carries recipe/plan source provenance; unmatched foods are reported by count in the snackbar and skipped, never fabricated; persisted in the offline vault) | `flutter analyze` clean on both changed files; `nutrition_actions_test.dart` new widget test 1/1 at 390×844 (Idli 150 g in two meals consolidates to one 300 g line with `plan-1` provenance, lands on the real `GroceryListScreen`); recipe/plan/workspace suites still pass; 2 pre-existing failures in the same file (`repeat yesterday`, `saves a real meal preset`) reproduce on the clean tree and are untouched; no simulator pass |
 | Diet plan → diary integration ("Use this plan" assigns target, "Add all meals" logs week) | `PARTIAL` (frontend add-all-meals via catalogue search + backend `POST /nutrition/diet-plans/:id/log-to-diary` with server-derived macros) | Commit `527bea0`; endpoint has no dedicated E2E yet |
 | Custom food builder (explicit macro validation, barcode prefill, photo OCR fallback) | `NOT STARTED` | |
 | Custom recipe builder (ingredient search from catalogue, serving calculator, macro roll-up) | `NOT STARTED` | |

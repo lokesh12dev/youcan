@@ -5895,6 +5895,128 @@ class _PlanActionsState extends State<_PlanActions> {
     }
   }
 
+  Future<void> _addPlanToGroceryList() async {
+    if (_busy || widget.assignBusy) return;
+    final userId = widget.session?.userId ?? '';
+    final planId = widget.plan['id']?.toString() ?? '';
+    final planTitle = widget.plan['title']?.toString() ?? 'Diet plan';
+    final vault = widget.vault;
+
+    if (vault == null || !vault.isOpen || userId.isEmpty) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Sign in with local storage available to build the grocery list.',
+          ),
+        ),
+      );
+      return;
+    }
+
+    final meals = (widget.plan['meals'] as List? ?? const [])
+        .whereType<Map>()
+        .map((row) => Map<String, dynamic>.from(row))
+        .toList(growable: false);
+    if (meals.isEmpty) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('This plan has no meals to shop for.')),
+      );
+      return;
+    }
+
+    setState(() => _busy = true);
+    try {
+      final items = <GroceryItem>[];
+      var unmatched = 0;
+      for (final meal in meals) {
+        final names = (meal['items'] as List? ?? const [])
+            .whereType<String>()
+            .toList();
+        for (final itemName in names) {
+          final searchResult = await widget.api.searchNutritionFoods(
+            query: itemName,
+            limit: 1,
+          );
+          final results = (searchResult['items'] as List? ?? const [])
+              .whereType<Map<String, dynamic>>()
+              .toList();
+          if (results.isEmpty) {
+            unmatched++;
+            continue;
+          }
+          final food = results.first;
+          final servings = (food['servings'] as List? ?? const [])
+              .whereType<Map<String, dynamic>>()
+              .toList();
+          final defaultServing = servings.isEmpty
+              ? null
+              : servings.firstWhere(
+                  (row) => row['isDefault'] == true,
+                  orElse: () => servings.first,
+                );
+          final grams =
+              (defaultServing?['gramsEquivalent'] as num?)?.toDouble() ?? 100;
+          if (grams <= 0) continue;
+          final name = (food['name'] ?? itemName).toString().trim();
+          if (name.isEmpty) continue;
+          items.add(
+            GroceryItem(
+              id: const Uuid().v4(),
+              name: name,
+              quantity: grams >= 1000 ? grams / 1000 : grams,
+              unit: grams >= 1000 ? 'kg' : 'g',
+              category: GroceryCategory.fromName(name),
+              planSourceId: planId.isEmpty ? null : planId,
+              planSourceTitle: planTitle,
+              createdAt: DateTime.now(),
+              updatedAt: DateTime.now(),
+            ),
+          );
+        }
+      }
+      if (items.isEmpty) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              unmatched > 0
+                  ? 'None of the planned foods could be matched in the '
+                        'catalogue, so nothing was added.'
+                  : 'No ingredient quantities are available for this plan.',
+            ),
+          ),
+        );
+        return;
+      }
+
+      await GroceryListStore(vault, userId).addItems(items);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Added ${items.length} ingredient${items.length == 1 ? '' : 's'} '
+            'from $planTitle to your grocery list'
+            '${unmatched == 0 ? '.' : ' ($unmatched could not be matched and were skipped).'}',
+          ),
+        ),
+      );
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => GroceryListScreen(vault: vault, userId: userId),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not build the grocery list: $error')),
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final plan = widget.plan;
@@ -5922,6 +6044,14 @@ class _PlanActionsState extends State<_PlanActions> {
                     )
                   : const Text('Use this plan'),
             ),
+            if (meals.isNotEmpty)
+              OutlinedButton.icon(
+                onPressed: _busy || widget.assignBusy
+                    ? null
+                    : _addPlanToGroceryList,
+                icon: const Icon(Icons.shopping_cart_outlined, size: 18),
+                label: const Text('Add plan to grocery list'),
+              ),
             if (meals.isNotEmpty)
               FilledButton.icon(
                 onPressed: _busy || widget.assignBusy ? null : _addAllMealsToDiary,
