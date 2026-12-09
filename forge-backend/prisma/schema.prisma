@@ -1878,6 +1878,10 @@ model WorkoutPlanExercise {
   exerciseName String
   targetSets   Int     @default(3)
   targetReps   Int     @default(10)
+  targetRepsMax Int?
+  tempo        String?
+  targetRpe    Float?
+  targetRir    Int?
   restSeconds  Int     @default(90)
   notes        String?
 

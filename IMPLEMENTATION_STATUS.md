@@ -17,6 +17,7 @@
 | Permanent agent instructions | `VERIFIED` | `AGENTS.md` (universal), `GEMINI.md` (new), `CLAUDE.md` (updated, history preserved) |
 | Authoritative master specification | `VERIFIED` | `docs/YOUCAN_MASTER_SPEC.md` consolidates available sources; unavailable V6/V7/V8 documents recorded honestly |
 | `main` protection | `VERIFIED` | `main` untouched at `00d4dc6`; no force-push performed |
+| Professional prescription fields (rep range, tempo, target RPE/RIR) on workout plan exercises: schema + migration `20261209144829_plan_prescription_fields`, validated DTO, create/replace/update mapping, Flutter model + editor dialog | `VERIFIED — LIMITED CONDITIONS` | `tsc --noEmit` exit 0; `stage2-workouts.e2e-spec.ts` 3/3 on isolated `forge_test` (fields round-trip; malformed tempo 400); `flutter analyze` clean; `workout_prescription_test.dart` + superset/reorder suites 11/11; no simulator pass |
 
 ---
 

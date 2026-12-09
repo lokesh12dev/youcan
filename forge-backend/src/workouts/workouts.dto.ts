@@ -65,6 +65,30 @@ export class PlanExerciseInputDto {
   @Max(200)
   targetReps: number;
 
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(200)
+  targetRepsMax?: number;
+
+  @IsOptional()
+  @IsString()
+  @Matches(/^\d{1,2}(-\d{1,2}){0,3}$/)
+  @MaxLength(20)
+  tempo?: string;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(1)
+  @Max(10)
+  targetRpe?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(10)
+  targetRir?: number;
+
   @IsInt()
   @Min(0)
   @Max(600)

@@ -362,6 +362,10 @@ class WorkoutPlanExerciseItem {
     required this.exerciseName,
     this.targetSets = 3,
     this.targetReps = 10,
+    this.targetRepsMax,
+    this.tempo,
+    this.targetRpe,
+    this.targetRir,
     this.restSeconds = 90,
     this.notes,
     this.supersetGroup,
@@ -371,8 +375,17 @@ class WorkoutPlanExerciseItem {
   String exerciseName;
   int targetSets;
   int targetReps;
+  int? targetRepsMax;
+  String? tempo;
+  double? targetRpe;
+  int? targetRir;
   int restSeconds;
   String? notes;
+
+  String get repRangeLabel {
+    final max = targetRepsMax;
+    return max != null && max > targetReps ? '$targetReps–$max' : '$targetReps';
+  }
 
   /// Superset tag ('A', 'B', 'C', ...). Persisted inside [notes] with the
   /// `[SS:X]` prefix the backend already stores, so no schema change is
@@ -394,6 +407,10 @@ class WorkoutPlanExerciseItem {
         exerciseName: exerciseName,
         targetSets: targetSets,
         targetReps: targetReps,
+        targetRepsMax: targetRepsMax,
+        tempo: tempo,
+        targetRpe: targetRpe,
+        targetRir: targetRir,
         restSeconds: restSeconds,
         notes: notes,
         supersetGroup: supersetGroup,
@@ -404,6 +421,10 @@ class WorkoutPlanExerciseItem {
         'exerciseName': exerciseName,
         'targetSets': targetSets,
         'targetReps': targetReps,
+        'targetRepsMax': ?targetRepsMax,
+        if (tempo != null && tempo!.isNotEmpty) 'tempo': tempo,
+        'targetRpe': ?targetRpe,
+        'targetRir': ?targetRir,
         'restSeconds': restSeconds,
         if (encodedNotes != null) 'notes': encodedNotes,
       };
@@ -424,6 +445,10 @@ class WorkoutPlanExerciseItem {
       exerciseName: (json['exerciseName'] ?? 'Exercise').toString(),
       targetSets: (json['targetSets'] as num?)?.toInt() ?? 3,
       targetReps: (json['targetReps'] as num?)?.toInt() ?? 10,
+      targetRepsMax: (json['targetRepsMax'] as num?)?.toInt(),
+      tempo: json['tempo']?.toString(),
+      targetRpe: (json['targetRpe'] as num?)?.toDouble(),
+      targetRir: (json['targetRir'] as num?)?.toInt(),
       restSeconds: (json['restSeconds'] as num?)?.toInt() ?? 90,
       notes: parsedNotes,
       supersetGroup: parsedSs,

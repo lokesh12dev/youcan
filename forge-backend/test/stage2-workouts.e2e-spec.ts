@@ -123,7 +123,13 @@ describe('Forge Fitness Backend Stage 2 Workout Engine (e2e)', () => {
       id: string;
       name: string;
       scheduledWeekdays: number[];
-      exercises: Array<{ exerciseName: string }>;
+      exercises: Array<{
+        exerciseName: string;
+        targetRepsMax: number | null;
+        tempo: string | null;
+        targetRpe: number | null;
+        targetRir: number | null;
+      }>;
     }>('POST', '/workouts/plans', {
       token: tokenA,
       body: {
@@ -136,6 +142,10 @@ describe('Forge Fitness Backend Stage 2 Workout Engine (e2e)', () => {
             exerciseName: 'Barbell Bench Press',
             targetSets: 3,
             targetReps: 8,
+            targetRepsMax: 12,
+            tempo: '3-1-1-0',
+            targetRpe: 8,
+            targetRir: 2,
             restSeconds: 120,
           },
         ],
@@ -143,7 +153,35 @@ describe('Forge Fitness Backend Stage 2 Workout Engine (e2e)', () => {
     });
     expect(planCreate.status).toBe(201);
     expect(planCreate.body.scheduledWeekdays).toEqual([1, 4]);
+    expect(planCreate.body.exercises[0]).toMatchObject({
+      targetRepsMax: 12,
+      tempo: '3-1-1-0',
+      targetRpe: 8,
+      targetRir: 2,
+    });
     const planId = planCreate.body.id;
+
+    // Malformed tempo is rejected by the DTO instead of being stored.
+    expect(
+      (
+        await api('POST', '/workouts/plans', {
+          token: tokenA,
+          body: {
+            name: 'Bad tempo',
+            splitType: 'PUSH',
+            exercises: [
+              {
+                exerciseName: 'Barbell Bench Press',
+                targetSets: 1,
+                targetReps: 1,
+                tempo: 'fast',
+                restSeconds: 10,
+              },
+            ],
+          },
+        })
+      ).status,
+    ).toBe(400);
 
     // Idempotent upsert via same clientId updates in place
     const planIdempotent = await api<{ id: string; name: string }>(

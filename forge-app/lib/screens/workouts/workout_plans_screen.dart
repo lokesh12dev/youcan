@@ -206,7 +206,10 @@ class _WorkoutPlansScreenState extends State<WorkoutPlansScreen> {
                       style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
                     subtitle: Text(
-                      '${ex.targetSets} sets × ${ex.targetReps} reps · ${ex.restSeconds}s rest'
+                      '${ex.targetSets} sets × ${ex.repRangeLabel} reps · ${ex.restSeconds}s rest'
+                      '${ex.tempo == null ? '' : ' · tempo ${ex.tempo}'}'
+                      '${ex.targetRpe == null ? '' : ' · RPE ${ex.targetRpe}'}'
+                      '${ex.targetRir == null ? '' : ' · RIR ${ex.targetRir}'}'
                       '${ex.supersetGroup != null ? ' · SS ${ex.supersetGroup}' : ''}',
                     ),
                     onTap: saving ? null : () async {
@@ -616,6 +619,16 @@ class _ExercisePrescriptionDialogState extends State<_ExercisePrescriptionDialog
   final _form = GlobalKey<FormState>();
   late final _sets = TextEditingController(text: '${widget.exercise.targetSets}');
   late final _reps = TextEditingController(text: '${widget.exercise.targetReps}');
+  late final _repsMax = TextEditingController(
+    text: widget.exercise.targetRepsMax == null ? '' : '${widget.exercise.targetRepsMax}',
+  );
+  late final _tempo = TextEditingController(text: widget.exercise.tempo ?? '');
+  late final _rpe = TextEditingController(
+    text: widget.exercise.targetRpe == null ? '' : '${widget.exercise.targetRpe}',
+  );
+  late final _rir = TextEditingController(
+    text: widget.exercise.targetRir == null ? '' : '${widget.exercise.targetRir}',
+  );
   late final _rest = TextEditingController(text: '${widget.exercise.restSeconds}');
   late final _notes = TextEditingController(text: widget.exercise.notes);
 
@@ -623,6 +636,10 @@ class _ExercisePrescriptionDialogState extends State<_ExercisePrescriptionDialog
   void dispose() {
     _sets.dispose();
     _reps.dispose();
+    _repsMax.dispose();
+    _tempo.dispose();
+    _rpe.dispose();
+    _rir.dispose();
     _rest.dispose();
     _notes.dispose();
     super.dispose();
@@ -639,6 +656,27 @@ class _ExercisePrescriptionDialogState extends State<_ExercisePrescriptionDialog
         },
       );
 
+  Widget _optionalNumber(
+    String label,
+    TextEditingController controller,
+    num min,
+    num max, {
+    bool decimal = false,
+  }) =>
+      TextFormField(
+        controller: controller,
+        decoration: InputDecoration(labelText: label),
+        keyboardType: TextInputType.numberWithOptions(decimal: decimal),
+        validator: (value) {
+          final text = value?.trim() ?? '';
+          if (text.isEmpty) return null;
+          final number = decimal ? double.tryParse(text) : int.tryParse(text);
+          return number == null || number < min || number > max
+              ? 'Leave empty or enter $min–$max'
+              : null;
+        },
+      );
+
   @override
   Widget build(BuildContext context) => AlertDialog(
     title: Text(widget.exercise.exerciseName),
@@ -649,7 +687,35 @@ class _ExercisePrescriptionDialogState extends State<_ExercisePrescriptionDialog
         mainAxisSize: MainAxisSize.min,
         children: [
           _number('Sets', _sets, 1, 20),
-          _number('Reps per set', _reps, 1, 200),
+          Row(
+            children: [
+              Expanded(child: _number('Reps min', _reps, 1, 200)),
+              const SizedBox(width: 8),
+              Expanded(child: _optionalNumber('Reps max', _repsMax, 1, 200)),
+            ],
+          ),
+          Row(
+            children: [
+              Expanded(child: _optionalNumber('RPE (1–10)', _rpe, 1, 10, decimal: true)),
+              const SizedBox(width: 8),
+              Expanded(child: _optionalNumber('RIR (0–10)', _rir, 0, 10)),
+            ],
+          ),
+          TextFormField(
+            controller: _tempo,
+            maxLength: 20,
+            decoration: const InputDecoration(
+              labelText: 'Tempo (e.g. 3-1-1-0)',
+              counterText: '',
+            ),
+            validator: (value) {
+              final text = value?.trim() ?? '';
+              if (text.isEmpty) return null;
+              return RegExp(r'^\d{1,2}(-\d{1,2}){0,3}$').hasMatch(text)
+                  ? null
+                  : 'Use seconds like 3-1-1-0';
+            },
+          ),
           _number('Rest (seconds)', _rest, 0, 600),
           Align(
             alignment: Alignment.centerLeft,
@@ -681,9 +747,17 @@ class _ExercisePrescriptionDialogState extends State<_ExercisePrescriptionDialog
       FilledButton(
         onPressed: () {
           if (!_form.currentState!.validate()) return;
+          final repsMaxText = _repsMax.text.trim();
+          final tempoText = _tempo.text.trim();
+          final rpeText = _rpe.text.trim();
+          final rirText = _rir.text.trim();
           final edited = widget.exercise.copy()
             ..targetSets = int.parse(_sets.text.trim())
             ..targetReps = int.parse(_reps.text.trim())
+            ..targetRepsMax = repsMaxText.isEmpty ? null : int.parse(repsMaxText)
+            ..tempo = tempoText.isEmpty ? null : tempoText
+            ..targetRpe = rpeText.isEmpty ? null : double.parse(rpeText)
+            ..targetRir = rirText.isEmpty ? null : int.parse(rirText)
             ..restSeconds = int.parse(_rest.text.trim())
             ..notes = _notes.text.trim();
           Navigator.pop(context, edited);
