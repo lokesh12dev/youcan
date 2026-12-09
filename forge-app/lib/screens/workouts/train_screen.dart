@@ -13,6 +13,7 @@ import '../../visual/screens/muscle_explorer_screen.dart';
 import 'workout_history_screen.dart';
 import 'workout_plans_screen.dart';
 import 'workout_programs_screen.dart';
+import 'workout_preview_sheet.dart';
 import 'workout_session_screen.dart';
 
 class TrainScreen extends StatefulWidget {
@@ -81,6 +82,49 @@ class _TrainScreenState extends State<TrainScreen> {
       historicalSessions: workouts,
       initialWorkout: draft,
     ));
+  }
+
+  Future<void> _previewPlan(WorkoutPlanRecord plan) async {
+    if (_opening) return;
+    final workouts = widget.sync.loadCachedWorkouts(_userId);
+    final action = await showWorkoutPreview(
+      context: context,
+      plan: plan,
+      history: workouts,
+    );
+    if (!mounted || action != WorkoutPreviewAction.start) return;
+    _workout(workouts, plan: plan);
+  }
+
+  Future<void> _quickStart(WorkoutPlanRecord template) async {
+    if (_opening) return;
+    if (widget.vault.loadWorkoutDraft(_userId) != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Finish or discard the active workout before starting another.'),
+        ),
+      );
+      return;
+    }
+    final workouts = widget.sync.loadCachedWorkouts(_userId);
+    final action = await showWorkoutPreview(
+      context: context,
+      plan: template,
+      history: workouts,
+      allowSaveTemplate: true,
+    );
+    if (!mounted || action == null) return;
+    final saved = await widget.sync.savePlanOfflineFirst(_userId, template);
+    if (!mounted) return;
+    if (action == WorkoutPreviewAction.saveTemplate) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('${saved.name} saved to your routines.')),
+      );
+      return;
+    }
+    await _refresh();
+    if (!mounted) return;
+    _workout(workouts, plan: saved);
   }
 
   void _exercises({
@@ -162,7 +206,7 @@ class _TrainScreenState extends State<TrainScreen> {
                   subtitle: Text(completed.any((row) => row.planId == plan.id)
                       ? 'Completed today' : '${plan.exercises.length} exercises · scheduled'),
                   trailing: const Icon(Icons.play_circle_outline),
-                  onTap: _opening ? null : () => _workout(workouts, plan: plan),
+                  onTap: _opening ? null : () => _previewPlan(plan),
                 ),
               for (final row in completed.where((row) => !plans.any((plan) => plan.id == row.planId)))
                 ListTile(
@@ -180,6 +224,52 @@ class _TrainScreenState extends State<TrainScreen> {
                 ),
               ),
             ],
+            const SizedBox(height: 20),
+            const ForgeSectionHeader('Quick start'),
+            SizedBox(
+              height: 104,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: StarterWorkoutTemplates.buildOptInTemplates().length,
+                separatorBuilder: (_, _) => const SizedBox(width: 10),
+                itemBuilder: (context, index) {
+                  final template = StarterWorkoutTemplates.buildOptInTemplates()[index];
+                  final totalSets = template.exercises
+                      .fold<int>(0, (sum, e) => sum + e.targetSets);
+                  return SizedBox(
+                    width: 220,
+                    child: ForgeCard(
+                      child: InkWell(
+                        key: Key('quick-start-${template.id}'),
+                        onTap: _opening ? null : () => _quickStart(template),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Text(
+                              template.name,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.titleSmall,
+                            ),
+                            const SizedBox(height: 4),
+                            Text('${template.exercises.length} exercises · $totalSets sets'),
+                            const SizedBox(height: 4),
+                            const Row(
+                              children: [
+                                Icon(Icons.play_circle_outline, size: 16),
+                                SizedBox(width: 4),
+                                Text('Preview & start'),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
             const SizedBox(height: 20),
             const ForgeSectionHeader('Workouts'),
             ListTile(

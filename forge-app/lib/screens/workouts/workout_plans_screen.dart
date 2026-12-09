@@ -6,6 +6,7 @@ import '../../models/workout_models.dart';
 import '../../services/api_client.dart';
 import '../../theme/forge_theme.dart';
 import '../exercises/exercises_tab.dart';
+import 'workout_preview_sheet.dart';
 import 'workout_session_screen.dart';
 
 class WorkoutPlansScreen extends StatefulWidget {
@@ -343,6 +344,29 @@ class _WorkoutPlansScreenState extends State<WorkoutPlansScreen> {
     if (saved == true && mounted) await _loadPlans();
   }
 
+  Future<void> _previewThenStart(WorkoutPlanRecord plan) async {
+    final action = await showWorkoutPreview(
+      context: context,
+      plan: plan,
+      history: widget.historicalSessions,
+    );
+    if (!mounted || action != WorkoutPreviewAction.start) return;
+    await _startWorkoutFromPlan(plan);
+  }
+
+  Future<void> _previewTemplate(WorkoutPlanRecord template) async {
+    final action = await showWorkoutPreview(
+      context: context,
+      plan: template,
+      history: widget.historicalSessions,
+      allowSaveTemplate: true,
+    );
+    if (!mounted || action == null) return;
+    final saved = await _saveTemplate(template);
+    if (!mounted || action != WorkoutPreviewAction.start) return;
+    await _startWorkoutFromPlan(saved);
+  }
+
   Future<void> _startWorkoutFromPlan(WorkoutPlanRecord plan) async {
     if (widget.vault.loadWorkoutDraft(widget.session.userId) != null) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -374,20 +398,11 @@ class _WorkoutPlansScreenState extends State<WorkoutPlansScreen> {
     }
   }
 
-  Future<void> _saveTemplate(WorkoutPlanRecord template) async {
-    final cid = widget.sync.generateClientId('plan');
-    final copy = WorkoutPlanRecord(
-      id: cid,
-      clientId: cid,
-      name: template.name,
-      splitType: template.splitType,
-      scheduledWeekdays: template.scheduledWeekdays,
-      notes: template.notes,
-      exercises: template.exercises.map((e) => e.copy()).toList(),
-      syncStatus: 'pending',
-    );
-    await widget.sync.savePlanOfflineFirst(widget.session.userId, copy);
+  Future<WorkoutPlanRecord> _saveTemplate(WorkoutPlanRecord template) async {
+    final saved =
+        await widget.sync.savePlanOfflineFirst(widget.session.userId, template);
     await _loadPlans();
+    return saved;
   }
 
   @override
@@ -488,7 +503,7 @@ class _WorkoutPlansScreenState extends State<WorkoutPlansScreen> {
                                     backgroundColor: ForgeColors.charcoal,
                                     foregroundColor: Colors.white,
                                   ),
-                                  onPressed: () => _startWorkoutFromPlan(p),
+                                  onPressed: () => _previewThenStart(p),
                                   icon: const Icon(Icons.play_arrow, size: 18),
                                   label: const Text('Start Workout'),
                                 ),
@@ -529,6 +544,7 @@ class _WorkoutPlansScreenState extends State<WorkoutPlansScreen> {
                   (tpl) => Card(
                     margin: const EdgeInsets.only(bottom: 10),
                     child: ListTile(
+                      onTap: () => _previewTemplate(tpl),
                       title: Text(
                         tpl.name,
                         style: const TextStyle(fontWeight: FontWeight.w700),

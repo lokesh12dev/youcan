@@ -19,6 +19,7 @@
 | Nutrition analytics 390px overflow fix | `VERIFIED — LIMITED CONDITIONS` | `nutrition_workspace_test` passes at 390×844 |
 | Nutrition + actions suites | `VERIFIED — LIMITED CONDITIONS` | `nutrition_workspace_test.dart` + `nutrition_actions_test.dart` 14/14 |
 | Full Flutter suite / simulator pass / backend build | `NOT STARTED` (this checkpoint) | Known full-suite deadlocks remain in `v43_fixes_test.dart`; `npm run build` not re-run |
+| Workout preview (§16) + Train quick start (§15): preview sheet (exercise list, set×rep/rest targets, history-derived suggested weight, Start/Save actions) wired into Today plans, Workout Plans start, and starter-template quick-start cards on Train; templates save offline-first (tpl ids remapped) before starting | `VERIFIED — LIMITED CONDITIONS` | `flutter analyze` clean on `lib/screens/workouts/` + new test; `workout_preview_test.dart` 3/3 at 390×844 (targets + `62.5 kg × 8` suggestion from completed 60×8 history, start/save action return values, owned-plan hides save); `workout_programs_test.dart` + `stage2_workout_engine_test.dart` still pass; no simulator pass yet |
 
 ---
 
@@ -66,17 +67,17 @@
 | :--- | :--- | :--- |
 | **§14 Nutrition Gaps** | | |
 | Grocery list integration with recipes & diet plans (auto-add ingredients, consolidate duplicates) | `NOT STARTED` | |
-| Diet plan → diary integration ("Use this plan" assigns target, "Add all meals" logs week) | `NOT STARTED` | |
+| Diet plan → diary integration ("Use this plan" assigns target, "Add all meals" logs week) | `PARTIAL` (frontend add-all-meals via catalogue search + backend `POST /nutrition/diet-plans/:id/log-to-diary` with server-derived macros) | Commit `527bea0`; endpoint has no dedicated E2E yet |
 | Custom food builder (explicit macro validation, barcode prefill, photo OCR fallback) | `NOT STARTED` | |
 | Custom recipe builder (ingredient search from catalogue, serving calculator, macro roll-up) | `NOT STARTED` | |
 | Recipe serving calculator (stepper recalculates macros, updates diary log) | `NOT STARTED` | |
 | Saved meals (favourite meal groups, one-tap re-log, macro copy) | `NOT STARTED` | |
 | Nutrition analytics (weekly/monthly trends, macro distribution, adherence vs target) | `NOT STARTED` | |
-| Hydration enhancements (reminders, electrolyte tracking, bottle presets) | `NOT STARTED` | |
+| Hydration enhancements (reminders, electrolyte tracking, bottle presets) | `PARTIAL` (bottle presets + electrolyte/juice intake types implemented end-to-end incl. migration `20261209070459`; reminders deferred — no notification infrastructure) | Commit `527bea0`; `nutrition_workspace_test.dart` hydration flow passes |
 | Actual recipe videos (stream from media registry, not placeholder) | `NOT STARTED` | |
 | Trainer sharing (send meal/recipe/plan to client, appears in their inbox) | `NOT STARTED` | |
 | **§15 Train Workspace** | | |
-| Today's Workout (scheduled plan + draft resume + quick start) | `NOT STARTED` | |
+| Today's Workout (scheduled plan + draft resume + quick start) | `PARTIAL` (scheduled + draft resume + quick-start cards exist) | See V6.1 workout-preview row |
 | Active Workout (live runner, rest timer, plate calc, set management, PR alerts) | `PARTIAL` (WorkoutSessionScreen exists) | |
 | Quick Start (freestyle: pick exercises on the fly, no plan required) | `NOT STARTED` | |
 | Saved Routines (browse, start, edit, duplicate, delete) | `PARTIAL` (WorkoutPlansScreen exists) | |
@@ -89,7 +90,7 @@
 | Warm-up / Mobility / Recovery (dedicated flows, video demos, timers) | `NOT STARTED` | |
 | AI Form Coach (real pose inference, rep counting, cue overlay, video review) | `MOCK DATA` (Form Simulator exists) | |
 | **§16 Professional Workout Engine** | | |
-| Workout Preview (plan → exercise list → set targets → start) | `NOT STARTED` | |
+| Workout Preview (plan → exercise list → set targets → start) | `IMPLEMENTED — UNVERIFIED` (preview sheet exists; on-device pass pending) | See V6.1 workout-preview row |
 | Live Runner (stopwatch, rest countdown, haptics, voice cues, background) | `PARTIAL` (WorkoutSessionScreen) | |
 | Exercise Context (demo video, form cues, previous sets, PR target) | `NOT STARTED` | |
 | Rest Timer (auto-start, manual override, next-exercise prep cue) | `PARTIAL` (in WorkoutSessionScreen) | |
