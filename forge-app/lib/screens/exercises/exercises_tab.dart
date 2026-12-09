@@ -2,11 +2,14 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 import '../../core/storage/offline_vault.dart';
+import '../../core/storage/sync_service.dart';
+import '../../models/user_role.dart';
 import '../../services/api_client.dart';
 import '../../theme/forge_theme.dart';
 import '../../visual/screens/exercise_library_screen.dart';
 import '../../visual/tokens/forge_assets.dart';
 import '../ai_coach/ai_form_coach_screen.dart';
+import 'exercise_analytics_screen.dart';
 
 List<String> _parseListValues(dynamic raw) {
   if (raw == null) return const [];
@@ -36,6 +39,8 @@ class ExercisesTab extends StatefulWidget {
     super.key,
     required this.api,
     this.vault,
+    this.sync,
+    this.session,
     this.initialSection = 'All',
     this.selectionMode = false,
     this.warmup = false,
@@ -44,6 +49,8 @@ class ExercisesTab extends StatefulWidget {
 
   final ForgeApiClient api;
   final OfflineVault? vault;
+  final SyncService? sync;
+  final ForgeSession? session;
   final String initialSection;
   final bool selectionMode;
   final bool warmup;
@@ -688,6 +695,9 @@ class _ExercisesTabState extends State<ExercisesTab> {
                               cue: cue,
                                videos: videos,
                               api: widget.api,
+                              vault: widget.vault!,
+                              sync: widget.sync!,
+                              session: widget.session!,
                                onOpenFeelFeedback: () => _openFeelFeedbackSheet(
                                 context,
                                 id,
@@ -1021,6 +1031,9 @@ class _ExerciseDetailSheet extends StatefulWidget {
     required this.cue,
     required this.videos,
     required this.api,
+    required this.vault,
+    required this.sync,
+    required this.session,
     required this.onOpenFeelFeedback,
   });
 
@@ -1034,6 +1047,9 @@ class _ExerciseDetailSheet extends StatefulWidget {
   final String cue;
   final List<Map<String, dynamic>> videos;
   final ForgeApiClient api;
+  final OfflineVault vault;
+  final SyncService sync;
+  final ForgeSession session;
   final VoidCallback onOpenFeelFeedback;
 
   @override
@@ -1277,7 +1293,29 @@ class _ExerciseDetailSheetState extends State<_ExerciseDetailSheet> {
                     child: const Text('Where did you feel it?'),
                   ),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () {
+                      Navigator.pop(context);
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => ExerciseAnalyticsScreen(
+                            exerciseName: widget.name,
+                            exerciseId: widget.exerciseId,
+                            api: widget.api,
+                            vault: widget.vault,
+                            sync: widget.sync,
+                            session: widget.session,
+                          ),
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.analytics_outlined, size: 18),
+                    label: const Text('Analytics'),
+                  ),
+                ),
+                const SizedBox(width: 8),
                 Expanded(
                   child: FilledButton.icon(
                     style: FilledButton.styleFrom(
@@ -1293,7 +1331,7 @@ class _ExerciseDetailSheetState extends State<_ExerciseDetailSheet> {
                       );
                     },
                     icon: const Icon(Icons.videocam, size: 18),
-                    label: const Text('Form Sim', style: TextStyle(fontWeight: FontWeight.w800)),
+                    label: const Text('Form Coach', style: TextStyle(fontWeight: FontWeight.w800)),
                   ),
                 ),
               ],

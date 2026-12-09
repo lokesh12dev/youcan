@@ -100,6 +100,8 @@ class _TrainScreenState extends State<TrainScreen> {
       body: ExercisesTab(
         api: widget.api,
         vault: widget.vault,
+        sync: widget.sync,
+        session: widget.session,
         initialSection: section,
         warmup: warmup,
         cooldown: cooldown,

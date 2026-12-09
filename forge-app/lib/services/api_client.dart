@@ -317,6 +317,13 @@ class ForgeApiClient {
         'Feedback saved.';
   }
 
+  Future<Map<String, dynamic>> fetchFormSession(String sessionId) async {
+    final headers = await _headers(authenticated: true);
+    final uri = Uri.parse('$baseUrl/form/sessions/$sessionId');
+    final data = await _send(() => _http.get(uri, headers: headers));
+    return Map<String, dynamic>.from(data as Map);
+  }
+
   Future<List<Map<String, dynamic>>> fetchGyms({String? query}) async {
     final uri = Uri.parse('$baseUrl/gyms').replace(
       queryParameters: {
@@ -689,6 +696,8 @@ class ForgeApiClient {
     String? clientId,
     required int amountMl,
     String? loggedDate,
+    String? intakeType,
+    String? bottlePreset,
   }) async {
     final headers = await _headers(authenticated: true);
     final data = await _send(
@@ -699,6 +708,8 @@ class ForgeApiClient {
           'clientId': ?clientId,
           'amountMl': amountMl,
           'loggedDate': ?loggedDate,
+          'intakeType': ?intakeType,
+          'bottlePreset': ?bottlePreset,
         }),
       ),
     );
@@ -864,6 +875,25 @@ class ForgeApiClient {
       () => _http.post(
         Uri.parse('$baseUrl/nutrition/diet-plans/$id/assign'),
         headers: headers,
+      ),
+    );
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> logDietPlanToDiary({
+    required String planId,
+    required String mealType,
+    String? loggedDate,
+  }) async {
+    final headers = await _headers(authenticated: true);
+    final data = await _send(
+      () => _http.post(
+        Uri.parse('$baseUrl/nutrition/diet-plans/$planId/log-to-diary'),
+        headers: headers,
+        body: jsonEncode({
+          'mealType': mealType,
+          if (loggedDate != null) 'loggedDate': loggedDate,
+        }),
       ),
     );
     return Map<String, dynamic>.from(data as Map);

@@ -165,4 +165,20 @@ export class FormController {
       take: 30,
     });
   }
+
+  @Get('sessions/:sessionId')
+  async getSession(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('sessionId') sessionId: string,
+  ) {
+    const session = await this.prisma.formSession.findUnique({
+      where: { id: sessionId },
+    });
+
+    if (!session || session.userId !== user.userId) {
+      throw new NotFoundException('Form session not found');
+    }
+
+    return session;
+  }
 }
